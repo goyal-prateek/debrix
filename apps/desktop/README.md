@@ -9,20 +9,21 @@ See [OTLP Contract](../../docs/OTLP_Contract.md).
 ## Prerequisites
 
 - Node.js 20+
+- pnpm 10+
 - Rust toolchain (1.88+; `rustup update stable`)
 - Xcode Command Line Tools
 
 ## Develop
 
 ```bash
-npm install
-npm run tauri dev
+pnpm install
+pnpm tauri dev
 ```
 
 ## Build
 
 ```bash
-npm run tauri build
+pnpm tauri build
 ```
 
 See the [Product Roadmap](../../docs/Product_Roadmap.md) Phase 0–1.

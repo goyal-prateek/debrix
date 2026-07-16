@@ -19,8 +19,8 @@ docs/                  Product specs and roadmap
 
 ```bash
 cd apps/desktop
-npm install
-npm run tauri dev
+pnpm install
+pnpm tauri dev
 ```
 
 ### Python SDK

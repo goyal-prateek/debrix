@@ -6,7 +6,7 @@ before SQLite/UI work.
 
 ## Prerequisites
 
-1. Debrix desktop app running (`cd apps/desktop && npm run tauri dev`)
+1. Debrix desktop app running (`cd apps/desktop && pnpm tauri dev`)
 2. SDK deps installed (`cd packages/sdk-python && uv sync`)
 
 ## Run
