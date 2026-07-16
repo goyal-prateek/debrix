@@ -63,6 +63,9 @@ def test_agent_tool_llm_nesting(memory_exporter: InMemorySpanExporter) -> None:
     assert agent.attributes[Attr.AGENT_NAME] == "run_agent"
     assert tool.attributes[Attr.SPAN_KIND] == SpanKind.TOOL
     assert tool.attributes[Attr.TOOL_NAME] == "search"
+    assert json.loads(tool.attributes[Attr.REPLAY_INPUT]) == {"query": "hello"}
+    assert json.loads(tool.attributes[Attr.REPLAY_OUTPUT]) == "answer:hello"
+    assert Attr.REPLAY_INPUT not in agent.attributes
     assert llm.attributes[Attr.SPAN_KIND] == SpanKind.LLM
 
     assert tool.parent is not None
@@ -117,11 +120,11 @@ def test_exception_sets_error_status_and_summary(
     memory_exporter: InMemorySpanExporter,
 ) -> None:
     @trace_tool
-    def boom() -> None:
+    def boom(reason: str) -> None:
         raise RuntimeError("tool failed")
 
     with pytest.raises(RuntimeError, match="tool failed"):
-        boom()
+        boom("bad-arg")
 
     spans = memory_exporter.get_finished_spans()
     assert len(spans) == 1
@@ -130,7 +133,52 @@ def test_exception_sets_error_status_and_summary(
     assert span.attributes[Attr.ERROR_SUMMARY] == "RuntimeError: tool failed"
     assert span.attributes[Attr.SPAN_KIND] == SpanKind.TOOL
     assert span.attributes[Attr.TOOL_NAME] == "boom"
+    assert json.loads(span.attributes[Attr.REPLAY_INPUT]) == {"reason": "bad-arg"}
+    assert Attr.REPLAY_OUTPUT not in span.attributes
     assert any(e.name == "exception" for e in span.events)
+
+
+def test_trace_tool_records_named_args_and_defaults(
+    memory_exporter: InMemorySpanExporter,
+) -> None:
+    @trace_tool(name="lookup")
+    def lookup(topic: str, *, limit: int = 3) -> dict[str, object]:
+        return {"topic": topic, "limit": limit}
+
+    assert lookup("Debrix") == {"topic": "Debrix", "limit": 3}
+
+    span = memory_exporter.get_finished_spans()[0]
+    assert json.loads(span.attributes[Attr.REPLAY_INPUT]) == {
+        "topic": "Debrix",
+        "limit": 3,
+    }
+    assert json.loads(span.attributes[Attr.REPLAY_OUTPUT]) == {
+        "topic": "Debrix",
+        "limit": 3,
+    }
+
+
+def test_trace_tool_skips_self_and_repr_non_json(
+    memory_exporter: InMemorySpanExporter,
+) -> None:
+    class Box:
+        def __init__(self, value: str) -> None:
+            self.value = value
+
+        def __repr__(self) -> str:
+            return f"Box({self.value!r})"
+
+    class Tools:
+        @trace_tool
+        def echo(self, box: Box) -> Box:
+            return box
+
+    result = Tools().echo(Box("x"))
+    assert repr(result) == "Box('x')"
+
+    span = memory_exporter.get_finished_spans()[0]
+    assert json.loads(span.attributes[Attr.REPLAY_INPUT]) == {"box": "Box('x')"}
+    assert json.loads(span.attributes[Attr.REPLAY_OUTPUT]) == "Box('x')"
 
 
 def test_async_decorators(memory_exporter: InMemorySpanExporter) -> None:

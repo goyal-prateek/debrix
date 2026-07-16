@@ -46,7 +46,7 @@ with trace_agent("planner") as span:
 | ------ | ------- |
 | `configure()` | Install OTLP/HTTP exporter to Debrix (`:4318`) |
 | `trace_agent` | Agent boundary (decorator or `with trace_agent("name")`) |
-| `trace_tool` | Tool call span (decorator or context manager) |
+| `trace_tool` | Tool call span; decorator records `debrix.replay.input` / `output` |
 | `trace_span` | Generic / LLM / custom span context manager |
 | `DebrixSpan.record_messages(...)` | Opt-in message payloads |
 | `DebrixSpan.record_response(...)` | Opt-in model output / tokens |
