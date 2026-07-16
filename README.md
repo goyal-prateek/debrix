@@ -43,9 +43,23 @@ uv run python -c "import debrix; print(debrix.__version__)"
 
 ## Status
 
-Phase 0 — Foundation **complete**: monorepo, semantic model, OTLP/HTTP on `:4318`, SQLite ingest, and a table-dump UI. Next: Phase 1 Observe (SDK decorators + waterfall).
+Phase 1 — Observe **in progress on this branch**: Python SDK instrumentation (1A), desktop trace list + waterfall + detail/filters (1B), and `examples/basic-agent` (1C).
 
-### OTLP → SQLite smoke test
+### Demo: agent → waterfall
+
+```bash
+# terminal 1 — desktop app (OTLP :4318 + UI)
+cd apps/desktop && pnpm install && pnpm tauri dev
+
+# terminal 2 — instrumented agent
+cd examples/basic-agent && uv sync && uv run python run.py
+```
+
+Open Debrix, select the `research_agent` trace, and inspect nested spans / messages.
+
+Failure demo: `uv run python fail_run.py`, then enable **Failed only**.
+
+### OTLP → SQLite smoke test (receiver only)
 
 ```bash
 # terminal 1 — receiver only (writes ./debrix-otlp-listen.db)

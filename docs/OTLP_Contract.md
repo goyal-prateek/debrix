@@ -76,9 +76,9 @@ Successful exports are written to local SQLite (`traces`, `spans`, `attributes`,
 
 ## Phase boundary
 
-| In Phase 0 | Deferred to Phase 1 |
-| ---------- | ------------------- |
-| Listen on `:4318` + persist to SQLite | Waterfall UI |
-| Accept `/v1/traces` (protobuf + JSON) | Decorators (`trace_agent`, etc.) |
-| Attribute/event unpack into tables | Filters, detail panel |
-| Table-dump UI of stored spans | — |
+| In Phase 0 | Phase 1 Observe |
+| ---------- | --------------- |
+| Listen on `:4318` + persist to SQLite | Waterfall UI (trace list, nested hierarchy, detail panel) |
+| Accept `/v1/traces` (protobuf + JSON) | SDK decorators (`trace_agent`, etc.) + `examples/basic-agent` |
+| Attribute/event unpack into tables | Filters (failed only, agent name, time range) |
+| Table-dump UI of stored spans | Replaced by Observe UI |
