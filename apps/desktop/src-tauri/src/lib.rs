@@ -2,7 +2,7 @@ pub mod db;
 pub mod otlp;
 mod semconv;
 
-use db::{Db, SpanDetail, SpanRow, TraceListFilter, TraceRow};
+use db::{Db, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow};
 use otlp::IngestState;
 use tauri::Manager;
 
@@ -76,6 +76,37 @@ fn db_span_count(state: tauri::State<'_, IngestState>) -> Result<i64, String> {
     state.db.span_count().map_err(|e| e.to_string())
 }
 
+/// Filter traces with a SQL WHERE clause against the `records` view.
+#[tauri::command]
+fn query_records_where(
+    state: tauri::State<'_, IngestState>,
+    where_clause: String,
+    limit: Option<i64>,
+    from_ns: Option<i64>,
+    to_ns: Option<i64>,
+) -> Result<Vec<TraceRow>, String> {
+    state.db.query_records_where(
+        &where_clause,
+        limit.unwrap_or(100),
+        from_ns,
+        to_ns,
+    )
+}
+
+/// Activity histogram buckets for the Live timeline.
+#[tauri::command]
+fn timeline_buckets(
+    state: tauri::State<'_, IngestState>,
+    from_ns: Option<i64>,
+    to_ns: Option<i64>,
+    bucket_count: Option<i64>,
+) -> Result<Vec<TimelineBucket>, String> {
+    state
+        .db
+        .timeline_buckets(from_ns, to_ns, bucket_count.unwrap_or(48))
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -97,7 +128,9 @@ pub fn run() {
             list_traces,
             list_spans_for_trace,
             get_span_detail,
-            db_span_count
+            db_span_count,
+            query_records_where,
+            timeline_buckets
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

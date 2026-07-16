@@ -6,6 +6,8 @@
   --fg: #e8eef4;
   --muted: #8b9aab;
   --accent: #3d9cf0;
+  --panel-border: rgba(255, 255, 255, 0.08);
+  --live: #3dd68c;
 }
 
 html,
@@ -22,4 +24,18 @@ body {
     radial-gradient(ellipse 80% 60% at 20% 10%, #1e3a4c 0%, transparent 55%),
     radial-gradient(ellipse 70% 50% at 90% 80%, #243048 0%, transparent 50%),
     var(--bg-0);
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.live-dot {
+  animation: live-pulse 1.6s ease-in-out infinite;
 }

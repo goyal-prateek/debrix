@@ -68,6 +68,32 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_span_id ON events(span_id);
 "#;
 
+/// Denormalized span rows for SQL WHERE filtering (Logfire-style `records`).
+const RECORDS_VIEW: &str = r#"
+CREATE VIEW IF NOT EXISTS records AS
+SELECT
+  s.span_id AS span_id,
+  s.trace_id AS trace_id,
+  s.name AS name,
+  s.debrix_kind AS debrix_kind,
+  s.status_code AS status_code,
+  s.service_name AS service_name,
+  (
+    SELECT a.value
+    FROM attributes a
+    WHERE a.span_id = s.span_id AND a.key = 'debrix.agent.name'
+    LIMIT 1
+  ) AS agent_name,
+  s.start_time_unix_nano AS start_time_unix_nano,
+  CASE
+    WHEN s.end_time_unix_nano >= s.start_time_unix_nano
+    THEN s.end_time_unix_nano - s.start_time_unix_nano
+    ELSE 0
+  END AS duration_ns,
+  CASE WHEN s.status_code = 2 THEN 1 ELSE 0 END AS has_error
+FROM spans s;
+"#;
+
 #[derive(Clone)]
 pub struct Db {
     conn: Arc<Mutex<Connection>>,
@@ -132,6 +158,59 @@ pub struct TraceListFilter {
     pub to_ns: Option<i64>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineBucket {
+    pub start_ns: i64,
+    pub end_ns: i64,
+    pub count: i64,
+    pub error_count: i64,
+}
+
+/// Validate a user-supplied SQL WHERE fragment (never a full statement).
+pub fn validate_where_clause(clause: &str) -> Result<(), String> {
+    let trimmed = clause.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    if trimmed.len() > 4_000 {
+        return Err("WHERE clause is too long".into());
+    }
+    if trimmed.contains(';') {
+        return Err("WHERE clause must not contain ';'".into());
+    }
+    if trimmed.contains("--") || trimmed.contains("/*") || trimmed.contains("*/") {
+        return Err("WHERE clause must not contain SQL comments".into());
+    }
+    let upper = trimmed.to_uppercase();
+    const FORBIDDEN: &[&str] = &[
+        "DROP ",
+        "DELETE ",
+        "INSERT ",
+        "UPDATE ",
+        "ALTER ",
+        "ATTACH ",
+        "DETACH ",
+        "PRAGMA ",
+        "CREATE ",
+        "REPLACE ",
+        "EXEC ",
+        "EXECUTE ",
+        "VACUUM",
+        "REINDEX",
+        "INTO ",
+        "UNION ",
+        "INTERSECT ",
+        "EXCEPT ",
+    ];
+    for token in FORBIDDEN {
+        if upper.contains(token) {
+            return Err(format!("WHERE clause must not contain '{token}'"));
+        }
+    }
+    Ok(())
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Self, rusqlite::Error> {
         if let Some(parent) = path.parent() {
@@ -168,7 +247,8 @@ impl Db {
         if applied.is_none() {
             conn.execute("INSERT INTO schema_migrations (version) VALUES (1)", [])?;
         }
-        println!("[debrix/db] migrations ok (v1)");
+        conn.execute_batch(RECORDS_VIEW)?;
+        println!("[debrix/db] migrations ok (v1 + records view)");
         Ok(())
     }
 
@@ -477,6 +557,153 @@ impl Db {
         let conn = self.conn.lock().expect("db lock");
         conn.query_row("SELECT COUNT(*) FROM spans", [], |row| row.get(0))
     }
+
+    /// Distinct traces whose spans match a user WHERE clause on `records`.
+    pub fn query_records_where(
+        &self,
+        where_clause: &str,
+        limit: i64,
+        from_ns: Option<i64>,
+        to_ns: Option<i64>,
+    ) -> Result<Vec<TraceRow>, String> {
+        validate_where_clause(where_clause)?;
+        let trimmed = where_clause.trim();
+        let user_pred = if trimmed.is_empty() {
+            "1=1".to_string()
+        } else {
+            format!("({trimmed})")
+        };
+
+        // Time bounds are i64 literals from our UI — safe to inline.
+        let mut time_parts: Vec<String> = Vec::new();
+        if let Some(from) = from_ns {
+            time_parts.push(format!("r.start_time_unix_nano >= {from}"));
+        }
+        if let Some(to) = to_ns {
+            time_parts.push(format!("r.start_time_unix_nano <= {to}"));
+        }
+        let time_pred = if time_parts.is_empty() {
+            "1=1".to_string()
+        } else {
+            time_parts.join(" AND ")
+        };
+
+        // Agent attribute key is a trusted constant — inline so LIMIT is the only bind.
+        let agent_key = semconv::attr::AGENT_NAME.replace('\'', "''");
+        let sql = format!(
+            r#"
+            SELECT
+              t.trace_id,
+              t.service_name,
+              (
+                SELECT a.value
+                FROM spans s
+                JOIN attributes a ON a.span_id = s.span_id
+                WHERE s.trace_id = t.trace_id AND a.key = '{agent_key}'
+                LIMIT 1
+              ) AS agent_name,
+              t.started_at_ns,
+              t.ended_at_ns,
+              CASE
+                WHEN t.started_at_ns IS NOT NULL AND t.ended_at_ns IS NOT NULL
+                THEN t.ended_at_ns - t.started_at_ns
+                ELSE NULL
+              END AS duration_ns,
+              t.span_count,
+              EXISTS (
+                SELECT 1 FROM spans s
+                WHERE s.trace_id = t.trace_id AND s.status_code = {status_error}
+              ) AS has_error
+            FROM traces t
+            WHERE t.trace_id IN (
+              SELECT DISTINCT r.trace_id
+              FROM records r
+              WHERE {user_pred}
+                AND ({time_pred})
+            )
+            ORDER BY t.started_at_ns DESC
+            LIMIT ?1
+            "#,
+            agent_key = agent_key,
+            status_error = STATUS_ERROR,
+            user_pred = user_pred,
+            time_pred = time_pred,
+        );
+
+        let conn = self.conn.lock().expect("db lock");
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![limit], |row| {
+                Ok(TraceRow {
+                    trace_id: row.get(0)?,
+                    service_name: row.get(1)?,
+                    agent_name: row.get(2)?,
+                    started_at_ns: row.get(3)?,
+                    ended_at_ns: row.get(4)?,
+                    duration_ns: row.get(5)?,
+                    span_count: row.get(6)?,
+                    has_error: row.get::<_, i64>(7)? != 0,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    /// Histogram buckets of span starts over `[from_ns, to_ns]` (or data range).
+    pub fn timeline_buckets(
+        &self,
+        from_ns: Option<i64>,
+        to_ns: Option<i64>,
+        bucket_count: i64,
+    ) -> Result<Vec<TimelineBucket>, rusqlite::Error> {
+        let bucket_count = bucket_count.clamp(1, 120);
+        let conn = self.conn.lock().expect("db lock");
+
+        let (data_min, data_max): (Option<i64>, Option<i64>) = conn.query_row(
+            "SELECT MIN(start_time_unix_nano), MAX(start_time_unix_nano) FROM spans",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+
+        let (Some(min_start), Some(max_start)) = (data_min, data_max) else {
+            return Ok(vec![]);
+        };
+
+        let range_start = from_ns.unwrap_or(min_start);
+        let range_end = to_ns.unwrap_or_else(|| max_start.max(min_start + 1));
+        let range_end = range_end.max(range_start + 1);
+        let width = (range_end - range_start) / bucket_count;
+        let width = width.max(1);
+
+        let mut buckets = Vec::with_capacity(bucket_count as usize);
+        for i in 0..bucket_count {
+            let start = range_start + i * width;
+            let end = if i == bucket_count - 1 {
+                range_end
+            } else {
+                start + width
+            };
+            let (count, error_count): (i64, i64) = conn.query_row(
+                r#"
+                SELECT
+                  COUNT(*),
+                  COALESCE(SUM(CASE WHEN status_code = ?1 THEN 1 ELSE 0 END), 0)
+                FROM spans
+                WHERE start_time_unix_nano >= ?2 AND start_time_unix_nano < ?3
+                "#,
+                params![STATUS_ERROR, start, end],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            buckets.push(TimelineBucket {
+                start_ns: start,
+                end_ns: end,
+                count,
+                error_count,
+            });
+        }
+        Ok(buckets)
+    }
 }
 
 fn map_span_row(row: &rusqlite::Row<'_>) -> Result<SpanRow, rusqlite::Error> {
@@ -726,5 +953,46 @@ mod tests {
                 .iter()
                 .any(|a| a.key == semconv::attr::MESSAGES && a.value.contains("hi"))
         );
+    }
+
+    #[test]
+    fn validate_where_rejects_dangerous_sql() {
+        assert!(validate_where_clause("debrix_kind = 'tool'").is_ok());
+        assert!(validate_where_clause("status_code = 2; DROP TABLE spans").is_err());
+        assert!(validate_where_clause("1=1 DROP TABLE x").is_err());
+        assert!(validate_where_clause("name = 'a' -- comment").is_err());
+    }
+
+    #[test]
+    fn query_records_where_filters_by_kind() {
+        // Nested fixture only — sample_request shares a span_id byte pattern with the
+        // nested tool span and would collide under ON CONFLICT(span_id).
+        let db = Db::open_in_memory().unwrap();
+        db.ingest_export(&nested_agent_request()).unwrap();
+
+        let tools = db
+            .query_records_where("debrix_kind = 'tool'", 10, None, None)
+            .unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].agent_name.as_deref(), Some("research_agent"));
+        assert_eq!(tools[0].span_count, 3);
+
+        let errors = db
+            .query_records_where("has_error = 1", 10, None, None)
+            .unwrap();
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].has_error);
+    }
+
+    #[test]
+    fn timeline_buckets_counts_spans() {
+        let db = Db::open_in_memory().unwrap();
+        db.ingest_export(&nested_agent_request()).unwrap();
+        let buckets = db.timeline_buckets(Some(0), Some(10_000), 4).unwrap();
+        assert_eq!(buckets.len(), 4);
+        let total: i64 = buckets.iter().map(|b| b.count).sum();
+        assert_eq!(total, 3);
+        let errors: i64 = buckets.iter().map(|b| b.error_count).sum();
+        assert_eq!(errors, 1);
     }
 }

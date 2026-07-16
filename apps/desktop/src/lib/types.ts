@@ -39,10 +39,16 @@ export type SpanDetail = {
   events: SpanEventRow[];
 };
 
+export type TimelineBucket = {
+  startNs: number;
+  endNs: number;
+  count: number;
+  errorCount: number;
+};
+
 export type TimeRange = "all" | "15m" | "1h";
 
 export type TraceFilters = {
-  failedOnly: boolean;
   agentName: string;
   timeRange: TimeRange;
 };
