@@ -1,0 +1,232 @@
+"""Debrix instrumentation primitives: agents, tools, and generic spans."""
+
+from __future__ import annotations
+
+import functools
+import inspect
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from typing import Any, ParamSpec, TypeVar, cast, overload
+
+import opentelemetry.context as otel_context
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.trace import Tracer
+
+from debrix.config import configure
+from debrix.semconv import Attr, SpanKind
+from debrix.span import DebrixSpan
+
+__all__ = ["trace_agent", "trace_tool", "trace_span", "get_tracer"]
+
+P = ParamSpec("P")
+R = TypeVar("R")
+
+_TRACER_NAME = "debrix"
+
+
+def get_tracer() -> Tracer:
+    """Return the Debrix tracer, ensuring a provider is configured."""
+    current = trace.get_tracer_provider()
+    if not isinstance(current, TracerProvider):
+        configure()
+    return trace.get_tracer(_TRACER_NAME)
+
+
+def _attach_span(span: Any) -> object:
+    ctx = trace.set_span_in_context(span)
+    return otel_context.attach(ctx)
+
+
+def _detach_token(token: object) -> None:
+    otel_context.detach(token)
+
+
+@contextmanager
+def trace_span(
+    name: str,
+    *,
+    kind: str = SpanKind.CUSTOM,
+    attributes: dict[str, str] | None = None,
+) -> Iterator[DebrixSpan]:
+    """Context manager for a Debrix-instrumented span.
+
+    Args:
+        name: Span name.
+        kind: Value for ``debrix.span.kind`` (default ``custom``).
+        attributes: Extra string attributes to set at start.
+    """
+    attrs: dict[str, str] = {Attr.SPAN_KIND: kind}
+    if attributes:
+        attrs.update(attributes)
+    span = get_tracer().start_span(name, attributes=attrs)
+    token = _attach_span(span)
+    wrapper = DebrixSpan(span)
+    exc: BaseException | None = None
+    try:
+        yield wrapper
+    except BaseException as e:
+        exc = e
+        raise
+    finally:
+        if exc is not None:
+            wrapper.record_exception(exc)
+        span.end()
+        _detach_token(token)
+
+
+def _wrap_function(
+    fn: Callable[P, R],
+    *,
+    span_name: str,
+    span_kind: str,
+    attributes: dict[str, str],
+) -> Callable[P, R]:
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
+            with trace_span(span_name, kind=span_kind, attributes=attributes):
+                return await cast(Callable[..., Awaitable[Any]], fn)(
+                    *args, **kwargs
+                )
+
+        return cast(Callable[P, R], async_wrapper)
+
+    @functools.wraps(fn)
+    def sync_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        with trace_span(span_name, kind=span_kind, attributes=attributes):
+            return fn(*args, **kwargs)
+
+    return sync_wrapper
+
+
+def _instrument(
+    *,
+    span_kind: str,
+    identity_key: str,
+    func: Callable[..., Any] | None,
+    name: str | None,
+) -> Any:
+    """Shared implementation for ``trace_agent`` / ``trace_tool``.
+
+    Supports:
+    - ``@trace_agent`` / ``@trace_tool``
+    - ``@trace_agent(name=...)`` / ``@trace_tool(name=...)``
+    - ``with trace_agent("name"):`` / ``with trace_tool("name"):``
+    """
+    # Context-manager form: first positional arg is a string span name.
+    if isinstance(func, str):
+        span_name = func
+
+        @contextmanager
+        def cm() -> Iterator[DebrixSpan]:
+            with trace_span(
+                span_name,
+                kind=span_kind,
+                attributes={identity_key: span_name},
+            ) as span:
+                yield span
+
+        return cm()
+
+    def decorate(fn: Callable[P, R]) -> Callable[P, R]:
+        span_name = name or fn.__name__
+        return _wrap_function(
+            fn,
+            span_name=span_name,
+            span_kind=span_kind,
+            attributes={identity_key: span_name},
+        )
+
+    if func is not None:
+        return decorate(func)
+    return decorate
+
+
+@overload
+def trace_agent(func: Callable[P, R], /) -> Callable[P, R]: ...
+
+
+@overload
+def trace_agent(name: str, /) -> Any: ...
+
+
+@overload
+def trace_agent(
+    func: None = None,
+    /,
+    *,
+    name: str | None = None,
+) -> Callable[[Callable[P, R]], Callable[P, R]]: ...
+
+
+def trace_agent(
+    func: Callable[P, R] | str | None = None,
+    /,
+    *,
+    name: str | None = None,
+) -> Any:
+    """Instrument an agent boundary.
+
+    Usage::
+
+        @trace_agent
+        def run(): ...
+
+        @trace_agent(name="planner")
+        def run(): ...
+
+        with trace_agent("planner") as span:
+            ...
+    """
+    return _instrument(
+        span_kind=SpanKind.AGENT,
+        identity_key=Attr.AGENT_NAME,
+        func=func,
+        name=name,
+    )
+
+
+@overload
+def trace_tool(func: Callable[P, R], /) -> Callable[P, R]: ...
+
+
+@overload
+def trace_tool(name: str, /) -> Any: ...
+
+
+@overload
+def trace_tool(
+    func: None = None,
+    /,
+    *,
+    name: str | None = None,
+) -> Callable[[Callable[P, R]], Callable[P, R]]: ...
+
+
+def trace_tool(
+    func: Callable[P, R] | str | None = None,
+    /,
+    *,
+    name: str | None = None,
+) -> Any:
+    """Instrument a tool call.
+
+    Usage::
+
+        @trace_tool
+        def search(): ...
+
+        @trace_tool(name="web_search")
+        def search(): ...
+
+        with trace_tool("search") as span:
+            ...
+    """
+    return _instrument(
+        span_kind=SpanKind.TOOL,
+        identity_key=Attr.TOOL_NAME,
+        func=func,
+        name=name,
+    )
