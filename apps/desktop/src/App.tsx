@@ -1,22 +1,55 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { PanelResizeHandle } from "./components/PanelResizeHandle";
+import {
+  loadRecentSql,
+  SqlSearchPane,
+  SqlSearchTrigger,
+} from "./components/SqlSearchPane";
 import { TraceFiltersBar } from "./components/TraceFilters";
 import { TraceList } from "./components/TraceList";
+import { TimelineHistogram } from "./components/TimelineHistogram";
 import { Waterfall } from "./components/Waterfall";
 import { SpanDetail } from "./components/SpanDetail";
-import { timeRangeToFromNs } from "./lib/time";
+import {
+  LEFT_MAX,
+  LEFT_MIN,
+  LEFT_RAIL,
+  loadPanelLayout,
+  RIGHT_MAX,
+  RIGHT_MIN,
+  savePanelLayout,
+  type PanelLayout,
+} from "./lib/panelLayout";
+import {
+  nowNs,
+  timeRangeToWindowMs,
+} from "./lib/time";
 import type {
   SpanDetail as SpanDetailData,
   SpanRow,
+  TimelineBucket,
   TraceFilters,
   TraceRow,
 } from "./lib/types";
 
 const DEFAULT_FILTERS: TraceFilters = {
-  failedOnly: false,
   agentName: "",
-  timeRange: "all",
+  timeRange: "15m",
 };
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n));
+}
+
+function initialViewWindow(range: TraceFilters["timeRange"]): {
+  from: number;
+  to: number;
+} {
+  const to = nowNs();
+  const from = to - timeRangeToWindowMs(range) * 1_000_000;
+  return { from, to };
+}
 
 function App() {
   const [filters, setFilters] = useState<TraceFilters>(DEFAULT_FILTERS);
@@ -29,17 +62,42 @@ function App() {
   const [dbCount, setDbCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [liveEnabled, setLiveEnabled] = useState(true);
+  const [sqlOpen, setSqlOpen] = useState(false);
+  const [sqlDraft, setSqlDraft] = useState("");
+  const [sqlRecent, setSqlRecent] = useState<string[]>(() => loadRecentSql());
+  const [activeSqlWhere, setActiveSqlWhere] = useState<string | null>(null);
+  const [buckets, setBuckets] = useState<TimelineBucket[]>([]);
+  const initialView = initialViewWindow(DEFAULT_FILTERS.timeRange);
+  const [viewFromNs, setViewFromNs] = useState(initialView.from);
+  const [viewToNs, setViewToNs] = useState(initialView.to);
+  const [selFromNs, setSelFromNs] = useState<number | null>(null);
+  const [selToNs, setSelToNs] = useState<number | null>(null);
+  const [layout, setLayout] = useState<PanelLayout>(() => loadPanelLayout());
+
   const selectedTraceIdRef = useRef<string | null>(null);
   const selectedSpanIdRef = useRef<string | null>(null);
   const detailRequestIdRef = useRef(0);
+  const layoutRef = useRef(layout);
 
   selectedTraceIdRef.current = selectedTraceId;
   selectedSpanIdRef.current = selectedSpanId;
+  layoutRef.current = layout;
+
+  const persistLayout = useCallback(
+    (next: PanelLayout | ((prev: PanelLayout) => PanelLayout)) => {
+      setLayout((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        savePanelLayout(resolved);
+        return resolved;
+      });
+    },
+    [],
+  );
 
   const loadSpans = useCallback(async (traceId: string) => {
     try {
       const rows = await invoke<SpanRow[]>("list_spans_for_trace", { traceId });
-      // Drop stale responses if the user switched traces mid-flight.
       if (selectedTraceIdRef.current !== traceId) return;
       setSpans(rows);
       setSelectedSpanId((prev) => {
@@ -78,19 +136,47 @@ function App() {
     }
   }, []);
 
+  const viewSpanRef = useRef(viewToNs - viewFromNs);
+  viewSpanRef.current = Math.max(viewToNs - viewFromNs, 1);
+
+  const refreshTimeline = useCallback(async () => {
+    try {
+      const rows = await invoke<TimelineBucket[]>("timeline_buckets", {
+        fromNs: viewFromNs,
+        toNs: viewToNs,
+        bucketCount: 60,
+      });
+      setBuckets(rows);
+    } catch {
+      setBuckets([]);
+    }
+  }, [viewFromNs, viewToNs]);
+
   const refreshTraces = useCallback(async () => {
     try {
-      const fromNs = timeRangeToFromNs(filters.timeRange);
-      const [rows, count] = await Promise.all([
-        invoke<TraceRow[]>("list_traces", {
+      const filterFrom = selFromNs ?? viewFromNs;
+      const filterTo = selToNs ?? viewToNs;
+
+      let rows: TraceRow[];
+
+      if (activeSqlWhere != null) {
+        rows = await invoke<TraceRow[]>("query_records_where", {
+          whereClause: activeSqlWhere,
           limit: 100,
-          failedOnly: filters.failedOnly,
+          fromNs: filterFrom,
+          toNs: filterTo,
+        });
+      } else {
+        rows = await invoke<TraceRow[]>("list_traces", {
+          limit: 100,
+          failedOnly: false,
           agentName: filters.agentName.trim() || null,
-          fromNs,
-          toNs: null,
-        }),
-        invoke<number>("db_span_count"),
-      ]);
+          fromNs: filterFrom,
+          toNs: filterTo,
+        });
+      }
+
+      const count = await invoke<number>("db_span_count");
       setTraces(rows);
       setDbCount(count);
       setError(null);
@@ -104,14 +190,12 @@ function App() {
             : rows[0].traceId;
       }
 
-      // Programmatic selection (filters / empty → first) must clear stale span.
       if (nextTraceId !== prevTraceId) {
         setSelectedSpanId(null);
         setDetail(null);
       }
       setSelectedTraceId(nextTraceId);
 
-      // Keep waterfall live while an agent is still exporting into the open trace.
       if (nextTraceId) {
         await loadSpans(nextTraceId);
       } else {
@@ -119,16 +203,39 @@ function App() {
         setSelectedSpanId(null);
         setDetail(null);
       }
+
+      await refreshTimeline();
     } catch (err) {
       setError(String(err));
     }
-  }, [filters, loadSpans]);
+  }, [
+    activeSqlWhere,
+    filters,
+    loadSpans,
+    refreshTimeline,
+    selFromNs,
+    selToNs,
+    viewFromNs,
+    viewToNs,
+  ]);
 
   useEffect(() => {
     void refreshTraces();
-    const id = window.setInterval(() => void refreshTraces(), 2000);
-    return () => window.clearInterval(id);
   }, [refreshTraces]);
+
+  // Live: glue overview window to "now" (view change retriggers refreshTraces).
+  useEffect(() => {
+    if (!liveEnabled) return;
+    const tick = () => {
+      const span = viewSpanRef.current;
+      const to = nowNs();
+      setViewFromNs(to - span);
+      setViewToNs(to);
+    };
+    tick();
+    const id = window.setInterval(tick, 2000);
+    return () => window.clearInterval(id);
+  }, [liveEnabled]);
 
   useEffect(() => {
     if (!selectedTraceId) {
@@ -146,33 +253,124 @@ function App() {
       return;
     }
     void loadDetail(selectedSpanId);
-  }, [selectedSpanId, loadDetail]);
+    if (layoutRef.current.rightCollapsed) {
+      persistLayout({ ...layoutRef.current, rightCollapsed: false });
+    }
+  }, [selectedSpanId, loadDetail, persistLayout]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const typing =
+        tag === "input" ||
+        tag === "textarea" ||
+        target?.isContentEditable === true;
+
+      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setSqlOpen(true);
+        return;
+      }
+      if (e.key === "Escape" && sqlOpen) {
+        e.preventDefault();
+        setSqlOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sqlOpen]);
 
   const selectedTrace = traces.find((t) => t.traceId === selectedTraceId);
 
+  const leftCol = layout.leftCollapsed ? LEFT_RAIL : layout.leftWidth;
+  const rightCol = layout.rightCollapsed ? 0 : layout.rightWidth;
+
   return (
     <div className="flex h-full min-h-full flex-col">
-      <header className="flex items-end justify-between gap-4 border-b border-white/10 px-5 py-4">
-        <div>
-          <p className="mb-1 text-xs tracking-[0.2em] text-[var(--muted)] uppercase">
-            Phase 1 · Observe
+      <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-4 py-3">
+        <div className="min-w-[140px]">
+          <p className="text-[10px] tracking-[0.18em] text-[var(--muted)] uppercase">
+            Observe
           </p>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--fg)]">
+          <h1 className="text-lg font-semibold tracking-tight text-[var(--fg)]">
             Debrix
           </h1>
-          <p className="mt-1 text-xs text-[var(--muted)]">
-            OTLP/HTTP :4318 · {dbCount ?? "—"} span(s) · {traces.length}{" "}
-            trace(s) shown
-          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void refreshTraces()}
-          className="rounded border border-white/20 px-3 py-1.5 text-sm text-[var(--fg)] hover:border-[var(--accent)]"
-        >
-          Refresh
-        </button>
+
+        <SqlSearchTrigger
+          activeWhere={activeSqlWhere}
+          onOpen={() => setSqlOpen(true)}
+        />
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setLiveEnabled((v) => {
+                const next = !v;
+                if (next) {
+                  const { from, to } = initialViewWindow(filters.timeRange);
+                  setViewFromNs(from);
+                  setViewToNs(to);
+                  setSelFromNs(null);
+                  setSelToNs(null);
+                }
+                return next;
+              });
+            }}
+            className={
+              liveEnabled
+                ? "inline-flex items-center gap-2 rounded border border-[var(--live)]/40 bg-[var(--live)]/10 px-2.5 py-1.5 text-sm text-[var(--live)]"
+                : "inline-flex items-center gap-2 rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--muted)] hover:border-white/35"
+            }
+            title={liveEnabled ? "Pause live refresh" : "Resume live refresh"}
+          >
+            {liveEnabled ? (
+              <>
+                <span className="live-dot inline-block h-2 w-2 rounded-full bg-[var(--live)]" />
+                Live
+              </>
+            ) : (
+              <>
+                <span className="inline-block h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-[var(--fg)]" />
+                Paused
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => void refreshTraces()}
+            className="rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--fg)] hover:border-[var(--accent)]"
+          >
+            Refresh
+          </button>
+        </div>
       </header>
+
+      <p className="border-b border-white/10 px-4 py-1.5 text-[11px] text-[var(--muted)]">
+        OTLP/HTTP :4318 · {dbCount ?? "—"} span(s) · {traces.length} trace(s)
+        shown
+        {activeSqlWhere ? " · SQL filter active" : ""}
+      </p>
+
+      <SqlSearchPane
+        open={sqlOpen}
+        draft={sqlDraft}
+        recent={sqlRecent}
+        activeWhere={activeSqlWhere}
+        onDraftChange={setSqlDraft}
+        onRecentChange={setSqlRecent}
+        onRun={(where) => {
+          setActiveSqlWhere(where || null);
+          setSqlOpen(false);
+        }}
+        onClear={() => {
+          setSqlDraft("");
+          setActiveSqlWhere(null);
+        }}
+        onClose={() => setSqlOpen(false)}
+      />
 
       {error ? (
         <p className="border-b border-red-500/30 bg-red-950/40 px-5 py-2 text-sm text-red-200">
@@ -180,32 +378,137 @@ function App() {
         </p>
       ) : null}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[260px_minmax(0,1.4fr)_minmax(280px,1fr)]">
-        <aside className="flex min-h-0 flex-col border-r border-white/10 bg-black/15">
-          <TraceFiltersBar filters={filters} onChange={setFilters} />
-          <div className="min-h-0 flex-1 overflow-auto">
-            <TraceList
-              traces={traces}
-              selectedTraceId={selectedTraceId}
-              onSelect={(id) => {
-                setSelectedTraceId(id);
-                setSelectedSpanId(null);
-                setDetail(null);
-              }}
-            />
-          </div>
+      <TimelineHistogram
+        buckets={buckets}
+        collapsed={layout.timelineCollapsed}
+        onToggleCollapsed={() =>
+          persistLayout({
+            ...layout,
+            timelineCollapsed: !layout.timelineCollapsed,
+          })
+        }
+        viewFromNs={viewFromNs}
+        viewToNs={viewToNs}
+        onViewChange={(from, to) => {
+          setLiveEnabled(false);
+          setViewFromNs(from);
+          setViewToNs(to);
+        }}
+        selFromNs={selFromNs}
+        selToNs={selToNs}
+        onSelectionChange={(from, to) => {
+          setLiveEnabled(false);
+          setSelFromNs(from);
+          setSelToNs(to);
+        }}
+        liveEnabled={liveEnabled}
+      />
+
+      <div
+        className="flex min-h-0 flex-1"
+        style={{
+          display: "grid",
+          gridTemplateColumns:
+            rightCol > 0
+              ? `${leftCol}px 6px minmax(0,1fr) 6px ${rightCol}px`
+              : `${leftCol}px 6px minmax(0,1fr)`,
+        }}
+      >
+        <aside className="flex min-h-0 min-w-0 flex-col bg-black/15">
+          {layout.leftCollapsed ? (
+            <button
+              type="button"
+              onClick={() =>
+                persistLayout({ ...layout, leftCollapsed: false })
+              }
+              className="flex h-full flex-col items-center gap-2 px-1 py-3 text-[10px] text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]"
+              title="Expand traces"
+            >
+              <span className="text-sm">›</span>
+              <span className="writing-mode-vertical rotate-180 [writing-mode:vertical-rl]">
+                Traces ({traces.length})
+              </span>
+            </button>
+          ) : (
+            <>
+              <div className="flex items-center justify-between border-b border-white/10 px-2 py-1.5">
+                <h2 className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
+                  Traces
+                </h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    persistLayout({ ...layout, leftCollapsed: true })
+                  }
+                  className="rounded px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]"
+                  title="Collapse traces"
+                >
+                  ‹
+                </button>
+              </div>
+              <TraceFiltersBar
+                filters={filters}
+                onChange={(next) => {
+                  setFilters(next);
+                  if (next.timeRange !== filters.timeRange) {
+                    const { from, to } = initialViewWindow(next.timeRange);
+                    setViewFromNs(from);
+                    setViewToNs(to);
+                    setSelFromNs(null);
+                    setSelToNs(null);
+                  }
+                }}
+              />
+              <div className="min-h-0 flex-1">
+                <TraceList
+                  traces={traces}
+                  selectedTraceId={selectedTraceId}
+                  onSelect={(id) => {
+                    setSelectedTraceId(id);
+                    setSelectedSpanId(null);
+                    setDetail(null);
+                  }}
+                />
+              </div>
+            </>
+          )}
         </aside>
 
-        <section className="flex min-h-0 flex-col border-r border-white/10">
+        <PanelResizeHandle
+          onDrag={(dx) => {
+            persistLayout((prev) => {
+              if (prev.leftCollapsed) return prev;
+              return {
+                ...prev,
+                leftWidth: clamp(prev.leftWidth + dx, LEFT_MIN, LEFT_MAX),
+              };
+            });
+          }}
+        />
+
+        <section className="flex min-h-0 min-w-0 flex-col">
           <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
             <h2 className="text-xs uppercase tracking-wider text-[var(--muted)]">
               Waterfall
             </h2>
-            {selectedTrace ? (
-              <span className="truncate text-xs text-[var(--muted)]">
-                {selectedTrace.agentName ?? selectedTrace.serviceName ?? ""}
-              </span>
-            ) : null}
+            <div className="flex min-w-0 items-center gap-2">
+              {selectedTrace ? (
+                <span className="truncate text-xs text-[var(--muted)]">
+                  {selectedTrace.agentName ?? selectedTrace.serviceName ?? ""}
+                </span>
+              ) : null}
+              {layout.rightCollapsed ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    persistLayout({ ...layout, rightCollapsed: false })
+                  }
+                  className="rounded border border-white/15 px-2 py-0.5 text-[11px] text-[var(--muted)] hover:border-white/30 hover:text-[var(--fg)]"
+                >
+                  Show detail
+                </button>
+              ) : null}
+            </div>
           </div>
           <div className="min-h-0 flex-1">
             <Waterfall
@@ -216,16 +519,31 @@ function App() {
           </div>
         </section>
 
-        <section className="flex min-h-0 flex-col bg-black/10">
-          <div className="border-b border-white/10 px-4 py-2">
-            <h2 className="text-xs uppercase tracking-wider text-[var(--muted)]">
-              Span detail
-            </h2>
-          </div>
-          <div className="min-h-0 flex-1">
-            <SpanDetail detail={detail} loading={detailLoading} />
-          </div>
-        </section>
+        {rightCol > 0 ? (
+          <>
+            <PanelResizeHandle
+              onDrag={(dx) => {
+                persistLayout((prev) => ({
+                  ...prev,
+                  rightWidth: clamp(
+                    prev.rightWidth - dx,
+                    RIGHT_MIN,
+                    RIGHT_MAX,
+                  ),
+                }));
+              }}
+            />
+            <section className="flex min-h-0 min-w-0 flex-col bg-black/10">
+              <SpanDetail
+                detail={detail}
+                loading={detailLoading}
+                onClose={() =>
+                  persistLayout({ ...layout, rightCollapsed: true })
+                }
+              />
+            </section>
+          </>
+        ) : null}
       </div>
     </div>
   );

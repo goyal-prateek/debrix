@@ -67,6 +67,9 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
             window.end,
           );
           const duration = span.endTimeUnixNano - span.startTimeUnixNano;
+          const inFlight =
+            span.endTimeUnixNano <= span.startTimeUnixNano ||
+            span.endTimeUnixNano === 0;
 
           return (
             <li key={span.spanId}>
@@ -97,19 +100,26 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
                   >
                     {span.name}
                   </span>
+                  {inFlight ? (
+                    <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[9px] uppercase tracking-wide text-amber-200">
+                      in flight
+                    </span>
+                  ) : null}
                 </div>
                 <div className="relative h-3 rounded bg-white/5">
                   <div
                     className={
                       errored
                         ? "absolute top-0 h-full rounded bg-red-400/80"
-                        : "absolute top-0 h-full rounded bg-[var(--accent)]/80"
+                        : inFlight
+                          ? "absolute top-0 h-full animate-pulse rounded bg-amber-400/70"
+                          : "absolute top-0 h-full rounded bg-[var(--accent)]/80"
                     }
                     style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
                   />
                 </div>
                 <span className="text-right font-mono text-xs text-[var(--muted)]">
-                  {formatDurationNs(duration)}
+                  {inFlight ? "…" : formatDurationNs(duration)}
                 </span>
               </button>
             </li>
