@@ -2,7 +2,7 @@ pub mod db;
 pub mod otlp;
 mod semconv;
 
-use db::{Db, SpanRow};
+use db::{Db, SpanDetail, SpanRow, TraceListFilter, TraceRow};
 use otlp::IngestState;
 use tauri::Manager;
 
@@ -12,7 +12,7 @@ fn otlp_stats(state: tauri::State<'_, IngestState>) -> (u64, u64) {
     (state.request_count(), state.span_count())
 }
 
-/// Recent spans from SQLite (table-dump UI for Phase 0).
+/// Recent spans from SQLite (kept for smoke / debugging).
 #[tauri::command]
 fn list_recent_spans(
     state: tauri::State<'_, IngestState>,
@@ -21,6 +21,52 @@ fn list_recent_spans(
     state
         .db
         .list_recent_spans(limit.unwrap_or(50))
+        .map_err(|e| e.to_string())
+}
+
+/// Recent traces with optional filters for the Observe UI.
+#[tauri::command]
+fn list_traces(
+    state: tauri::State<'_, IngestState>,
+    limit: Option<i64>,
+    failed_only: Option<bool>,
+    agent_name: Option<String>,
+    from_ns: Option<i64>,
+    to_ns: Option<i64>,
+) -> Result<Vec<TraceRow>, String> {
+    let filter = TraceListFilter {
+        failed_only: failed_only.unwrap_or(false),
+        agent_name,
+        from_ns,
+        to_ns,
+    };
+    state
+        .db
+        .list_traces(limit.unwrap_or(50), filter)
+        .map_err(|e| e.to_string())
+}
+
+/// All spans in a trace (flat; UI builds the waterfall tree).
+#[tauri::command]
+fn list_spans_for_trace(
+    state: tauri::State<'_, IngestState>,
+    trace_id: String,
+) -> Result<Vec<SpanRow>, String> {
+    state
+        .db
+        .list_spans_for_trace(&trace_id)
+        .map_err(|e| e.to_string())
+}
+
+/// Span detail: attributes + events for the inspector panel.
+#[tauri::command]
+fn get_span_detail(
+    state: tauri::State<'_, IngestState>,
+    span_id: String,
+) -> Result<Option<SpanDetail>, String> {
+    state
+        .db
+        .get_span_detail(&span_id)
         .map_err(|e| e.to_string())
 }
 
@@ -48,6 +94,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             otlp_stats,
             list_recent_spans,
+            list_traces,
+            list_spans_for_trace,
+            get_span_detail,
             db_span_count
         ])
         .run(tauri::generate_context!())

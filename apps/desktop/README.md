@@ -2,9 +2,9 @@
 
 macOS Tauri + React app (proprietary).
 
-Receives OTLP/HTTP on `127.0.0.1:4318` (`POST /v1/traces`) and persists into SQLite (`debrix.db` in the app data directory). The Phase 0 UI is a simple span table dump; the waterfall comes in Phase 1.
+Receives OTLP/HTTP on `127.0.0.1:4318` (`POST /v1/traces`) and persists into SQLite (`debrix.db` in the app data directory). Phase 1 Observe UI: trace list, nested waterfall, span detail (attributes / messages / errors), and basic filters.
 
-See [OTLP Contract](../../docs/OTLP_Contract.md).
+See [OTLP Contract](../../docs/OTLP_Contract.md) and [examples/basic-agent](../../examples/basic-agent/).
 
 ## Prerequisites
 
@@ -26,4 +26,4 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
-See the [Product Roadmap](../../docs/Product_Roadmap.md) Phase 0–1.
+See the [Product Roadmap](../../docs/Product_Roadmap.md) Phase 1 (Observe).

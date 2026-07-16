@@ -13,6 +13,9 @@ use serde::Serialize;
 
 use crate::semconv;
 
+/// OTel StatusCode::Error (proto enum value).
+const STATUS_ERROR: i32 = 2;
+
 const MIGRATION_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version INTEGER PRIMARY KEY,
@@ -79,9 +82,54 @@ pub struct SpanRow {
     pub name: String,
     pub debrix_kind: Option<String>,
     pub status_code: i32,
+    pub status_message: Option<String>,
     pub start_time_unix_nano: i64,
     pub end_time_unix_nano: i64,
     pub service_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceRow {
+    pub trace_id: String,
+    pub service_name: Option<String>,
+    pub agent_name: Option<String>,
+    pub started_at_ns: Option<i64>,
+    pub ended_at_ns: Option<i64>,
+    pub duration_ns: Option<i64>,
+    pub span_count: i64,
+    pub has_error: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttributeRow {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpanEventRow {
+    pub name: String,
+    pub time_unix_nano: i64,
+    pub attributes_json: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpanDetail {
+    pub span: SpanRow,
+    pub attributes: Vec<AttributeRow>,
+    pub events: Vec<SpanEventRow>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TraceListFilter {
+    pub failed_only: bool,
+    pub agent_name: Option<String>,
+    pub from_ns: Option<i64>,
+    pub to_ns: Option<i64>,
 }
 
 impl Db {
@@ -258,32 +306,192 @@ impl Db {
         let mut stmt = conn.prepare(
             r#"
             SELECT span_id, trace_id, parent_span_id, name, debrix_kind, status_code,
-                   start_time_unix_nano, end_time_unix_nano, service_name
+                   status_message, start_time_unix_nano, end_time_unix_nano, service_name
             FROM spans
             ORDER BY start_time_unix_nano DESC
             LIMIT ?1
             "#,
         )?;
-        let rows = stmt.query_map(params![limit], |row| {
-            Ok(SpanRow {
-                span_id: row.get(0)?,
-                trace_id: row.get(1)?,
-                parent_span_id: row.get(2)?,
-                name: row.get(3)?,
-                debrix_kind: row.get(4)?,
-                status_code: row.get(5)?,
-                start_time_unix_nano: row.get(6)?,
-                end_time_unix_nano: row.get(7)?,
-                service_name: row.get(8)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![limit], map_span_row)?;
         rows.collect()
+    }
+
+    /// Recent traces with optional filters (failed-only, agent name, time range).
+    pub fn list_traces(
+        &self,
+        limit: i64,
+        filter: TraceListFilter,
+    ) -> Result<Vec<TraceRow>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+
+        let agent_pattern = filter
+            .agent_name
+            .as_ref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("%{s}%"));
+        let failed_flag: i64 = if filter.failed_only { 1 } else { 0 };
+
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT
+              t.trace_id,
+              t.service_name,
+              (
+                SELECT a.value
+                FROM spans s
+                JOIN attributes a ON a.span_id = s.span_id
+                WHERE s.trace_id = t.trace_id AND a.key = ?1
+                LIMIT 1
+              ) AS agent_name,
+              t.started_at_ns,
+              t.ended_at_ns,
+              CASE
+                WHEN t.started_at_ns IS NOT NULL AND t.ended_at_ns IS NOT NULL
+                THEN t.ended_at_ns - t.started_at_ns
+                ELSE NULL
+              END AS duration_ns,
+              t.span_count,
+              EXISTS (
+                SELECT 1 FROM spans s
+                WHERE s.trace_id = t.trace_id AND s.status_code = ?2
+              ) AS has_error
+            FROM traces t
+            WHERE
+              (?3 = 0 OR EXISTS (
+                SELECT 1 FROM spans s
+                WHERE s.trace_id = t.trace_id AND s.status_code = ?2
+              ))
+              AND (?4 IS NULL OR EXISTS (
+                SELECT 1 FROM spans s
+                JOIN attributes a ON a.span_id = s.span_id
+                WHERE s.trace_id = t.trace_id
+                  AND a.key = ?1
+                  AND a.value LIKE ?4
+              ))
+              AND (?5 IS NULL OR t.started_at_ns >= ?5)
+              AND (?6 IS NULL OR t.started_at_ns <= ?6)
+            ORDER BY t.started_at_ns DESC
+            LIMIT ?7
+            "#,
+        )?;
+
+        let rows = stmt.query_map(
+            params![
+                semconv::attr::AGENT_NAME,
+                STATUS_ERROR,
+                failed_flag,
+                agent_pattern,
+                filter.from_ns,
+                filter.to_ns,
+                limit,
+            ],
+            |row| {
+                Ok(TraceRow {
+                    trace_id: row.get(0)?,
+                    service_name: row.get(1)?,
+                    agent_name: row.get(2)?,
+                    started_at_ns: row.get(3)?,
+                    ended_at_ns: row.get(4)?,
+                    duration_ns: row.get(5)?,
+                    span_count: row.get(6)?,
+                    has_error: row.get::<_, i64>(7)? != 0,
+                })
+            },
+        )?;
+        rows.collect()
+    }
+
+    pub fn list_spans_for_trace(&self, trace_id: &str) -> Result<Vec<SpanRow>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT span_id, trace_id, parent_span_id, name, debrix_kind, status_code,
+                   status_message, start_time_unix_nano, end_time_unix_nano, service_name
+            FROM spans
+            WHERE trace_id = ?1
+            ORDER BY start_time_unix_nano ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![trace_id], map_span_row)?;
+        rows.collect()
+    }
+
+    pub fn get_span_detail(&self, span_id: &str) -> Result<Option<SpanDetail>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let span = conn
+            .query_row(
+                r#"
+                SELECT span_id, trace_id, parent_span_id, name, debrix_kind, status_code,
+                       status_message, start_time_unix_nano, end_time_unix_nano, service_name
+                FROM spans
+                WHERE span_id = ?1
+                "#,
+                params![span_id],
+                map_span_row,
+            )
+            .optional()?;
+
+        let Some(span) = span else {
+            return Ok(None);
+        };
+
+        let mut attr_stmt = conn.prepare(
+            "SELECT key, value FROM attributes WHERE span_id = ?1 ORDER BY id ASC",
+        )?;
+        let attributes = attr_stmt
+            .query_map(params![span_id], |row| {
+                Ok(AttributeRow {
+                    key: row.get(0)?,
+                    value: row.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut event_stmt = conn.prepare(
+            r#"
+            SELECT name, time_unix_nano, attributes_json
+            FROM events
+            WHERE span_id = ?1
+            ORDER BY time_unix_nano ASC, id ASC
+            "#,
+        )?;
+        let events = event_stmt
+            .query_map(params![span_id], |row| {
+                Ok(SpanEventRow {
+                    name: row.get(0)?,
+                    time_unix_nano: row.get(1)?,
+                    attributes_json: row.get(2)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(Some(SpanDetail {
+            span,
+            attributes,
+            events,
+        }))
     }
 
     pub fn span_count(&self) -> Result<i64, rusqlite::Error> {
         let conn = self.conn.lock().expect("db lock");
         conn.query_row("SELECT COUNT(*) FROM spans", [], |row| row.get(0))
     }
+}
+
+fn map_span_row(row: &rusqlite::Row<'_>) -> Result<SpanRow, rusqlite::Error> {
+    Ok(SpanRow {
+        span_id: row.get(0)?,
+        trace_id: row.get(1)?,
+        parent_span_id: row.get(2)?,
+        name: row.get(3)?,
+        debrix_kind: row.get(4)?,
+        status_code: row.get(5)?,
+        status_message: row.get(6)?,
+        start_time_unix_nano: row.get(7)?,
+        end_time_unix_nano: row.get(8)?,
+        service_name: row.get(9)?,
+    })
 }
 
 fn bytes_to_hex(bytes: &[u8]) -> String {
@@ -323,20 +531,24 @@ mod tests {
     use super::*;
     use opentelemetry_proto::tonic::common::v1::any_value::Value;
     use opentelemetry_proto::tonic::common::v1::AnyValue;
-    use opentelemetry_proto::tonic::trace::v1::{ResourceSpans, ScopeSpans, Span, Status};
     use opentelemetry_proto::tonic::resource::v1::Resource;
+    use opentelemetry_proto::tonic::trace::v1::{ResourceSpans, ScopeSpans, Span, Status};
+
+    fn kv(key: &str, value: &str) -> KeyValue {
+        KeyValue {
+            key: key.into(),
+            value: Some(AnyValue {
+                value: Some(Value::StringValue(value.into())),
+            }),
+            key_strindex: 0,
+        }
+    }
 
     fn sample_request() -> ExportTraceServiceRequest {
         ExportTraceServiceRequest {
             resource_spans: vec![ResourceSpans {
                 resource: Some(Resource {
-                    attributes: vec![KeyValue {
-                        key: "service.name".into(),
-                        value: Some(AnyValue {
-                            value: Some(Value::StringValue("test-svc".into())),
-                        }),
-                        key_strindex: 0,
-                    }],
+                    attributes: vec![kv("service.name", "test-svc")],
                     ..Default::default()
                 }),
                 scope_spans: vec![ScopeSpans {
@@ -346,19 +558,88 @@ mod tests {
                         name: "hello-db".into(),
                         start_time_unix_nano: 100,
                         end_time_unix_nano: 200,
-                        attributes: vec![KeyValue {
-                            key: semconv::attr::SPAN_KIND.into(),
-                            value: Some(AnyValue {
-                                value: Some(Value::StringValue("custom".into())),
-                            }),
-                            key_strindex: 0,
-                        }],
+                        attributes: vec![kv(semconv::attr::SPAN_KIND, "custom")],
                         status: Some(Status {
                             code: 1,
                             message: "ok".into(),
                         }),
                         ..Default::default()
                     }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        }
+    }
+
+    fn nested_agent_request() -> ExportTraceServiceRequest {
+        let trace_id = vec![0xABu8; 16];
+        let agent_id = vec![0x01u8; 8];
+        let tool_id = vec![0x02u8; 8];
+        let llm_id = vec![0x03u8; 8];
+
+        ExportTraceServiceRequest {
+            resource_spans: vec![ResourceSpans {
+                resource: Some(Resource {
+                    attributes: vec![kv("service.name", "basic-agent")],
+                    ..Default::default()
+                }),
+                scope_spans: vec![ScopeSpans {
+                    spans: vec![
+                        Span {
+                            trace_id: trace_id.clone(),
+                            span_id: agent_id.clone(),
+                            name: "research_agent".into(),
+                            start_time_unix_nano: 1_000,
+                            end_time_unix_nano: 5_000,
+                            attributes: vec![
+                                kv(semconv::attr::SPAN_KIND, "agent"),
+                                kv(semconv::attr::AGENT_NAME, "research_agent"),
+                            ],
+                            status: Some(Status {
+                                code: 1,
+                                message: String::new(),
+                            }),
+                            ..Default::default()
+                        },
+                        Span {
+                            trace_id: trace_id.clone(),
+                            span_id: tool_id.clone(),
+                            parent_span_id: agent_id.clone(),
+                            name: "lookup".into(),
+                            start_time_unix_nano: 1_500,
+                            end_time_unix_nano: 2_500,
+                            attributes: vec![
+                                kv(semconv::attr::SPAN_KIND, "tool"),
+                                kv(semconv::attr::TOOL_NAME, "lookup"),
+                            ],
+                            status: Some(Status {
+                                code: 1,
+                                message: String::new(),
+                            }),
+                            ..Default::default()
+                        },
+                        Span {
+                            trace_id: trace_id.clone(),
+                            span_id: llm_id,
+                            parent_span_id: agent_id,
+                            name: "complete".into(),
+                            start_time_unix_nano: 2_600,
+                            end_time_unix_nano: 4_800,
+                            attributes: vec![
+                                kv(semconv::attr::SPAN_KIND, "llm"),
+                                kv(
+                                    semconv::attr::MESSAGES,
+                                    r#"[{"role":"user","content":"hi"}]"#,
+                                ),
+                            ],
+                            status: Some(Status {
+                                code: 2,
+                                message: "boom".into(),
+                            }),
+                            ..Default::default()
+                        },
+                    ],
                     ..Default::default()
                 }],
                 ..Default::default()
@@ -378,5 +659,72 @@ mod tests {
         assert_eq!(rows[0].name, "hello-db");
         assert_eq!(rows[0].debrix_kind.as_deref(), Some("custom"));
         assert_eq!(rows[0].service_name.as_deref(), Some("test-svc"));
+    }
+
+    #[test]
+    fn list_traces_nested_and_failed_filter() {
+        let db = Db::open_in_memory().unwrap();
+        db.ingest_export(&sample_request()).unwrap();
+        db.ingest_export(&nested_agent_request()).unwrap();
+
+        let all = db
+            .list_traces(10, TraceListFilter::default())
+            .unwrap();
+        assert_eq!(all.len(), 2);
+
+        let failed = db
+            .list_traces(
+                10,
+                TraceListFilter {
+                    failed_only: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(failed.len(), 1);
+        assert!(failed[0].has_error);
+        assert_eq!(failed[0].agent_name.as_deref(), Some("research_agent"));
+        assert_eq!(failed[0].span_count, 3);
+
+        let by_agent = db
+            .list_traces(
+                10,
+                TraceListFilter {
+                    agent_name: Some("research".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(by_agent.len(), 1);
+        assert_eq!(by_agent[0].agent_name.as_deref(), Some("research_agent"));
+    }
+
+    #[test]
+    fn list_spans_and_detail_for_nested_trace() {
+        let db = Db::open_in_memory().unwrap();
+        db.ingest_export(&nested_agent_request()).unwrap();
+
+        let traces = db
+            .list_traces(1, TraceListFilter::default())
+            .unwrap();
+        let trace_id = &traces[0].trace_id;
+
+        let spans = db.list_spans_for_trace(trace_id).unwrap();
+        assert_eq!(spans.len(), 3);
+        assert_eq!(spans[0].name, "research_agent");
+        assert_eq!(
+            spans[1].parent_span_id.as_deref(),
+            Some(spans[0].span_id.as_str())
+        );
+        assert_eq!(spans[2].debrix_kind.as_deref(), Some("llm"));
+        assert_eq!(spans[2].status_code, STATUS_ERROR);
+
+        let detail = db.get_span_detail(&spans[2].span_id).unwrap().unwrap();
+        assert!(
+            detail
+                .attributes
+                .iter()
+                .any(|a| a.key == semconv::attr::MESSAGES && a.value.contains("hi"))
+        );
     }
 }
