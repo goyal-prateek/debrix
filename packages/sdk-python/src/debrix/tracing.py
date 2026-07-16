@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import functools
 import inspect
-from collections.abc import Awaitable, Callable, Iterator
+import json
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, ParamSpec, TypeVar, cast, overload
 
@@ -23,6 +24,7 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 _TRACER_NAME = "debrix"
+_SKIP_BOUND_PARAMS = frozenset({"self", "cls"})
 
 
 def get_tracer() -> Tracer:
@@ -40,6 +42,44 @@ def _attach_span(span: Any) -> object:
 
 def _detach_token(token: object) -> None:
     otel_context.detach(token)
+
+
+def _json_safe(value: Any) -> Any:
+    """Convert a value into something ``json.dumps`` can encode."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, Mapping):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, (bytes, bytearray)):
+        return value.decode("utf-8", errors="replace")
+    return repr(value)
+
+
+def _dumps_replay(value: Any) -> str:
+    return json.dumps(_json_safe(value), ensure_ascii=False)
+
+
+def _bind_arguments(
+    fn: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> dict[str, Any]:
+    """Bind call args to parameter names for replay (skip ``self`` / ``cls``)."""
+    try:
+        bound = inspect.signature(fn).bind(*args, **kwargs)
+        bound.apply_defaults()
+    except TypeError:
+        return {
+            "args": list(args),
+            "kwargs": dict(kwargs),
+        }
+    return {
+        name: value
+        for name, value in bound.arguments.items()
+        if name not in _SKIP_BOUND_PARAMS
+    }
 
 
 @contextmanager
@@ -81,22 +121,46 @@ def _wrap_function(
     span_name: str,
     span_kind: str,
     attributes: dict[str, str],
+    capture_io: bool = False,
 ) -> Callable[P, R]:
     if inspect.iscoroutinefunction(fn):
 
         @functools.wraps(fn)
         async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
-            with trace_span(span_name, kind=span_kind, attributes=attributes):
-                return await cast(Callable[..., Awaitable[Any]], fn)(
+            with trace_span(
+                span_name, kind=span_kind, attributes=attributes
+            ) as span:
+                if capture_io:
+                    # Record input before the call so failures still keep args.
+                    span.set_attribute(
+                        Attr.REPLAY_INPUT,
+                        _dumps_replay(
+                            _bind_arguments(fn, args, kwargs)
+                        ),
+                    )
+                result = await cast(Callable[..., Awaitable[Any]], fn)(
                     *args, **kwargs
                 )
+                if capture_io:
+                    span.set_attribute(
+                        Attr.REPLAY_OUTPUT, _dumps_replay(result)
+                    )
+                return result
 
         return cast(Callable[P, R], async_wrapper)
 
     @functools.wraps(fn)
     def sync_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        with trace_span(span_name, kind=span_kind, attributes=attributes):
-            return fn(*args, **kwargs)
+        with trace_span(span_name, kind=span_kind, attributes=attributes) as span:
+            if capture_io:
+                span.set_attribute(
+                    Attr.REPLAY_INPUT,
+                    _dumps_replay(_bind_arguments(fn, args, kwargs)),
+                )
+            result = fn(*args, **kwargs)
+            if capture_io:
+                span.set_attribute(Attr.REPLAY_OUTPUT, _dumps_replay(result))
+            return result
 
     return sync_wrapper
 
@@ -107,6 +171,7 @@ def _instrument(
     identity_key: str,
     func: Callable[..., Any] | None,
     name: str | None,
+    capture_io: bool = False,
 ) -> Any:
     """Shared implementation for ``trace_agent`` / ``trace_tool``.
 
@@ -137,6 +202,7 @@ def _instrument(
             span_name=span_name,
             span_kind=span_kind,
             attributes={identity_key: span_name},
+            capture_io=capture_io,
         )
 
     if func is not None:
@@ -185,6 +251,7 @@ def trace_agent(
         identity_key=Attr.AGENT_NAME,
         func=func,
         name=name,
+        capture_io=False,
     )
 
 
@@ -213,6 +280,12 @@ def trace_tool(
 ) -> Any:
     """Instrument a tool call.
 
+    When used as a decorator, records bound call arguments on
+    ``debrix.replay.input`` and the return value on ``debrix.replay.output``
+    (JSON strings) for later deterministic replay. Input is written before the
+    call so failures still retain arguments. Context-manager form does not
+    auto-capture I/O — set those attributes yourself if needed.
+
     Usage::
 
         @trace_tool
@@ -229,4 +302,5 @@ def trace_tool(
         identity_key=Attr.TOOL_NAME,
         func=func,
         name=name,
+        capture_io=True,
     )
