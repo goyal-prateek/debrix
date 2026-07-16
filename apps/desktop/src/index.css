@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+:root {
+  --bg-0: #0f1419;
+  --bg-1: #1a222c;
+  --fg: #e8eef4;
+  --muted: #8b9aab;
+  --accent: #3d9cf0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  color: var(--fg);
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 10%, #1e3a4c 0%, transparent 55%),
+    radial-gradient(ellipse 70% 50% at 90% 80%, #243048 0%, transparent 50%),
+    var(--bg-0);
+}
