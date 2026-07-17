@@ -36,9 +36,10 @@ cd packages/sdk-python
 uv sync --group dev
 uv run python -c "import debrix; print(debrix.__version__)"
 
-# sync public mirror / cut a PyPI release (tag triggers CI on debrix-sdk)
-./scripts/publish-sdk.sh sync
-./scripts/publish-sdk.sh release          # uses version from packages/sdk-python/pyproject.toml
+# sync public mirror via PR (merge on GitHub), then tag for PyPI
+./scripts/publish-sdk.sh sync             # open/update PR → debrix-sdk main
+./scripts/publish-sdk.sh release          # tests + sync PR (version from pyproject.toml)
+./scripts/publish-sdk.sh tag              # after merge: tag v$VERSION → PyPI CI
 ```
 
 ## Docs
