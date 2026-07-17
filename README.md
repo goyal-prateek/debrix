@@ -8,7 +8,7 @@ Local-first AI Agent DevTools / Debugger for macOS.
 
 ```text
 apps/desktop/          Tauri + React desktop app
-packages/sdk-python/   Open-source Debrix Python SDK
+packages/sdk-python/   Open-source Debrix Python SDK (public mirror: goyal-prateek/debrix-sdk)
 examples/basic-agent/  Demo agent used across phases
 docs/                  Product specs and roadmap
 ```
@@ -25,10 +25,20 @@ pnpm tauri dev
 
 ### Python SDK
 
+Public source: [goyal-prateek/debrix-sdk](https://github.com/goyal-prateek/debrix-sdk)  
+Working copy: `packages/sdk-python` (source of truth; sync/publish with the script below).
+
 ```bash
+pip install debrix
+
+# monorepo editable install
 cd packages/sdk-python
 uv sync --group dev
 uv run python -c "import debrix; print(debrix.__version__)"
+
+# sync public mirror / cut a PyPI release (tag triggers CI on debrix-sdk)
+./scripts/publish-sdk.sh sync
+./scripts/publish-sdk.sh release          # uses version from packages/sdk-python/pyproject.toml
 ```
 
 ## Docs
@@ -43,7 +53,9 @@ uv run python -c "import debrix; print(debrix.__version__)"
 
 ## Status
 
-Phase 1 — Observe **in progress on this branch**: Python SDK instrumentation (1A), desktop trace list + waterfall + detail/filters (1B), and `examples/basic-agent` (1C).
+Phase 0 — Foundation ✅ · Phase 1 — Observe ✅
+
+Next up: Phase 2 — IDE MCP Server (Cursor / Claude Code can read the latest failed trace).
 
 ### Demo: agent → waterfall
 

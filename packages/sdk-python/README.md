@@ -1,8 +1,19 @@
-# debrix (Python SDK)
+# debrix
 
 Open-source instrumentation SDK for Debrix — local-first AI Agent DevTools.
 
-Package name: `debrix` (PyPI-ready).
+**Status:** alpha (`0.1.0a2`). APIs may change.
+
+Requires the Debrix desktop app running locally to receive traces (OTLP/HTTP on `localhost:4318`).
+
+Public source: [goyal-prateek/debrix-sdk](https://github.com/goyal-prateek/debrix-sdk)  
+(developed in the Debrix monorepo at `packages/sdk-python`, synced via `scripts/publish-sdk.sh`)
+
+## Install
+
+```bash
+pip install debrix
+```
 
 ## Quick start
 
@@ -56,23 +67,15 @@ with trace_agent("planner") as span:
 
 Nested calls propagate via OpenTelemetry context. On exception, spans are marked `ERROR` with `debrix.error.summary`.
 
-See [Semantic Model](../../docs/Semantic_Model.md), [OTLP Contract](../../docs/OTLP_Contract.md), [Python SDK Integration Strategy](../../docs/Python_SDK_Integration_Strategy.md), and Phase 1 of the [Product Roadmap](../../docs/Product_Roadmap.md).
-
-## Requirements
-
-- Python ≥ 3.11
-- [uv](https://docs.astral.sh/uv/)
-
-## Install (editable)
+## Develop
 
 ```bash
+# from monorepo
 cd packages/sdk-python
 uv sync --group dev
-```
-
-## Check
-
-```bash
-uv run python -c "from debrix import trace_agent, trace_tool, trace_span; print('ok')"
 uv run pytest
 ```
+
+## License
+
+MIT
