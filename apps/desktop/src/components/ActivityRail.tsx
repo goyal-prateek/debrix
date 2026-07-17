@@ -16,6 +16,25 @@ function compactBytes(n: number): string {
   return full.replace(/\s+/g, "").replace(/B$/, "");
 }
 
+function DebrixMark() {
+  return (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 32 32"
+      fill="none"
+      aria-hidden
+    >
+      <rect width="32" height="32" rx="7" fill="#0F1419" />
+      <rect x="8" y="7" width="2.5" height="18" rx="1.25" fill="#3A556C" />
+      <rect x="12" y="8.5" width="13" height="3.5" rx="1.75" fill="#3D9CF0" />
+      <rect x="12" y="14.25" width="10" height="3.5" rx="1.75" fill="#2B7BC4" />
+      <rect x="12" y="20" width="7" height="3.5" rx="1.75" fill="#215A8F" />
+      <circle cx="22.5" cy="10.25" r="1.4" fill="#3DD68C" />
+    </svg>
+  );
+}
+
 function ObserveIcon() {
   return (
     <svg
@@ -87,11 +106,11 @@ export function ActivityRail({ view, onViewChange, payloadsBytes }: Props) {
       aria-label="App navigation"
     >
       <div
-        className="mb-2 flex h-8 w-8 items-center justify-center rounded-md text-xs font-semibold tracking-tight text-fg"
+        className="mb-2 flex h-8 w-8 items-center justify-center overflow-hidden rounded-md"
         title="Debrix"
         aria-hidden
       >
-        D
+        <DebrixMark />
       </div>
 
       <div
