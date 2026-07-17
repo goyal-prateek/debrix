@@ -147,7 +147,7 @@ Debrix-only kinds (`mcp`, `human`, `custom`) have no OpenInference equivalent an
 
 | Surface | Location | Role |
 | ------- | -------- | ---- |
-| Python constants | `packages/sdk-python/src/debrix/semconv.py` (`SpanKind`, `Attr`) | Emitter side (Phase 1 instrumentation) |
+| Python constants | `debrix-sdk` → `src/debrix/semconv.py` (`SpanKind`, `Attr`) | Emitter side (Phase 1 instrumentation) |
 | Rust constants | `apps/desktop/src-tauri/src/semconv.rs` | Consumer side (Phase 0.3+ ingest) |
 
 Keep all three (this doc, Python, Rust) in lockstep.

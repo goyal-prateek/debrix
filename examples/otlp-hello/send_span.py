@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 """Send one OTLP/HTTP span to a running Debrix desktop app (:17418).
 
-Usage (with Debrix app running):
+Usage (with Debrix app running, from workspace root):
 
-    cd packages/sdk-python && uv sync
-    uv run --project ../../packages/sdk-python python ../../examples/otlp-hello/send_span.py
-
-Or from repo root after syncing the SDK:
-
-    packages/sdk-python/.venv/bin/python examples/otlp-hello/send_span.py
+    cd debrix-sdk && uv sync
+    uv run python ../debrix-app/examples/otlp-hello/send_span.py
 """
 
 from __future__ import annotations
@@ -16,8 +12,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-# Allow running without install when src layout is on PYTHONPATH.
-_SDK_SRC = Path(__file__).resolve().parents[2] / "packages" / "sdk-python" / "src"
+# Prefer sibling workspace checkout of debrix-sdk.
+_SDK_SRC = Path(__file__).resolve().parents[3] / "debrix-sdk" / "src"
 if _SDK_SRC.is_dir():
     sys.path.insert(0, str(_SDK_SRC))
 

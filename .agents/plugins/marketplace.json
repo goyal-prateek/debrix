@@ -5,7 +5,7 @@
       "name": "debrix",
       "source": {
         "source": "local",
-        "path": "./apps/ide-plugin"
+        "path": "../debrix-plugin"
       },
       "policy": {
         "installation": "AVAILABLE",
