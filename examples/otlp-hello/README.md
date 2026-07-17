@@ -7,13 +7,14 @@ before SQLite/UI work.
 ## Prerequisites
 
 1. Debrix desktop app running (`cd apps/desktop && pnpm tauri dev`)
-2. SDK deps installed (`cd packages/sdk-python && uv sync`)
+2. Sibling `debrix-sdk` checked out (workspace) and deps installed
 
 ## Run
 
 ```bash
-# from packages/sdk-python
-uv run python ../../examples/otlp-hello/send_span.py
+# from workspace root
+cd debrix-sdk && uv sync
+uv run python ../debrix-app/examples/otlp-hello/send_span.py
 ```
 
 You should see a persist log in the app/listener terminal, and the span in SQLite:

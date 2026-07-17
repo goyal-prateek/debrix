@@ -9,7 +9,8 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-debrix = { path = "../../packages/sdk-python", editable = true }
+# Sibling repo in the multi-root workspace: ../debrix-sdk
+debrix = { path = "../../../debrix-sdk", editable = true }
 
 [build-system]
 requires = ["hatchling"]

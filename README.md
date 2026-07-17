@@ -1,18 +1,23 @@
-# Debrix
+# Debrix App
 
-Local-first AI Agent DevTools / Debugger for macOS.
+Local-first AI Agent DevTools / Debugger for macOS (Tauri desktop).
 
-**SDK open source · Desktop app proprietary**
+**Desktop proprietary · SDK + IDE plugin open source**
+
+This repo is the private app/docs/examples tree. In the multi-root workspace it sits beside:
+
+| Repo | Role |
+| ---- | ---- |
+| [goyal-prateek/debrix-sdk](https://github.com/goyal-prateek/debrix-sdk) | Python SDK (`pip install debrix`) |
+| [goyal-prateek/debrix-plugin](https://github.com/goyal-prateek/debrix-plugin) | Cursor / Claude / Codex plugin |
 
 ## Repo layout
 
 ```text
-apps/desktop/              Tauri + React desktop app (OTLP :17418, MCP :17419)
-apps/ide-plugin/           Cursor + Claude Code + Codex plugin (MCP + skill)
-packages/ports.json        Canonical default listen ports (single source of truth)
-packages/sdk-python/       Open-source Debrix Python SDK (public mirror: goyal-prateek/debrix-sdk)
-examples/basic-agent/      Demo agent used across phases
-docs/                      Product specs and roadmap
+apps/desktop/          Tauri + React desktop app (OTLP :17418, MCP :17419)
+packages/ports.json    Canonical default listen ports (desktop source of truth)
+examples/basic-agent/  Demo agent (path-depends on sibling debrix-sdk)
+docs/                  Product specs and roadmap
 ```
 
 ## Quick start (5 minutes)
@@ -36,48 +41,35 @@ MCP: `http://127.0.0.1:17419/mcp` (see **IDE** rail in the app, ⌘3)
 
 Or open Debrix → **IDE** (⌘3) → **Add to Cursor**.
 
-**Plugins (MCP + `debrix-debug` / `debrix-instrument` skills):**
+**Plugin** (MCP + skills): use the sibling [debrix-plugin](https://github.com/goyal-prateek/debrix-plugin) repo, or submit that URL to the [Cursor Marketplace](https://cursor.com/marketplace/publish).
 
 ```bash
-# Cursor
+# from workspace root (parent of this repo)
 mkdir -p ~/.cursor/plugins/local
-ln -sf "$(pwd)/apps/ide-plugin" ~/.cursor/plugins/local/debrix
-
-# Claude Code (inside Claude)
-# /plugin marketplace add ./apps/ide-plugin
-# /plugin install debrix@debrix-plugins
-
-# Codex — install Debrix from repo marketplace (.agents/plugins/marketplace.json)
+ln -sf "$(pwd)/debrix-plugin" ~/.cursor/plugins/local/debrix
 ```
 
 Details: [IDE MCP Setup](./docs/IDE_MCP_Setup.md).
 
 ### 3. Run a failing agent + ask Cursor
 
+From the workspace root (sibling SDK checked out):
+
 ```bash
-cd examples/basic-agent && uv sync && uv run python fail_run.py
+cd debrix-app/examples/basic-agent && uv sync && uv run python fail_run.py
 ```
 
 In Cursor: *“Read the latest failed Debrix trace, explain the failure, suggest a fix.”*
 
 ### Python SDK
 
-Public source: [goyal-prateek/debrix-sdk](https://github.com/goyal-prateek/debrix-sdk)  
-Working copy: `packages/sdk-python` (source of truth; sync/publish with the script below).
-
 ```bash
 pip install debrix
-
-# monorepo editable install
-cd packages/sdk-python
-uv sync --group dev
-uv run python -c "import debrix; print(debrix.__version__)"
-
-# sync public mirror via PR (merge on GitHub), then tag for PyPI
-./scripts/publish-sdk.sh sync             # open/update PR → debrix-sdk main
-./scripts/publish-sdk.sh release          # tests + sync PR (version from pyproject.toml)
-./scripts/publish-sdk.sh tag              # after merge: tag v$VERSION → PyPI CI
+# or editable from sibling:
+# cd ../debrix-sdk && uv sync --group dev
 ```
+
+PyPI releases: tag `v*` on [debrix-sdk](https://github.com/goyal-prateek/debrix-sdk) (publishes via GitHub Actions).
 
 ## Docs
 
@@ -99,6 +91,5 @@ Next up: Phase 3 — Tool Mocker.
 ### OTLP → SQLite smoke test (receiver only)
 
 ```bash
-# terminal 1 — receiver only (writes ./debrix-otlp-listen.db)
 cargo run --example otlp_listen --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```

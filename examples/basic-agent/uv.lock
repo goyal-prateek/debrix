@@ -26,7 +26,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "debrix", editable = "../../packages/sdk-python" },
+    { name = "debrix", editable = "../../../debrix-sdk" },
     { name = "httpx", specifier = ">=0.27" },
 ]
 
@@ -115,8 +115,8 @@ wheels = [
 
 [[package]]
 name = "debrix"
-version = "0.1.0a2"
-source = { editable = "../../packages/sdk-python" }
+version = "0.1.0a3"
+source = { editable = "../../../debrix-sdk" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },

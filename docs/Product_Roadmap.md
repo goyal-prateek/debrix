@@ -100,11 +100,10 @@ The **trace waterfall is table stakes**. Differentiation is the **inner-loop deb
 
 ### Steps
 
-1. **Monorepo layout** (suggested)
-  - `packages/sdk-python/` — open-source Debrix SDK
-  - `apps/desktop/` — Tauri + React (proprietary)
-  - `examples/basic-agent/` — demo agent used in all phases
-  - `docs/` — keep / link workspace markdown specs
+1. **Multi-repo workspace** (current)
+  - `debrix-app/` — Tauri desktop (proprietary) + docs + examples
+  - `debrix-sdk/` — open-source Python SDK → PyPI
+  - `debrix-plugin/` — Cursor / Claude / Codex plugin → Marketplace
 2. **Semantic model (shared contract)** — see [Semantic Model](./Semantic_Model.md)
   Define span kinds and attribute keys once (align with [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md)):
   - `agent`, `llm`, `tool`, `mcp`, `memory`, `evaluation`, `human`, `custom`
@@ -188,7 +187,7 @@ One polished `examples/basic-agent` that:
 
 # Phase 2 — IDE MCP + Cursor Plugin (Week 5–8)  ★ first closed-loop wow
 
-**Status:** ✅ Complete (marketplace publish deferred)
+**Status:** ✅ Complete (Cursor Marketplace submission: use public [debrix-plugin](https://github.com/goyal-prateek/debrix-plugin))
 
 **Goal:** IDEs connect to Debrix and can debug from failed / filtered traces — with skills that teach the debugging workflow, not just raw tools.
 
@@ -198,9 +197,9 @@ This is the highest-leverage differentiator after Observe ([Architecture §2.5](
 
 | Artifact | What it is | Who it’s for |
 | -------- | ---------- | ------------ |
-| **1. IDE plugins** | Shared `apps/ide-plugin` with `.cursor-plugin` / `.claude-plugin` / `.codex-plugin` + skill | Cursor, Claude Code, Codex |
+| **1. IDE plugins** | Public [debrix-plugin](https://github.com/goyal-prateek/debrix-plugin) (`.cursor-plugin` / `.claude-plugin` / `.codex-plugin` + skills) | Cursor, Claude Code, Codex |
 | **2. MCP server** | Local HTTP runtime from Debrix Desktop (`:17419`) | All hosts |
-| **3. Portable skills** | Same files under `apps/ide-plugin/skills/` (copy into host skills dir if needed) | Fallback without full plugin |
+| **3. Portable skills** | Same files under `debrix-plugin/skills/` | Fallback without full plugin |
 
 Skills matter because tool schemas alone do not teach Debrix’s Observe → diagnose → patch loop. Skill copies live only inside the plugin package (`debrix-debug`, `debrix-instrument`).
 
@@ -233,24 +232,23 @@ Skills matter because tool schemas alone do not teach Debrix’s Observe → dia
 
   **B. IDE plugins** (artifact #1 — Cursor / Claude Code / Codex)
 
-  Shared package:
+  Shared package ([debrix-plugin](https://github.com/goyal-prateek/debrix-plugin)):
 
   ```text
-  apps/ide-plugin/
-  ├── .cursor-plugin/plugin.json
-  ├── .claude-plugin/plugin.json + marketplace.json
-  ├── .codex-plugin/plugin.json
-  ├── mcp.json / .mcp.json     # → http://127.0.0.1:17419/mcp
-  └── skills/
-      ├── debrix-debug/SKILL.md       # inspect local traces via MCP
-      └── debrix-instrument/SKILL.md  # pip install + SDK instrumentation
+  .cursor-plugin/plugin.json
+  .claude-plugin/plugin.json + marketplace.json
+  .codex-plugin/plugin.json
+  mcp.json / .mcp.json     # → http://127.0.0.1:17419/mcp
+  skills/
+  ├── debrix-debug/SKILL.md
+  └── debrix-instrument/SKILL.md
   ```
 
-  Repo Codex marketplace: `.agents/plugins/marketplace.json` → `./apps/ide-plugin`.
+  Local Codex marketplace (app repo): `.agents/plugins/marketplace.json` → `../debrix-plugin`.
 
   **C. Portable skills** (artifact #3 — same files, optional copy)
 
-  Point hosts at `apps/ide-plugin/skills/` (or `cp -R` into a user skills dir). Do not maintain a second tree.
+  Point hosts at `debrix-plugin/skills/` (or `cp -R` into a user skills dir).
 
   **Shared skill content**
   - `debrix-debug`: when to invoke Debrix; preferred MCP tool order; filter conventions; diagnose → patch
@@ -258,9 +256,9 @@ Skills matter because tool schemas alone do not teach Debrix’s Observe → dia
   - Debrix semantic model cheat sheet (span kinds, agent name, messages vs attributes)
 
   **Install UX (priority order)**
-  1. Cursor → one-click MCP deeplink and/or local plugin symlink
-  2. Claude Code → `/plugin marketplace add ./apps/ide-plugin` + install
-  3. Codex → install from repo `.agents/plugins` marketplace
+  1. Cursor → one-click MCP deeplink and/or [debrix-plugin](https://github.com/goyal-prateek/debrix-plugin) / Marketplace
+  2. Claude Code → marketplace add `goyal-prateek/debrix-plugin` + install
+  3. Codex → install from debrix-plugin marketplace
   4. Fallback → paste MCP config (+ optional portable skill)
   5. Prerequisite: Debrix desktop running (`:17419`)
 

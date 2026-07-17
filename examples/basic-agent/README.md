@@ -9,13 +9,14 @@ failed-trace demos (Phase 2 MCP).
 ## Prerequisites
 
 1. Debrix desktop app running (`cd apps/desktop && pnpm tauri dev`)
-2. [uv](https://docs.astral.sh/uv/)
+2. Sibling [`debrix-sdk`](https://github.com/goyal-prateek/debrix-sdk) checked out next to this repo (workspace layout)
+3. [uv](https://docs.astral.sh/uv/)
 
 ## Setup
 
 ```bash
 cd examples/basic-agent
-uv sync
+uv sync   # editable path → ../../../debrix-sdk
 ```
 
 ## Happy path (stub LLM)

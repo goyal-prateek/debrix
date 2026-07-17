@@ -11,14 +11,10 @@ Canonical defaults: [`packages/ports.json`](../packages/ports.json). If Debrix s
 
 Prerequisite: **Debrix desktop must be open**.
 
-Shared plugin package (Cursor + Claude Code + Codex) — skills live only here:
+IDE plugin (Cursor + Claude Code + Codex) lives in the sibling public repo:
 
-```text
-apps/ide-plugin/
-└── skills/
-    ├── debrix-debug/SKILL.md       # inspect local traces via MCP
-    └── debrix-instrument/SKILL.md  # pip install + SDK instrumentation
-```
+- [goyal-prateek/debrix-plugin](https://github.com/goyal-prateek/debrix-plugin)
+- Skills: `debrix-debug`, `debrix-instrument`
 
 ---
 
@@ -41,39 +37,38 @@ Or Debrix → **IDE** (⌘3) → **Add to Cursor**.
 ### 2. Cursor plugin (MCP + skill)
 
 ```bash
+# from workspace root
+git clone https://github.com/goyal-prateek/debrix-plugin.git   # if needed
 mkdir -p ~/.cursor/plugins/local
-ln -sf "$(pwd)/apps/ide-plugin" ~/.cursor/plugins/local/debrix
+ln -sf "$(pwd)/debrix-plugin" ~/.cursor/plugins/local/debrix
 # Reload Window in Cursor
 ```
+
+Marketplace submission URL: `https://github.com/goyal-prateek/debrix-plugin`
 
 ### 3. Claude Code plugin
 
 ```text
-/plugin marketplace add ./apps/ide-plugin
+/plugin marketplace add https://github.com/goyal-prateek/debrix-plugin
 /plugin install debrix@debrix-plugins
 ```
 
 CLI:
 
 ```bash
-claude plugin marketplace add ./apps/ide-plugin
+claude plugin marketplace add https://github.com/goyal-prateek/debrix-plugin
 claude plugin install debrix@debrix-plugins
 ```
 
 ### 4. Codex plugin
 
-Repo-local marketplace: [`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json) → `./apps/ide-plugin`.
-
-1. Open this repo in Codex / ChatGPT Work mode
-2. **Plugins** → install **Debrix** from the local marketplace
-3. Restart Codex if it does not appear after the first clone
-
-CLI (when available):
-
 ```bash
-codex plugin marketplace add ./
-# then install debrix from Plugins
+codex plugin marketplace add https://github.com/goyal-prateek/debrix-plugin
 ```
+
+Then **Plugins** → install **Debrix**.
+
+For local monorepo-style Codex while developing this app, `.agents/plugins/marketplace.json` points at the sibling `../debrix-plugin`.
 
 ### 5. Manual MCP config (any host)
 
@@ -87,39 +82,12 @@ codex plugin marketplace add ./
 }
 ```
 
-Claude / Codex often prefer `"type": "http"` alongside `url` (see `apps/ide-plugin/.mcp.json`).
+Claude / Codex often prefer `"type": "http"` alongside `url` (see `debrix-plugin/.mcp.json`).
 
-### 6. Portable skills only (fallback)
-
-```bash
-cp -R apps/ide-plugin/skills/debrix-debug ~/.claude/skills/debrix-debug
-cp -R apps/ide-plugin/skills/debrix-instrument ~/.claude/skills/debrix-instrument
-# Codex: drop the same SKILL.md dirs into the host skills path
-```
-
----
-
-## Tools
-
-| Tool | Purpose |
-| ---- | ------- |
-| `list_traces` | Filter by agent, status, time |
-| `get_trace` | Full span tree |
-| `get_latest_failed_trace` | Latest ERROR / manually marked failure |
-| `find_spans` | Span name / kind / error search |
-| `get_span_messages` | Conversation payloads |
-| `get_trace_link` | Select trace in Debrix UI; returns `debrix://trace/<id>` deep link |
-| `query_schema` | SQLite handbook (call before SQL) |
-| `query` | Read-only SELECT |
-
-## Quick demo
+### 6. Portable skills
 
 ```bash
-# terminal 1
-cd apps/desktop && pnpm tauri dev
-
-# terminal 2
-cd examples/basic-agent && uv sync && uv run python fail_run.py
+git clone https://github.com/goyal-prateek/debrix-plugin.git
+cp -R debrix-plugin/skills/debrix-debug ~/.claude/skills/debrix-debug
+cp -R debrix-plugin/skills/debrix-instrument ~/.claude/skills/debrix-instrument
 ```
-
-In Cursor / Claude / Codex: *“Read the latest failed Debrix trace, explain the failure, suggest a fix.”*
