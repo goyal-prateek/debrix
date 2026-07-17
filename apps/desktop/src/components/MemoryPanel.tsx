@@ -278,23 +278,17 @@ export function MemoryPanel({ onClose }: Props) {
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3">
-        <div>
-          <p className="text-[10px] tracking-[0.18em] text-[var(--muted)] uppercase">
-            Storage
-          </p>
-          <h2 className="text-lg font-semibold text-[var(--fg)]">Memory</h2>
-          <p className="mt-1 max-w-xl text-xs text-[var(--muted)]">
-            Conversation payloads for Observe / IDE / Failure-to-Eval. Replay
-            uses tool I/O separately and is not managed here.
-          </p>
-        </div>
-        <div className="flex gap-2">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+        <p className="max-w-xl text-xs text-muted">
+          Conversation payloads for Observe / IDE / Failure-to-Eval. Replay uses
+          tool I/O separately and is not managed here.
+        </p>
+        <div className="flex shrink-0 gap-2">
           <button
             type="button"
             disabled={busy}
             onClick={() => void refresh()}
-            className="rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--fg)] hover:border-[var(--accent)]"
+            className="rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-accent disabled:opacity-50"
           >
             Refresh
           </button>
@@ -302,7 +296,7 @@ export function MemoryPanel({ onClose }: Props) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--muted)]"
+              className="cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-muted transition-colors duration-150 hover:text-fg"
             >
               Close
             </button>
@@ -311,25 +305,25 @@ export function MemoryPanel({ onClose }: Props) {
       </div>
 
       {error ? (
-        <p className="border-b border-red-500/30 bg-red-950/40 px-4 py-2 text-sm text-red-200">
+        <p className="border-b border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger-fg">
           {error}
         </p>
       ) : null}
       {status ? (
-        <p className="border-b border-white/10 bg-white/5 px-4 py-2 text-sm text-[var(--fg)]">
+        <p className="border-b border-border bg-surface-hover px-4 py-2 text-sm text-fg">
           {status}
         </p>
       ) : null}
 
       {pendingCopy ? (
-        <div className="border-b border-amber-500/30 bg-amber-950/30 px-4 py-3">
-          <p className="text-sm font-medium text-[var(--fg)]">
+        <div className="border-b border-warning-border bg-warning-bg px-4 py-3">
+          <p className="text-sm font-medium text-fg">
             {pendingCopy.title}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">{pendingCopy.body}</p>
+          <p className="mt-1 text-xs text-muted">{pendingCopy.body}</p>
           {pendingCopy.toggleTrace &&
           pending?.kind === "delete-conversation" ? (
-            <label className="mt-2 flex items-center gap-2 text-xs text-[var(--fg)]">
+            <label className="mt-2 flex items-center gap-2 text-xs text-fg">
               <input
                 type="checkbox"
                 checked={pending.deleteTrace}
@@ -350,8 +344,8 @@ export function MemoryPanel({ onClose }: Props) {
               onClick={confirmPending}
               className={
                 pendingCopy.danger
-                  ? "rounded border border-red-500/50 bg-red-950/50 px-2.5 py-1 text-xs text-red-100"
-                  : "rounded border border-amber-500/50 bg-amber-950/40 px-2.5 py-1 text-xs text-amber-100"
+                  ? "rounded border border-danger-border bg-danger-bg px-2.5 py-1 text-xs text-danger-fg"
+                  : "rounded border border-warning-border bg-warning-bg px-2.5 py-1 text-xs text-warning-fg"
               }
             >
               {pendingCopy.confirm}
@@ -360,7 +354,7 @@ export function MemoryPanel({ onClose }: Props) {
               type="button"
               disabled={busy}
               onClick={() => setPending(null)}
-              className="rounded border border-white/20 px-2.5 py-1 text-xs text-[var(--muted)]"
+              className="rounded border border-border-strong px-2.5 py-1 text-xs text-muted"
             >
               Cancel
             </button>
@@ -368,16 +362,16 @@ export function MemoryPanel({ onClose }: Props) {
         </div>
       ) : null}
 
-      <div className="border-b border-white/10 px-4 py-3">
+      <div className="border-b border-border px-4 py-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
+            <p className="text-[10px] uppercase tracking-wider text-muted">
               Capture policy
             </p>
-            <p className="mt-0.5 text-xs text-[var(--muted)]">
+            <p className="mt-0.5 text-xs text-muted">
               What new runs store as conversation payloads. Does not rewrite
               existing data. Env{" "}
-              <code className="text-[var(--fg)]">DEBRIX_CAPTURE_MESSAGES</code>{" "}
+              <code className="text-fg">DEBRIX_CAPTURE_MESSAGES</code>{" "}
               overrides this when set.
             </p>
           </div>
@@ -390,8 +384,8 @@ export function MemoryPanel({ onClose }: Props) {
                 onClick={() => void setCapture(m.mode)}
                 className={
                   settings?.captureMessages === m.mode
-                    ? "rounded border border-[var(--accent)] bg-[var(--accent)]/15 px-3 py-1.5 text-left text-sm text-[var(--fg)]"
-                    : "rounded border border-white/20 px-3 py-1.5 text-left text-sm text-[var(--muted)] hover:border-white/35 hover:text-[var(--fg)]"
+                    ? "rounded border border-accent bg-accent/15 px-3 py-1.5 text-left text-sm text-fg"
+                    : "rounded border border-border-strong px-3 py-1.5 text-left text-sm text-muted hover:border-border-hover hover:text-fg"
                 }
               >
                 <span className="block font-medium">{m.label}</span>
@@ -402,36 +396,36 @@ export function MemoryPanel({ onClose }: Props) {
             ))}
           </div>
         </div>
-        <div className="mt-3 rounded border border-white/10 bg-black/20 px-3 py-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
+        <div className="mt-3 rounded border border-border bg-inset px-3 py-2.5">
+          <p className="text-[10px] uppercase tracking-wider text-muted">
             Selected — {activeCapture.label}
           </p>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--fg)]">
+          <p className="mt-1 text-sm leading-relaxed text-fg">
             {activeCapture.detail}
           </p>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/10 px-4 py-2.5">
-        <span className="text-xs text-[var(--muted)]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5">
+        <span className="text-xs text-muted">
           On disk{" "}
-          <strong className="text-[var(--fg)]">
+          <strong className="text-fg">
             {formatBytes(summary?.payloadsDiskBytes ?? 0)}
           </strong>
           {" · "}
           uncompressed{" "}
-          <strong className="text-[var(--fg)]">
+          <strong className="text-fg">
             {formatBytes(summary?.totalPayloadBytes ?? 0)}
           </strong>{" "}
           ({summary?.totalPayloadCount ?? 0} files) · SQLite{" "}
-          <strong className="text-[var(--fg)]">
+          <strong className="text-fg">
             {formatBytes(summary?.dbBytes ?? 0)}
           </strong>
           {settings ? (
             <>
               {" "}
               · truncate ≤{" "}
-              <strong className="text-[var(--fg)]">
+              <strong className="text-fg">
                 {settings.truncateCharsPerMessage}
               </strong>{" "}
               chars
@@ -442,7 +436,7 @@ export function MemoryPanel({ onClose }: Props) {
           type="button"
           disabled={busy}
           onClick={() => setDeleteAllOpen(true)}
-          className="ml-auto rounded border border-red-500/40 px-2 py-0.5 text-xs text-red-200 hover:bg-red-950/40"
+          className="ml-auto rounded border border-danger-border px-2 py-0.5 text-xs text-danger-fg hover:bg-danger-bg"
         >
           Delete everything
         </button>
@@ -455,17 +449,17 @@ export function MemoryPanel({ onClose }: Props) {
           gridTemplateColumns: "280px minmax(0,1fr)",
         }}
       >
-        <aside className="flex min-h-0 min-w-0 flex-col border-r border-white/10 bg-black/15">
-          <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5">
-            <h3 className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
+        <aside className="flex min-h-0 min-w-0 flex-col border-r border-border bg-panel">
+          <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
+            <h3 className="text-[10px] uppercase tracking-wider text-muted">
               Agents
             </h3>
-            <span className="text-[10px] text-[var(--muted)]">
+            <span className="text-[10px] text-muted">
               {summary?.agents.length ?? 0}
             </span>
           </div>
           {(summary?.agents.length ?? 0) === 0 ? (
-            <div className="px-3 py-8 text-center text-sm text-[var(--muted)]">
+            <div className="px-3 py-8 text-center text-sm text-muted">
               No payload data yet.
             </div>
           ) : (
@@ -479,14 +473,14 @@ export function MemoryPanel({ onClose }: Props) {
                       onClick={() => setSelectedAgent(a.agentName)}
                       className={
                         selected
-                          ? "w-full border-l-2 border-[var(--accent)] bg-white/8 px-3 py-2.5 text-left"
-                          : "w-full border-l-2 border-transparent px-3 py-2.5 text-left hover:bg-white/5"
+                          ? "w-full border-l-2 border-accent bg-surface-active px-3 py-2.5 text-left"
+                          : "w-full border-l-2 border-transparent px-3 py-2.5 text-left hover:bg-surface-hover"
                       }
                     >
-                      <span className="block truncate text-sm font-medium text-[var(--fg)]">
+                      <span className="block truncate text-sm font-medium text-fg">
                         {a.agentName}
                       </span>
-                      <span className="mt-0.5 block text-[11px] text-[var(--muted)]">
+                      <span className="mt-0.5 block text-[11px] text-muted">
                         {formatBytes(a.payloadBytes)} · {a.conversationCount}{" "}
                         conversations
                       </span>
@@ -501,22 +495,22 @@ export function MemoryPanel({ onClose }: Props) {
         <section className="flex min-h-0 min-w-0 flex-col">
           {!selectedAgent ? (
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <p className="text-sm text-[var(--muted)]">
+              <p className="text-sm text-muted">
                 Select an agent to view conversations
               </p>
-              <p className="max-w-sm text-xs text-[var(--muted)]/70">
+              <p className="max-w-sm text-xs text-muted/70">
                 Truncate or delete payloads per agent or conversation from this
                 panel.
               </p>
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
+              <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
                 <div className="min-w-0">
-                  <h3 className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
+                  <h3 className="text-[10px] uppercase tracking-wider text-muted">
                     Conversations
                   </h3>
-                  <p className="truncate text-sm text-[var(--fg)]">
+                  <p className="truncate text-sm text-fg">
                     {selectedAgent}
                   </p>
                 </div>
@@ -530,7 +524,7 @@ export function MemoryPanel({ onClose }: Props) {
                         agentName: selectedAgent,
                       })
                     }
-                    className="rounded border border-amber-500/40 px-2 py-1 text-xs text-amber-100"
+                    className="rounded border border-warning-border px-2 py-1 text-xs text-warning-fg"
                   >
                     Truncate agent
                   </button>
@@ -543,7 +537,7 @@ export function MemoryPanel({ onClose }: Props) {
                         agentName: selectedAgent,
                       })
                     }
-                    className="rounded border border-red-500/40 px-2 py-1 text-xs text-red-200"
+                    className="rounded border border-danger-border px-2 py-1 text-xs text-danger-fg"
                   >
                     Delete agent
                   </button>
@@ -551,7 +545,7 @@ export function MemoryPanel({ onClose }: Props) {
               </div>
               <div className="min-h-0 flex-1 overflow-auto">
                 {conversations.length === 0 ? (
-                  <div className="px-3 py-8 text-center text-sm text-[var(--muted)]">
+                  <div className="px-3 py-8 text-center text-sm text-muted">
                     No conversations with payloads.
                   </div>
                 ) : (
@@ -559,29 +553,29 @@ export function MemoryPanel({ onClose }: Props) {
                     {conversations.map((c) => (
                       <li
                         key={c.traceId}
-                        className="border-b border-white/5 px-3 py-2.5"
+                        className="border-b border-border/50 px-3 py-2.5"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <p className="truncate text-sm text-[var(--fg)]">
+                              <p className="truncate text-sm text-fg">
                                 {c.title ?? "trace"}
                               </p>
                               {c.hasError ? (
-                                <span className="text-[11px] text-red-300">
+                                <span className="text-[11px] text-danger-fg">
                                   error
                                 </span>
                               ) : null}
                             </div>
-                            <p className="mt-0.5 text-[11px] text-[var(--muted)]">
-                              <span className="text-[var(--fg)]/80">
+                            <p className="mt-0.5 text-[11px] text-muted">
+                              <span className="text-fg/80">
                                 {formatConversationWhen(c.startedAtNs)}
                               </span>
-                              <span className="mx-1.5 text-white/20">·</span>
+                              <span className="mx-1.5 text-border-strong">·</span>
                               <span className="font-mono">
                                 {c.traceId.slice(0, 16)}…
                               </span>
-                              <span className="mx-1.5 text-white/20">·</span>
+                              <span className="mx-1.5 text-border-strong">·</span>
                               {formatBytes(c.payloadBytes)} · {c.payloadCount}{" "}
                               payload(s)
                             </p>
@@ -596,7 +590,7 @@ export function MemoryPanel({ onClose }: Props) {
                                   traceId: c.traceId,
                                 })
                               }
-                              className="rounded border border-amber-500/40 px-2 py-1 text-[11px] text-amber-100"
+                              className="rounded border border-warning-border px-2 py-1 text-[11px] text-warning-fg"
                             >
                               Truncate
                             </button>
@@ -610,7 +604,7 @@ export function MemoryPanel({ onClose }: Props) {
                                   deleteTrace: false,
                                 })
                               }
-                              className="rounded border border-red-500/40 px-2 py-1 text-[11px] text-red-200"
+                              className="rounded border border-danger-border px-2 py-1 text-[11px] text-danger-fg"
                             >
                               Delete
                             </button>
@@ -628,7 +622,7 @@ export function MemoryPanel({ onClose }: Props) {
 
       {deleteAllOpen ? (
         <div
-          className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 px-4"
+          className="absolute inset-0 z-20 flex items-center justify-center bg-overlay px-4"
           role="presentation"
           onClick={() => !busy && setDeleteAllOpen(false)}
           onKeyDown={(e) => {
@@ -639,17 +633,17 @@ export function MemoryPanel({ onClose }: Props) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-all-title"
-            className="w-full max-w-md rounded-lg border border-red-500/40 bg-[var(--bg)] p-5 shadow-xl"
+            className="w-full max-w-md rounded-lg border border-danger-border bg-bg p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
           >
             <h3
               id="delete-all-title"
-              className="text-base font-semibold text-[var(--fg)]"
+              className="text-base font-semibold text-fg"
             >
               Delete everything?
             </h3>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
+            <p className="mt-2 text-sm leading-relaxed text-muted">
               Permanently removes all traces and conversation payloads from this
               machine. Capture policy settings are kept. This cannot be undone.
             </p>
@@ -658,7 +652,7 @@ export function MemoryPanel({ onClose }: Props) {
                 type="button"
                 disabled={busy}
                 onClick={() => setDeleteAllOpen(false)}
-                className="rounded border border-white/20 px-3 py-1.5 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
+                className="rounded border border-border-strong px-3 py-1.5 text-sm text-muted hover:text-fg"
               >
                 Cancel
               </button>
@@ -666,7 +660,7 @@ export function MemoryPanel({ onClose }: Props) {
                 type="button"
                 disabled={busy}
                 onClick={confirmDeleteAll}
-                className="rounded border border-red-500/50 bg-red-950/60 px-3 py-1.5 text-sm text-red-100 hover:bg-red-950/80"
+                className="rounded border border-danger-border bg-danger-bg px-3 py-1.5 text-sm text-danger-fg hover:bg-danger-bg"
               >
                 Delete everything
               </button>

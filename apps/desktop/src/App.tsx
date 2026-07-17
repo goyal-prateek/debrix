@@ -11,6 +11,7 @@ import { TraceList } from "./components/TraceList";
 import { TimelineHistogram } from "./components/TimelineHistogram";
 import { Waterfall } from "./components/Waterfall";
 import { SpanDetail } from "./components/SpanDetail";
+import { ActivityRail } from "./components/ActivityRail";
 import { MemoryPanel } from "./components/MemoryPanel";
 import {
   LEFT_MAX,
@@ -29,7 +30,6 @@ import {
   resolveTraceTimeFilter,
 } from "./lib/time";
 import {
-  formatBytes,
   type HealthSnapshot,
   type SpanDetail as SpanDetailData,
   type SpanRow,
@@ -315,6 +315,17 @@ function App() {
         tag === "textarea" ||
         target?.isContentEditable === true;
 
+      if (
+        !typing &&
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.key === "1" || e.key === "2")
+      ) {
+        e.preventDefault();
+        setView(e.key === "1" ? "observe" : "memory");
+        return;
+      }
       if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         setSqlOpen(true);
@@ -335,60 +346,34 @@ function App() {
   const rightCol = layout.rightCollapsed ? 0 : layout.rightWidth;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-4 py-3">
-        <div className="min-w-[140px]">
-          <p className="text-[10px] tracking-[0.18em] text-[var(--muted)] uppercase">
-            {view === "observe" ? "Observe" : "Memory"}
-          </p>
-          <h1 className="text-lg font-semibold tracking-tight text-[var(--fg)]">
-            Debrix
-          </h1>
-        </div>
+    <div className="flex h-full overflow-hidden">
+      <ActivityRail
+        view={view}
+        onViewChange={setView}
+        payloadsBytes={health?.payloadsBytes ?? 0}
+      />
 
-        <nav className="flex gap-1 rounded border border-white/10 p-0.5">
-          <button
-            type="button"
-            onClick={() => setView("observe")}
-            className={
-              view === "observe"
-                ? "rounded bg-white/10 px-2.5 py-1 text-sm text-[var(--fg)]"
-                : "rounded px-2.5 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
-            }
-          >
-            Observe
-          </button>
-          <button
-            type="button"
-            onClick={() => setView("memory")}
-            className={
-              view === "memory"
-                ? "rounded bg-white/10 px-2.5 py-1 text-sm text-[var(--fg)]"
-                : "rounded px-2.5 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
-            }
-          >
-            Memory
-          </button>
-        </nav>
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
+          <div className="min-w-0">
+            <h1 className="text-sm font-semibold tracking-tight text-fg">
+              Debrix
+              <span className="mx-1.5 font-normal text-muted">·</span>
+              <span className="font-medium text-muted">
+                {view === "observe" ? "Observe" : "Memory"}
+              </span>
+            </h1>
+          </div>
 
-        {view === "observe" ? (
-          <SqlSearchTrigger
-            activeWhere={activeSqlWhere}
-            onOpen={() => setSqlOpen(true)}
-          />
-        ) : null}
-
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setView("memory")}
-            className="rounded border border-white/15 px-2 py-1 text-[11px] text-[var(--muted)] hover:border-white/30 hover:text-[var(--fg)]"
-            title="Open Memory — gzipped payload store size on disk"
-          >
-            On disk {formatBytes(health?.payloadsBytes ?? 0)}
-          </button>
           {view === "observe" ? (
-            <>
+            <SqlSearchTrigger
+              activeWhere={activeSqlWhere}
+              onOpen={() => setSqlOpen(true)}
+            />
+          ) : null}
+
+          {view === "observe" ? (
+            <div className="ml-auto flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -410,8 +395,8 @@ function App() {
                 }}
                 className={
                   liveEnabled
-                    ? "inline-flex items-center gap-2 rounded border border-[var(--live)]/40 bg-[var(--live)]/10 px-2.5 py-1.5 text-sm text-[var(--live)]"
-                    : "inline-flex items-center gap-2 rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--muted)] hover:border-white/35"
+                    ? "inline-flex cursor-pointer items-center gap-2 rounded border border-live/40 bg-live/10 px-2.5 py-1.5 text-sm text-live transition-colors duration-150"
+                    : "inline-flex cursor-pointer items-center gap-2 rounded border border-border-strong px-2.5 py-1.5 text-sm text-muted transition-colors duration-150 hover:border-border-hover"
                 }
                 title={
                   liveEnabled ? "Pause live refresh" : "Resume live refresh"
@@ -419,12 +404,12 @@ function App() {
               >
                 {liveEnabled ? (
                   <>
-                    <span className="live-dot inline-block h-2 w-2 rounded-full bg-[var(--live)]" />
+                    <span className="live-dot inline-block h-2 w-2 rounded-full bg-live" />
                     Live
                   </>
                 ) : (
                   <>
-                    <span className="inline-block h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-[var(--fg)]" />
+                    <span className="inline-block h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-fg" />
                     Paused
                   </>
                 )}
@@ -432,233 +417,253 @@ function App() {
               <button
                 type="button"
                 onClick={() => void refreshTraces()}
-                className="rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--fg)] hover:border-[var(--accent)]"
+                className="cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-accent"
               >
                 Refresh
               </button>
-            </>
+            </div>
           ) : null}
-        </div>
-      </header>
+        </header>
 
-      <p className="border-b border-white/10 px-4 py-1.5 text-[11px] text-[var(--muted)]">
-        OTLP/HTTP :4318 · {dbCount ?? "—"} span(s) · {traces.length} trace(s)
-        shown
-        {activeSqlWhere ? " · SQL filter active" : ""}
-        {health?.pendingIngest
-          ? ` · ${health.pendingIngest} ingest pending`
-          : ""}
-        {health?.lastIngestError
-          ? ` · ingest error: ${health.lastIngestError}`
-          : ""}
-        {health?.lastPayloadError
-          ? ` · payload error: ${health.lastPayloadError}`
-          : ""}
-      </p>
+        {view === "observe" ? (
+          <p className="border-b border-border px-4 py-1.5 text-[11px] text-muted">
+            OTLP/HTTP :4318 · {dbCount ?? "—"} span(s) · {traces.length}{" "}
+            trace(s) shown
+            {activeSqlWhere ? " · SQL filter active" : ""}
+            {health?.pendingIngest
+              ? ` · ${health.pendingIngest} ingest pending`
+              : ""}
+            {health?.lastIngestError
+              ? ` · ingest error: ${health.lastIngestError}`
+              : ""}
+            {health?.lastPayloadError
+              ? ` · payload error: ${health.lastPayloadError}`
+              : ""}
+          </p>
+        ) : null}
 
-      <SqlSearchPane
-        open={sqlOpen}
-        draft={sqlDraft}
-        recent={sqlRecent}
-        activeWhere={activeSqlWhere}
-        onDraftChange={setSqlDraft}
-        onRecentChange={setSqlRecent}
-        onRun={(where) => {
-          setActiveSqlWhere(where || null);
-          setSqlOpen(false);
-        }}
-        onClear={() => {
-          setSqlDraft("");
-          setActiveSqlWhere(null);
-        }}
-        onClose={() => setSqlOpen(false)}
-      />
-
-      {error ? (
-        <p className="border-b border-red-500/30 bg-red-950/40 px-5 py-2 text-sm text-red-200">
-          {error}
-        </p>
-      ) : null}
-
-      {view === "memory" ? (
-        <div className="min-h-0 flex-1">
-          <MemoryPanel />
-        </div>
-      ) : (
-        <>
-      <TimelineHistogram
-        buckets={buckets}
-        collapsed={layout.timelineCollapsed}
-        onToggleCollapsed={() =>
-          persistLayout({
-            ...layout,
-            timelineCollapsed: !layout.timelineCollapsed,
-          })
-        }
-        viewFromNs={viewFromNs}
-        viewToNs={viewToNs}
-        onViewChange={(from, to) => {
-          setLiveEnabled(false);
-          setViewFromNs(from);
-          setViewToNs(to);
-        }}
-        selFromNs={selFromNs}
-        selToNs={selToNs}
-        onSelectionChange={(from, to) => {
-          setLiveEnabled(false);
-          setSelFromNs(from);
-          setSelToNs(to);
-        }}
-        liveEnabled={liveEnabled}
-      />
-
-      <div
-        className="flex min-h-0 flex-1"
-        style={{
-          display: "grid",
-          gridTemplateColumns:
-            rightCol > 0
-              ? `${leftCol}px 6px minmax(0,1fr) 6px ${rightCol}px`
-              : `${leftCol}px 6px minmax(0,1fr)`,
-        }}
-      >
-        <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-black/15">
-          {layout.leftCollapsed ? (
-            <button
-              type="button"
-              onClick={() =>
-                persistLayout({ ...layout, leftCollapsed: false })
-              }
-              className="flex h-full flex-col items-center gap-2 px-1 py-3 text-[10px] text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]"
-              title="Expand traces"
-            >
-              <span className="text-sm">›</span>
-              <span className="writing-mode-vertical rotate-180 [writing-mode:vertical-rl]">
-                Traces ({traces.length})
-              </span>
-            </button>
-          ) : (
-            <>
-              <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-2 py-1.5">
-                <h2 className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
-                  Traces
-                </h2>
-                <button
-                  type="button"
-                  onClick={() =>
-                    persistLayout({ ...layout, leftCollapsed: true })
-                  }
-                  className="rounded px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]"
-                  title="Collapse traces"
-                >
-                  ‹
-                </button>
-              </div>
-              <div className="shrink-0">
-                <TraceFiltersBar
-                  filters={filters}
-                  onChange={(next) => {
-                    setFilters(next);
-                    if (next.timeRange !== filters.timeRange) {
-                      setSelFromNs(null);
-                      setSelToNs(null);
-                      if (next.timeRange !== "all") {
-                        const { from, to } = boundedViewWindow(next.timeRange);
-                        setViewFromNs(from);
-                        setViewToNs(to);
-                      }
-                    }
-                  }}
-                />
-              </div>
-              <div className="min-h-0 flex-1 overflow-hidden">
-                <TraceList
-                  traces={traces}
-                  selectedTraceId={selectedTraceId}
-                  onSelect={(id) => {
-                    setSelectedTraceId(id);
-                    setSelectedSpanId(null);
-                    setDetail(null);
-                  }}
-                />
-              </div>
-            </>
-          )}
-        </aside>
-
-        <PanelResizeHandle
-          onDrag={(dx) => {
-            persistLayout((prev) => {
-              if (prev.leftCollapsed) return prev;
-              return {
-                ...prev,
-                leftWidth: clamp(prev.leftWidth + dx, LEFT_MIN, LEFT_MAX),
-              };
-            });
+        <SqlSearchPane
+          open={sqlOpen}
+          draft={sqlDraft}
+          recent={sqlRecent}
+          activeWhere={activeSqlWhere}
+          onDraftChange={setSqlDraft}
+          onRecentChange={setSqlRecent}
+          onRun={(where) => {
+            setActiveSqlWhere(where || null);
+            setSqlOpen(false);
           }}
+          onClear={() => {
+            setSqlDraft("");
+            setActiveSqlWhere(null);
+          }}
+          onClose={() => setSqlOpen(false)}
         />
 
-        <section className="flex min-h-0 min-w-0 flex-col">
-          <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
-            <h2 className="text-xs uppercase tracking-wider text-[var(--muted)]">
-              Waterfall
-            </h2>
-            <div className="flex min-w-0 items-center gap-2">
-              {selectedTrace ? (
-                <span className="truncate text-xs text-[var(--muted)]">
-                  {selectedTrace.agentName ?? selectedTrace.serviceName ?? ""}
-                </span>
-              ) : null}
-              {layout.rightCollapsed ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    persistLayout({ ...layout, rightCollapsed: false })
-                  }
-                  className="rounded border border-white/15 px-2 py-0.5 text-[11px] text-[var(--muted)] hover:border-white/30 hover:text-[var(--fg)]"
-                >
-                  Show detail
-                </button>
+        {error ? (
+          <p className="border-b border-danger-border bg-danger-bg px-5 py-2 text-sm text-danger-fg">
+            {error}
+          </p>
+        ) : null}
+
+        {view === "memory" ? (
+          <div
+            id="panel-memory"
+            role="tabpanel"
+            aria-labelledby="tab-memory"
+            className="min-h-0 flex-1"
+          >
+            <MemoryPanel />
+          </div>
+        ) : (
+          <div
+            id="panel-observe"
+            role="tabpanel"
+            aria-labelledby="tab-observe"
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            <TimelineHistogram
+              buckets={buckets}
+              collapsed={layout.timelineCollapsed}
+              onToggleCollapsed={() =>
+                persistLayout({
+                  ...layout,
+                  timelineCollapsed: !layout.timelineCollapsed,
+                })
+              }
+              viewFromNs={viewFromNs}
+              viewToNs={viewToNs}
+              onViewChange={(from, to) => {
+                setLiveEnabled(false);
+                setViewFromNs(from);
+                setViewToNs(to);
+              }}
+              selFromNs={selFromNs}
+              selToNs={selToNs}
+              onSelectionChange={(from, to) => {
+                setLiveEnabled(false);
+                setSelFromNs(from);
+                setSelToNs(to);
+              }}
+              liveEnabled={liveEnabled}
+            />
+
+            <div
+              className="flex min-h-0 flex-1"
+              style={{
+                display: "grid",
+                gridTemplateColumns:
+                  rightCol > 0
+                    ? `${leftCol}px 6px minmax(0,1fr) 6px ${rightCol}px`
+                    : `${leftCol}px 6px minmax(0,1fr)`,
+              }}
+            >
+              <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-panel">
+                {layout.leftCollapsed ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      persistLayout({ ...layout, leftCollapsed: false })
+                    }
+                    className="flex h-full cursor-pointer flex-col items-center gap-2 px-1 py-3 text-[10px] text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+                    title="Expand traces"
+                  >
+                    <span className="text-sm">›</span>
+                    <span className="writing-mode-vertical rotate-180 [writing-mode:vertical-rl]">
+                      Traces ({traces.length})
+                    </span>
+                  </button>
+                ) : (
+                  <>
+                    <div className="flex shrink-0 items-center justify-between border-b border-border px-2 py-1.5">
+                      <h2 className="text-[10px] uppercase tracking-wider text-muted">
+                        Traces
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persistLayout({ ...layout, leftCollapsed: true })
+                        }
+                        className="cursor-pointer rounded px-1.5 py-0.5 text-xs text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+                        title="Collapse traces"
+                      >
+                        ‹
+                      </button>
+                    </div>
+                    <div className="shrink-0">
+                      <TraceFiltersBar
+                        filters={filters}
+                        onChange={(next) => {
+                          setFilters(next);
+                          if (next.timeRange !== filters.timeRange) {
+                            setSelFromNs(null);
+                            setSelToNs(null);
+                            if (next.timeRange !== "all") {
+                              const { from, to } = boundedViewWindow(
+                                next.timeRange,
+                              );
+                              setViewFromNs(from);
+                              setViewToNs(to);
+                            }
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-h-0 flex-1 overflow-hidden">
+                      <TraceList
+                        traces={traces}
+                        selectedTraceId={selectedTraceId}
+                        onSelect={(id) => {
+                          setSelectedTraceId(id);
+                          setSelectedSpanId(null);
+                          setDetail(null);
+                        }}
+                      />
+                    </div>
+                  </>
+                )}
+              </aside>
+
+              <PanelResizeHandle
+                onDrag={(dx) => {
+                  persistLayout((prev) => {
+                    if (prev.leftCollapsed) return prev;
+                    return {
+                      ...prev,
+                      leftWidth: clamp(
+                        prev.leftWidth + dx,
+                        LEFT_MIN,
+                        LEFT_MAX,
+                      ),
+                    };
+                  });
+                }}
+              />
+
+              <section className="flex min-h-0 min-w-0 flex-col">
+                <div className="flex items-center justify-between border-b border-border px-3 py-2">
+                  <h2 className="text-xs uppercase tracking-wider text-muted">
+                    Waterfall
+                  </h2>
+                  <div className="flex min-w-0 items-center gap-2">
+                    {selectedTrace ? (
+                      <span className="truncate text-xs text-muted">
+                        {selectedTrace.agentName ??
+                          selectedTrace.serviceName ??
+                          ""}
+                      </span>
+                    ) : null}
+                    {layout.rightCollapsed ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persistLayout({ ...layout, rightCollapsed: false })
+                        }
+                        className="cursor-pointer rounded border border-border-strong px-2 py-0.5 text-[11px] text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg"
+                      >
+                        Show detail
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="min-h-0 flex-1">
+                  <Waterfall
+                    spans={spans}
+                    selectedSpanId={selectedSpanId}
+                    onSelectSpan={setSelectedSpanId}
+                  />
+                </div>
+              </section>
+
+              {rightCol > 0 ? (
+                <>
+                  <PanelResizeHandle
+                    onDrag={(dx) => {
+                      persistLayout((prev) => ({
+                        ...prev,
+                        rightWidth: clamp(
+                          prev.rightWidth - dx,
+                          RIGHT_MIN,
+                          RIGHT_MAX,
+                        ),
+                      }));
+                    }}
+                  />
+                  <section className="flex min-h-0 min-w-0 flex-col bg-panel">
+                    <SpanDetail
+                      detail={detail}
+                      loading={detailLoading}
+                      onClose={() =>
+                        persistLayout({ ...layout, rightCollapsed: true })
+                      }
+                    />
+                  </section>
+                </>
               ) : null}
             </div>
           </div>
-          <div className="min-h-0 flex-1">
-            <Waterfall
-              spans={spans}
-              selectedSpanId={selectedSpanId}
-              onSelectSpan={setSelectedSpanId}
-            />
-          </div>
-        </section>
-
-        {rightCol > 0 ? (
-          <>
-            <PanelResizeHandle
-              onDrag={(dx) => {
-                persistLayout((prev) => ({
-                  ...prev,
-                  rightWidth: clamp(
-                    prev.rightWidth - dx,
-                    RIGHT_MIN,
-                    RIGHT_MAX,
-                  ),
-                }));
-              }}
-            />
-            <section className="flex min-h-0 min-w-0 flex-col bg-black/10">
-              <SpanDetail
-                detail={detail}
-                loading={detailLoading}
-                onClose={() =>
-                  persistLayout({ ...layout, rightCollapsed: true })
-                }
-              />
-            </section>
-          </>
-        ) : null}
+        )}
       </div>
-        </>
-      )}
     </div>
   );
 }

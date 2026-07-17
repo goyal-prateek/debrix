@@ -55,11 +55,11 @@ export function PanelResizeHandle({ onDrag, onDragEnd }: Props) {
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      className="group relative z-10 w-1.5 shrink-0 cursor-col-resize bg-[var(--panel-border)] hover:bg-[var(--accent)]/50 active:bg-[var(--accent)]"
+      className="group relative z-10 w-1.5 shrink-0 cursor-col-resize bg-border hover:bg-accent/50 active:bg-accent"
     >
       <div className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col gap-0.5 opacity-40 group-hover:opacity-90">
-        <span className="block h-3 w-0.5 rounded-full bg-[var(--fg)]" />
-        <span className="block h-3 w-0.5 rounded-full bg-[var(--fg)]" />
+        <span className="block h-3 w-0.5 rounded-full bg-fg" />
+        <span className="block h-3 w-0.5 rounded-full bg-fg" />
       </div>
     </div>
   );
