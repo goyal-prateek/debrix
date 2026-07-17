@@ -2,7 +2,7 @@
 
 Open-source instrumentation SDK for Debrix — local-first AI Agent DevTools.
 
-**Status:** alpha (`0.1.0a2`). APIs may change.
+**Status:** alpha (`0.1.0a3`). APIs may change.
 
 Requires the Debrix desktop app running locally to receive traces (OTLP/HTTP on `localhost:17418`).
 
