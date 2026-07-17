@@ -10,13 +10,13 @@ Prerequisites: Debrix desktop app running (OTLP on :4318).
 
 from __future__ import annotations
 
-from debrix import configure
+from debrix import configure, force_flush
 
 from basic_agent.failing import run_failing_agent
 
 
 def main() -> None:
-    provider = configure(batch=False, service_name="basic-agent")
+    configure(batch=False, service_name="basic-agent")
     query = "This run should fail on purpose"
     print(f"query: {query}", flush=True)
     try:
@@ -24,7 +24,7 @@ def main() -> None:
     except KeyError as exc:
         print(f"expected failure: {exc}", flush=True)
     finally:
-        provider.force_flush(timeout_millis=5_000)
+        force_flush(timeout_millis=10_000)
     print("done — in Debrix, enable Failed only to find this trace", flush=True)
 
 

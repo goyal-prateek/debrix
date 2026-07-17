@@ -10,18 +10,19 @@ Prerequisites: Debrix desktop app running (OTLP on :4318).
 
 from __future__ import annotations
 
-from debrix import configure
+from debrix import configure, force_flush
 
 from basic_agent.agent import run_agent
 
 
 def main() -> None:
-    provider = configure(batch=False, service_name="basic-agent")
+    configure(batch=False, service_name="basic-agent")
     query = "What is Debrix and how does the OTLP waterfall work?"
     print(f"query: {query}")
     answer = run_agent(query)
     print(f"answer: {answer}")
-    provider.force_flush(timeout_millis=5_000)
+    # Flush OTLP spans *and* conversation payload uploads (blob_ref alone is not enough).
+    force_flush(timeout_millis=10_000)
     print("done — open Debrix and select the research_agent trace")
 
 

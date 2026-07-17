@@ -1,7 +1,7 @@
 """Debrix — open-source instrumentation SDK for AI agents."""
 
-from debrix.config import configure
-from debrix.semconv import SPAN_KINDS, Attr, SpanKind
+from debrix.config import configure, force_flush
+from debrix.semconv import SPAN_KINDS, Attr, Event, SpanKind
 from debrix.span import DebrixSpan
 from debrix.tracing import get_tracer, trace_agent, trace_span, trace_tool
 
@@ -11,8 +11,10 @@ __all__ = [
     "__version__",
     "SpanKind",
     "Attr",
+    "Event",
     "SPAN_KINDS",
     "configure",
+    "force_flush",
     "DebrixSpan",
     "get_tracer",
     "trace_agent",

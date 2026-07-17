@@ -10,7 +10,7 @@ type Props = {
 export function TraceList({ traces, selectedTraceId, onSelect }: Props) {
   if (traces.length === 0) {
     return (
-      <div className="px-3 py-8 text-center text-sm text-[var(--muted)]">
+      <div className="h-full px-3 py-8 text-center text-sm text-[var(--muted)]">
         No traces yet. Run{" "}
         <code className="text-[var(--fg)]">examples/basic-agent</code> or{" "}
         <code className="text-[var(--fg)]">otlp-hello</code>.
@@ -24,7 +24,7 @@ export function TraceList({ traces, selectedTraceId, onSelect }: Props) {
   );
 
   return (
-    <ul className="min-h-0 flex-1 overflow-auto">
+    <ul className="h-full min-h-0 overflow-y-auto overflow-x-hidden">
       {traces.map((t) => {
         const selected = t.traceId === selectedTraceId;
         const dur = t.durationNs ?? 0;

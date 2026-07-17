@@ -11,6 +11,7 @@ import { TraceList } from "./components/TraceList";
 import { TimelineHistogram } from "./components/TimelineHistogram";
 import { Waterfall } from "./components/Waterfall";
 import { SpanDetail } from "./components/SpanDetail";
+import { MemoryPanel } from "./components/MemoryPanel";
 import {
   LEFT_MAX,
   LEFT_MIN,
@@ -22,15 +23,19 @@ import {
   type PanelLayout,
 } from "./lib/panelLayout";
 import {
+  initialViewWindow,
   nowNs,
-  timeRangeToWindowMs,
+  resolveTimelineBounds,
+  resolveTraceTimeFilter,
 } from "./lib/time";
-import type {
-  SpanDetail as SpanDetailData,
-  SpanRow,
-  TimelineBucket,
-  TraceFilters,
-  TraceRow,
+import {
+  formatBytes,
+  type HealthSnapshot,
+  type SpanDetail as SpanDetailData,
+  type SpanRow,
+  type TimelineBucket,
+  type TraceFilters,
+  type TraceRow,
 } from "./lib/types";
 
 const DEFAULT_FILTERS: TraceFilters = {
@@ -42,16 +47,17 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-function initialViewWindow(range: TraceFilters["timeRange"]): {
+/** Bootstrap a numeric overview window (15m/1h). Never used as a filter for `all`. */
+function boundedViewWindow(range: Exclude<TraceFilters["timeRange"], "all">): {
   from: number;
   to: number;
 } {
-  const to = nowNs();
-  const from = to - timeRangeToWindowMs(range) * 1_000_000;
-  return { from, to };
+  const { from, to } = initialViewWindow(range);
+  return { from: from!, to: to! };
 }
 
 function App() {
+  const [view, setView] = useState<"observe" | "memory">("observe");
   const [filters, setFilters] = useState<TraceFilters>(DEFAULT_FILTERS);
   const [traces, setTraces] = useState<TraceRow[]>([]);
   const [spans, setSpans] = useState<SpanRow[]>([]);
@@ -60,6 +66,7 @@ function App() {
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
   const [dbCount, setDbCount] = useState<number | null>(null);
+  const [health, setHealth] = useState<HealthSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [liveEnabled, setLiveEnabled] = useState(true);
@@ -68,7 +75,7 @@ function App() {
   const [sqlRecent, setSqlRecent] = useState<string[]>(() => loadRecentSql());
   const [activeSqlWhere, setActiveSqlWhere] = useState<string | null>(null);
   const [buckets, setBuckets] = useState<TimelineBucket[]>([]);
-  const initialView = initialViewWindow(DEFAULT_FILTERS.timeRange);
+  const initialView = boundedViewWindow("15m");
   const [viewFromNs, setViewFromNs] = useState(initialView.from);
   const [viewToNs, setViewToNs] = useState(initialView.to);
   const [selFromNs, setSelFromNs] = useState<number | null>(null);
@@ -141,21 +148,45 @@ function App() {
 
   const refreshTimeline = useCallback(async () => {
     try {
+      const { fromNs, toNs } = resolveTimelineBounds({
+        timeRange: filters.timeRange,
+        viewFromNs,
+        viewToNs,
+        selFromNs,
+        selToNs,
+      });
       const rows = await invoke<TimelineBucket[]>("timeline_buckets", {
-        fromNs: viewFromNs,
-        toNs: viewToNs,
+        fromNs,
+        toNs,
         bucketCount: 60,
       });
       setBuckets(rows);
+      // For `all`, sync the histogram overview to the data extent (display only).
+      if (
+        filters.timeRange === "all" &&
+        selFromNs == null &&
+        selToNs == null &&
+        rows.length > 0
+      ) {
+        const from = rows[0].startNs;
+        const to = rows[rows.length - 1].endNs;
+        setViewFromNs((prev) => (prev === from ? prev : from));
+        setViewToNs((prev) => (prev === to ? prev : to));
+      }
     } catch {
       setBuckets([]);
     }
-  }, [viewFromNs, viewToNs]);
+  }, [filters.timeRange, selFromNs, selToNs, viewFromNs, viewToNs]);
 
   const refreshTraces = useCallback(async () => {
     try {
-      const filterFrom = selFromNs ?? viewFromNs;
-      const filterTo = selToNs ?? viewToNs;
+      const { fromNs: filterFrom, toNs: filterTo } = resolveTraceTimeFilter({
+        timeRange: filters.timeRange,
+        viewFromNs,
+        viewToNs,
+        selFromNs,
+        selToNs,
+      });
 
       let rows: TraceRow[];
 
@@ -223,9 +254,26 @@ function App() {
     void refreshTraces();
   }, [refreshTraces]);
 
-  // Live: glue overview window to "now" (view change retriggers refreshTraces).
   useEffect(() => {
-    if (!liveEnabled) return;
+    const tick = () => {
+      void invoke<HealthSnapshot>("ingest_health")
+        .then(setHealth)
+        .catch(() => undefined);
+    };
+    tick();
+    const id = window.setInterval(tick, 3000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Live: slide overview to "now" for 15m/1h; for `all` just re-query unbound.
+  useEffect(() => {
+    if (!liveEnabled || view !== "observe") return;
+    if (filters.timeRange === "all") {
+      const id = window.setInterval(() => {
+        void refreshTraces();
+      }, 2000);
+      return () => window.clearInterval(id);
+    }
     const tick = () => {
       const span = viewSpanRef.current;
       const to = nowNs();
@@ -235,7 +283,7 @@ function App() {
     tick();
     const id = window.setInterval(tick, 2000);
     return () => window.clearInterval(id);
-  }, [liveEnabled]);
+  }, [liveEnabled, view, filters.timeRange, refreshTraces]);
 
   useEffect(() => {
     if (!selectedTraceId) {
@@ -287,64 +335,109 @@ function App() {
   const rightCol = layout.rightCollapsed ? 0 : layout.rightWidth;
 
   return (
-    <div className="flex h-full min-h-full flex-col">
+    <div className="flex h-full flex-col overflow-hidden">
       <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-4 py-3">
         <div className="min-w-[140px]">
           <p className="text-[10px] tracking-[0.18em] text-[var(--muted)] uppercase">
-            Observe
+            {view === "observe" ? "Observe" : "Memory"}
           </p>
           <h1 className="text-lg font-semibold tracking-tight text-[var(--fg)]">
             Debrix
           </h1>
         </div>
 
-        <SqlSearchTrigger
-          activeWhere={activeSqlWhere}
-          onOpen={() => setSqlOpen(true)}
-        />
-
-        <div className="flex items-center gap-2">
+        <nav className="flex gap-1 rounded border border-white/10 p-0.5">
           <button
             type="button"
-            onClick={() => {
-              setLiveEnabled((v) => {
-                const next = !v;
-                if (next) {
-                  const { from, to } = initialViewWindow(filters.timeRange);
-                  setViewFromNs(from);
-                  setViewToNs(to);
-                  setSelFromNs(null);
-                  setSelToNs(null);
-                }
-                return next;
-              });
-            }}
+            onClick={() => setView("observe")}
             className={
-              liveEnabled
-                ? "inline-flex items-center gap-2 rounded border border-[var(--live)]/40 bg-[var(--live)]/10 px-2.5 py-1.5 text-sm text-[var(--live)]"
-                : "inline-flex items-center gap-2 rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--muted)] hover:border-white/35"
+              view === "observe"
+                ? "rounded bg-white/10 px-2.5 py-1 text-sm text-[var(--fg)]"
+                : "rounded px-2.5 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
             }
-            title={liveEnabled ? "Pause live refresh" : "Resume live refresh"}
           >
-            {liveEnabled ? (
-              <>
-                <span className="live-dot inline-block h-2 w-2 rounded-full bg-[var(--live)]" />
-                Live
-              </>
-            ) : (
-              <>
-                <span className="inline-block h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-[var(--fg)]" />
-                Paused
-              </>
-            )}
+            Observe
           </button>
           <button
             type="button"
-            onClick={() => void refreshTraces()}
-            className="rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--fg)] hover:border-[var(--accent)]"
+            onClick={() => setView("memory")}
+            className={
+              view === "memory"
+                ? "rounded bg-white/10 px-2.5 py-1 text-sm text-[var(--fg)]"
+                : "rounded px-2.5 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
+            }
           >
-            Refresh
+            Memory
           </button>
+        </nav>
+
+        {view === "observe" ? (
+          <SqlSearchTrigger
+            activeWhere={activeSqlWhere}
+            onOpen={() => setSqlOpen(true)}
+          />
+        ) : null}
+
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setView("memory")}
+            className="rounded border border-white/15 px-2 py-1 text-[11px] text-[var(--muted)] hover:border-white/30 hover:text-[var(--fg)]"
+            title="Open Memory — gzipped payload store size on disk"
+          >
+            On disk {formatBytes(health?.payloadsBytes ?? 0)}
+          </button>
+          {view === "observe" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setLiveEnabled((v) => {
+                    const next = !v;
+                    if (next) {
+                      setSelFromNs(null);
+                      setSelToNs(null);
+                      if (filters.timeRange !== "all") {
+                        const { from, to } = boundedViewWindow(
+                          filters.timeRange,
+                        );
+                        setViewFromNs(from);
+                        setViewToNs(to);
+                      }
+                    }
+                    return next;
+                  });
+                }}
+                className={
+                  liveEnabled
+                    ? "inline-flex items-center gap-2 rounded border border-[var(--live)]/40 bg-[var(--live)]/10 px-2.5 py-1.5 text-sm text-[var(--live)]"
+                    : "inline-flex items-center gap-2 rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--muted)] hover:border-white/35"
+                }
+                title={
+                  liveEnabled ? "Pause live refresh" : "Resume live refresh"
+                }
+              >
+                {liveEnabled ? (
+                  <>
+                    <span className="live-dot inline-block h-2 w-2 rounded-full bg-[var(--live)]" />
+                    Live
+                  </>
+                ) : (
+                  <>
+                    <span className="inline-block h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-[var(--fg)]" />
+                    Paused
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void refreshTraces()}
+                className="rounded border border-white/20 px-2.5 py-1.5 text-sm text-[var(--fg)] hover:border-[var(--accent)]"
+              >
+                Refresh
+              </button>
+            </>
+          ) : null}
         </div>
       </header>
 
@@ -352,6 +445,15 @@ function App() {
         OTLP/HTTP :4318 · {dbCount ?? "—"} span(s) · {traces.length} trace(s)
         shown
         {activeSqlWhere ? " · SQL filter active" : ""}
+        {health?.pendingIngest
+          ? ` · ${health.pendingIngest} ingest pending`
+          : ""}
+        {health?.lastIngestError
+          ? ` · ingest error: ${health.lastIngestError}`
+          : ""}
+        {health?.lastPayloadError
+          ? ` · payload error: ${health.lastPayloadError}`
+          : ""}
       </p>
 
       <SqlSearchPane
@@ -378,6 +480,12 @@ function App() {
         </p>
       ) : null}
 
+      {view === "memory" ? (
+        <div className="min-h-0 flex-1">
+          <MemoryPanel />
+        </div>
+      ) : (
+        <>
       <TimelineHistogram
         buckets={buckets}
         collapsed={layout.timelineCollapsed}
@@ -414,7 +522,7 @@ function App() {
               : `${leftCol}px 6px minmax(0,1fr)`,
         }}
       >
-        <aside className="flex min-h-0 min-w-0 flex-col bg-black/15">
+        <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-black/15">
           {layout.leftCollapsed ? (
             <button
               type="button"
@@ -431,7 +539,7 @@ function App() {
             </button>
           ) : (
             <>
-              <div className="flex items-center justify-between border-b border-white/10 px-2 py-1.5">
+              <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-2 py-1.5">
                 <h2 className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
                   Traces
                 </h2>
@@ -446,20 +554,24 @@ function App() {
                   ‹
                 </button>
               </div>
-              <TraceFiltersBar
-                filters={filters}
-                onChange={(next) => {
-                  setFilters(next);
-                  if (next.timeRange !== filters.timeRange) {
-                    const { from, to } = initialViewWindow(next.timeRange);
-                    setViewFromNs(from);
-                    setViewToNs(to);
-                    setSelFromNs(null);
-                    setSelToNs(null);
-                  }
-                }}
-              />
-              <div className="min-h-0 flex-1">
+              <div className="shrink-0">
+                <TraceFiltersBar
+                  filters={filters}
+                  onChange={(next) => {
+                    setFilters(next);
+                    if (next.timeRange !== filters.timeRange) {
+                      setSelFromNs(null);
+                      setSelToNs(null);
+                      if (next.timeRange !== "all") {
+                        const { from, to } = boundedViewWindow(next.timeRange);
+                        setViewFromNs(from);
+                        setViewToNs(to);
+                      }
+                    }
+                  }}
+                />
+              </div>
+              <div className="min-h-0 flex-1 overflow-hidden">
                 <TraceList
                   traces={traces}
                   selectedTraceId={selectedTraceId}
@@ -545,6 +657,8 @@ function App() {
           </>
         ) : null}
       </div>
+        </>
+      )}
     </div>
   );
 }

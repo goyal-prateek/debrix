@@ -68,6 +68,51 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_span_id ON events(span_id);
 "#;
 
+const MIGRATION_V2: &str = r#"
+CREATE TABLE IF NOT EXISTS payloads (
+  sha256 TEXT PRIMARY KEY,
+  path TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  original_bytes INTEGER,
+  kind TEXT,
+  service_name TEXT,
+  trace_id TEXT,
+  truncated INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_payloads_trace_id ON payloads(trace_id);
+CREATE INDEX IF NOT EXISTS idx_payloads_service_name ON payloads(service_name);
+"#;
+
+const MIGRATION_V3: &str = r#"
+ALTER TABLE payloads ADD COLUMN agent_name TEXT;
+CREATE INDEX IF NOT EXISTS idx_payloads_agent_name ON payloads(agent_name);
+"#;
+
+/// Per-trace links to content-addressed blobs so identical payloads across runs
+/// still appear as separate Memory conversations.
+const MIGRATION_V4: &str = r#"
+CREATE TABLE IF NOT EXISTS payload_refs (
+  sha256 TEXT NOT NULL,
+  trace_id TEXT NOT NULL,
+  kind TEXT,
+  service_name TEXT,
+  agent_name TEXT,
+  bytes INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (sha256, trace_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_payload_refs_trace_id ON payload_refs(trace_id);
+CREATE INDEX IF NOT EXISTS idx_payload_refs_agent_name ON payload_refs(agent_name);
+
+INSERT OR IGNORE INTO payload_refs (sha256, trace_id, kind, service_name, agent_name, bytes)
+SELECT sha256, trace_id, kind, service_name, agent_name, bytes
+FROM payloads
+WHERE trace_id IS NOT NULL AND trace_id != '';
+"#;
+
 /// Denormalized span rows for SQL WHERE filtering (Logfire-style `records`).
 const RECORDS_VIEW: &str = r#"
 CREATE VIEW IF NOT EXISTS records AS
@@ -167,6 +212,54 @@ pub struct TimelineBucket {
     pub error_count: i64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PayloadMeta {
+    pub sha256: String,
+    pub path: String,
+    pub bytes: i64,
+    pub original_bytes: Option<i64>,
+    pub kind: Option<String>,
+    pub service_name: Option<String>,
+    pub agent_name: Option<String>,
+    pub trace_id: Option<String>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryConversation {
+    pub trace_id: String,
+    pub agent_name: Option<String>,
+    pub service_name: Option<String>,
+    pub title: Option<String>,
+    pub started_at_ns: Option<i64>,
+    pub has_error: bool,
+    pub payload_bytes: i64,
+    pub payload_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryAgent {
+    pub agent_name: String,
+    pub payload_bytes: i64,
+    pub payload_count: i64,
+    pub conversation_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemorySummary {
+    /// Sum of uncompressed payload sizes from the SQLite index.
+    pub total_payload_bytes: i64,
+    pub total_payload_count: i64,
+    /// Gzipped blob files on disk (matches header badge).
+    pub payloads_disk_bytes: i64,
+    pub db_bytes: i64,
+    pub agents: Vec<MemoryAgent>,
+}
+
 /// Validate a user-supplied SQL WHERE fragment (never a full statement).
 pub fn validate_where_clause(clause: &str) -> Result<(), String> {
     let trimmed = clause.trim();
@@ -237,18 +330,51 @@ impl Db {
         let conn = self.conn.lock().expect("db lock");
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         conn.execute_batch(MIGRATION_V1)?;
-        let applied: Option<i64> = conn
+        let applied_v1: Option<i64> = conn
             .query_row(
                 "SELECT version FROM schema_migrations WHERE version = 1",
                 [],
                 |row| row.get(0),
             )
             .optional()?;
-        if applied.is_none() {
+        if applied_v1.is_none() {
             conn.execute("INSERT INTO schema_migrations (version) VALUES (1)", [])?;
         }
+        conn.execute_batch(MIGRATION_V2)?;
+        let applied_v2: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 2",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v2.is_none() {
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (2)", [])?;
+        }
+        let applied_v3: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 3",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v3.is_none() {
+            conn.execute_batch(MIGRATION_V3)?;
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (3)", [])?;
+        }
+        let applied_v4: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 4",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v4.is_none() {
+            conn.execute_batch(MIGRATION_V4)?;
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (4)", [])?;
+        }
         conn.execute_batch(RECORDS_VIEW)?;
-        println!("[debrix/db] migrations ok (v1 + records view)");
+        println!("[debrix/db] migrations ok (v1+v2+v3+v4 + records view)");
         Ok(())
     }
 
@@ -671,7 +797,9 @@ impl Db {
         };
 
         let range_start = from_ns.unwrap_or(min_start);
-        let range_end = to_ns.unwrap_or_else(|| max_start.max(min_start + 1));
+        // Exclusive end for half-open buckets: bump past max start when unbounded
+        // so the latest span is not dropped by `start < end`.
+        let range_end = to_ns.unwrap_or_else(|| max_start.saturating_add(1).max(min_start + 1));
         let range_end = range_end.max(range_start + 1);
         let width = (range_end - range_start) / bucket_count;
         let width = width.max(1);
@@ -703,6 +831,489 @@ impl Db {
             });
         }
         Ok(buckets)
+    }
+
+    pub fn upsert_payload(
+        &self,
+        sha256: &str,
+        path: &str,
+        bytes: i64,
+        kind: Option<&str>,
+        service_name: Option<&str>,
+        agent_name: Option<&str>,
+        trace_id: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        // Blob index (content-addressed). Do not let a later identical upload
+        // erase earlier trace linkage — that lives in payload_refs.
+        conn.execute(
+            r#"
+            INSERT INTO payloads (sha256, path, bytes, original_bytes, kind, service_name, agent_name, trace_id, truncated)
+            VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, 0)
+            ON CONFLICT(sha256) DO UPDATE SET
+              path = excluded.path,
+              bytes = excluded.bytes,
+              kind = COALESCE(excluded.kind, payloads.kind),
+              service_name = COALESCE(excluded.service_name, payloads.service_name),
+              agent_name = COALESCE(excluded.agent_name, payloads.agent_name),
+              trace_id = COALESCE(payloads.trace_id, excluded.trace_id)
+            "#,
+            params![sha256, path, bytes, kind, service_name, agent_name, trace_id],
+        )?;
+        if let Some(tid) = trace_id.filter(|t| !t.is_empty()) {
+            conn.execute(
+                r#"
+                INSERT INTO payload_refs (sha256, trace_id, kind, service_name, agent_name, bytes)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                ON CONFLICT(sha256, trace_id) DO UPDATE SET
+                  kind = COALESCE(excluded.kind, payload_refs.kind),
+                  service_name = COALESCE(excluded.service_name, payload_refs.service_name),
+                  agent_name = COALESCE(excluded.agent_name, payload_refs.agent_name),
+                  bytes = excluded.bytes
+                "#,
+                params![sha256, tid, kind, service_name, agent_name, bytes],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn get_payload_meta(&self, sha256: &str) -> Result<Option<PayloadMeta>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        conn.query_row(
+            r#"
+            SELECT sha256, path, bytes, original_bytes, kind, service_name, agent_name, trace_id, truncated
+            FROM payloads WHERE sha256 = ?1
+            "#,
+            params![sha256],
+            |row| {
+                Ok(PayloadMeta {
+                    sha256: row.get(0)?,
+                    path: row.get(1)?,
+                    bytes: row.get(2)?,
+                    original_bytes: row.get(3)?,
+                    kind: row.get(4)?,
+                    service_name: row.get(5)?,
+                    agent_name: row.get(6)?,
+                    trace_id: row.get(7)?,
+                    truncated: row.get::<_, i64>(8)? != 0,
+                })
+            },
+        )
+        .optional()
+    }
+
+    pub fn mark_payload_truncated(
+        &self,
+        sha256: &str,
+        new_bytes: i64,
+        original_bytes: i64,
+        path: &str,
+    ) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        conn.execute(
+            r#"
+            UPDATE payloads
+            SET bytes = ?2,
+                original_bytes = COALESCE(original_bytes, ?3),
+                path = ?4,
+                truncated = 1
+            WHERE sha256 = ?1
+            "#,
+            params![sha256, new_bytes, original_bytes, path],
+        )?;
+        conn.execute(
+            "UPDATE payload_refs SET bytes = ?2 WHERE sha256 = ?1",
+            params![sha256, new_bytes],
+        )?;
+        Ok(())
+    }
+
+    pub fn replace_payload_sha(
+        &self,
+        old_sha: &str,
+        new_sha: &str,
+        path: &str,
+        new_bytes: i64,
+        original_bytes: i64,
+    ) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        // Update span attribute refs pointing at old blob
+        let old_ref = format!("sha256:{old_sha}");
+        let new_ref = format!("sha256:{new_sha}");
+        conn.execute(
+            r#"
+            UPDATE attributes SET value = ?2
+            WHERE key IN ('debrix.messages.blob_ref', 'debrix.response.blob_ref')
+              AND value = ?1
+            "#,
+            params![old_ref, new_ref],
+        )?;
+        conn.execute(
+            r#"
+            UPDATE attributes SET value = 'true'
+            WHERE key IN ('debrix.messages.truncated', 'debrix.response.truncated')
+              AND span_id IN (
+                SELECT span_id FROM attributes
+                WHERE key IN ('debrix.messages.blob_ref', 'debrix.response.blob_ref')
+                  AND value = ?1
+              )
+            "#,
+            params![new_ref],
+        )?;
+        // Move index row
+        let row: Option<(
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = conn
+            .query_row(
+                "SELECT kind, service_name, agent_name, trace_id FROM payloads WHERE sha256 = ?1",
+                params![old_sha],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        conn.execute("DELETE FROM payloads WHERE sha256 = ?1", params![old_sha])?;
+        if let Some((kind, service_name, agent_name, trace_id)) = row {
+            conn.execute(
+                r#"
+                INSERT INTO payloads (sha256, path, bytes, original_bytes, kind, service_name, agent_name, trace_id, truncated)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)
+                ON CONFLICT(sha256) DO UPDATE SET
+                  bytes = excluded.bytes,
+                  original_bytes = excluded.original_bytes,
+                  truncated = 1,
+                  path = excluded.path
+                "#,
+                params![
+                    new_sha,
+                    path,
+                    new_bytes,
+                    original_bytes,
+                    kind,
+                    service_name,
+                    agent_name,
+                    trace_id
+                ],
+            )?;
+        }
+        // Move all per-trace refs to the new content hash.
+        let mut stmt = conn.prepare(
+            "SELECT trace_id, kind, service_name, agent_name FROM payload_refs WHERE sha256 = ?1",
+        )?;
+        let refs: Vec<(String, Option<String>, Option<String>, Option<String>)> = stmt
+            .query_map(params![old_sha], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        conn.execute(
+            "DELETE FROM payload_refs WHERE sha256 = ?1",
+            params![old_sha],
+        )?;
+        for (tid, kind, service_name, agent_name) in refs {
+            conn.execute(
+                r#"
+                INSERT INTO payload_refs (sha256, trace_id, kind, service_name, agent_name, bytes)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                ON CONFLICT(sha256, trace_id) DO UPDATE SET
+                  bytes = excluded.bytes,
+                  kind = COALESCE(excluded.kind, payload_refs.kind),
+                  service_name = COALESCE(excluded.service_name, payload_refs.service_name),
+                  agent_name = COALESCE(excluded.agent_name, payload_refs.agent_name)
+                "#,
+                params![new_sha, tid, kind, service_name, agent_name, new_bytes],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn list_payload_shas_for_trace(&self, trace_id: &str) -> Result<Vec<String>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT sha256 FROM payload_refs WHERE trace_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![trace_id], |row| row.get(0))?;
+        rows.collect()
+    }
+
+    /// Resolve Memory grouping key: prefer payload agent_name, else span attribute, else service.
+    /// `p` is expected to be an alias for `payload_refs` (or payloads with the same columns).
+    fn payload_agent_expr() -> &'static str {
+        r#"
+        COALESCE(
+          NULLIF(p.agent_name, ''),
+          (
+            SELECT a.value
+            FROM attributes a
+            JOIN spans s ON s.span_id = a.span_id
+            WHERE s.trace_id = p.trace_id AND a.key = 'debrix.agent.name'
+            ORDER BY s.start_time_unix_nano ASC
+            LIMIT 1
+          ),
+          NULLIF(p.service_name, ''),
+          '(unknown)'
+        )
+        "#
+    }
+
+    pub fn list_payload_shas_for_agent(
+        &self,
+        agent_name: &str,
+    ) -> Result<Vec<String>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let sql = format!(
+            "SELECT DISTINCT p.sha256 FROM payload_refs p WHERE {} = ?1",
+            Self::payload_agent_expr()
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![agent_name], |row| row.get(0))?;
+        rows.collect()
+    }
+
+    pub fn list_all_payload_shas(&self) -> Result<Vec<String>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let mut stmt = conn.prepare("SELECT sha256 FROM payloads")?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        rows.collect()
+    }
+
+    /// Delete blob index rows for `shas` that have no remaining payload_refs.
+    /// Returns the shas that were removed (safe to delete from disk).
+    pub fn delete_orphan_payload_rows(
+        &self,
+        shas: &[String],
+    ) -> Result<Vec<String>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let mut removed = Vec::new();
+        for sha in shas {
+            let refs: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM payload_refs WHERE sha256 = ?1",
+                params![sha],
+                |row| row.get(0),
+            )?;
+            if refs == 0 {
+                conn.execute("DELETE FROM payloads WHERE sha256 = ?1", params![sha])?;
+                removed.push(sha.clone());
+            }
+        }
+        Ok(removed)
+    }
+
+    /// Backward-compatible helper used by older call sites: force-delete payload rows.
+    pub fn delete_payload_rows(&self, shas: &[String]) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        for sha in shas {
+            conn.execute("DELETE FROM payload_refs WHERE sha256 = ?1", params![sha])?;
+            conn.execute("DELETE FROM payloads WHERE sha256 = ?1", params![sha])?;
+        }
+        Ok(())
+    }
+
+    /// Remove payload_refs for a trace; return blob shas that became unreferenced.
+    pub fn unlink_payloads_for_trace(
+        &self,
+        trace_id: &str,
+    ) -> Result<Vec<String>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT sha256 FROM payload_refs WHERE trace_id = ?1",
+        )?;
+        let shas: Vec<String> = stmt
+            .query_map(params![trace_id], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        conn.execute(
+            "DELETE FROM payload_refs WHERE trace_id = ?1",
+            params![trace_id],
+        )?;
+        // Also clear legacy payloads.trace_id pointer for this trace.
+        conn.execute(
+            "UPDATE payloads SET trace_id = NULL WHERE trace_id = ?1",
+            params![trace_id],
+        )?;
+        drop(conn);
+        self.delete_orphan_payload_rows(&shas)
+    }
+
+    /// Delete a trace skeleton and its payload refs. Returns blob shas that became
+    /// unreferenced (safe to delete from disk).
+    pub fn delete_trace(&self, trace_id: &str) -> Result<Vec<String>, rusqlite::Error> {
+        let orphans = self.unlink_payloads_for_trace(trace_id)?;
+        let mut conn = self.conn.lock().expect("db lock");
+        let tx = conn.transaction()?;
+        // Collect span ids
+        let mut stmt = tx.prepare("SELECT span_id FROM spans WHERE trace_id = ?1")?;
+        let span_ids: Vec<String> = stmt
+            .query_map(params![trace_id], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        for sid in &span_ids {
+            tx.execute("DELETE FROM attributes WHERE span_id = ?1", params![sid])?;
+            tx.execute("DELETE FROM events WHERE span_id = ?1", params![sid])?;
+            tx.execute("DELETE FROM spans WHERE span_id = ?1", params![sid])?;
+        }
+        tx.execute("DELETE FROM traces WHERE trace_id = ?1", params![trace_id])?;
+        tx.commit()?;
+        Ok(orphans)
+    }
+
+    /// Delete all traces/payloads for an agent. Returns blob shas safe to delete from disk.
+    pub fn delete_agent(&self, agent_name: &str) -> Result<Vec<String>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let sql = format!(
+            "SELECT DISTINCT p.trace_id FROM payload_refs p WHERE {} = ?1 AND p.trace_id IS NOT NULL",
+            Self::payload_agent_expr()
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let trace_ids: Vec<String> = stmt
+            .query_map(params![agent_name], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        drop(conn);
+        let mut orphaned = Vec::new();
+        for tid in &trace_ids {
+            orphaned.extend(self.delete_trace(tid)?);
+        }
+        orphaned.sort();
+        orphaned.dedup();
+        Ok(orphaned)
+    }
+
+    pub fn delete_everything(&self) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        conn.execute_batch(
+            r#"
+            DELETE FROM events;
+            DELETE FROM attributes;
+            DELETE FROM spans;
+            DELETE FROM traces;
+            DELETE FROM payload_refs;
+            DELETE FROM payloads;
+            "#,
+        )?;
+        Ok(())
+    }
+
+    pub fn memory_summary(
+        &self,
+        payloads_disk_bytes: i64,
+        db_bytes: i64,
+    ) -> Result<MemorySummary, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        // Unique blob files (matches on-disk count); agent breakdown uses per-trace refs.
+        let (total_payload_bytes, total_payload_count): (i64, i64) = conn.query_row(
+            "SELECT COALESCE(SUM(bytes), 0), COUNT(*) FROM payloads",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let sql = format!(
+            r#"
+            SELECT
+              {agent} AS agent_name,
+              COALESCE(SUM(p.bytes), 0) AS payload_bytes,
+              COUNT(*) AS payload_count,
+              COUNT(DISTINCT p.trace_id) AS conversation_count
+            FROM payload_refs p
+            GROUP BY {agent}
+            ORDER BY payload_bytes DESC
+            "#,
+            agent = Self::payload_agent_expr()
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let agents = stmt
+            .query_map([], |row| {
+                Ok(MemoryAgent {
+                    agent_name: row.get(0)?,
+                    payload_bytes: row.get(1)?,
+                    payload_count: row.get(2)?,
+                    conversation_count: row.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(MemorySummary {
+            total_payload_bytes,
+            total_payload_count,
+            payloads_disk_bytes,
+            db_bytes,
+            agents,
+        })
+    }
+
+    pub fn memory_conversations_for_agent(
+        &self,
+        agent_name: &str,
+    ) -> Result<Vec<MemoryConversation>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let sql = format!(
+            r#"
+            SELECT
+              p.trace_id,
+              {agent} AS agent_name,
+              p.service_name,
+              (
+                SELECT s.name FROM spans s
+                WHERE s.trace_id = p.trace_id AND (s.parent_span_id IS NULL OR s.parent_span_id = '')
+                ORDER BY s.start_time_unix_nano ASC LIMIT 1
+              ) AS title,
+              (SELECT t.started_at_ns FROM traces t WHERE t.trace_id = p.trace_id) AS started_at_ns,
+              EXISTS (
+                SELECT 1 FROM spans s WHERE s.trace_id = p.trace_id AND s.status_code = 2
+              ) AS has_error,
+              COALESCE(SUM(p.bytes), 0) AS payload_bytes,
+              COUNT(*) AS payload_count
+            FROM payload_refs p
+            WHERE {agent} = ?1
+            GROUP BY p.trace_id
+            ORDER BY started_at_ns DESC
+            "#,
+            agent = Self::payload_agent_expr()
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![agent_name], |row| {
+            Ok(MemoryConversation {
+                trace_id: row.get(0)?,
+                agent_name: row.get(1)?,
+                service_name: row.get(2)?,
+                title: row.get(3)?,
+                started_at_ns: row.get(4)?,
+                has_error: row.get::<_, i64>(5)? != 0,
+                payload_bytes: row.get(6)?,
+                payload_count: row.get(7)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// Set truncated=true attributes on spans that reference this blob.
+    pub fn mark_spans_truncated_for_blob(&self, blob_ref: &str) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT DISTINCT span_id, key FROM attributes
+            WHERE value = ?1 AND key IN ('debrix.messages.blob_ref', 'debrix.response.blob_ref')
+            "#,
+        )?;
+        let pairs: Vec<(String, String)> = stmt
+            .query_map(params![blob_ref], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        for (span_id, key) in pairs {
+            let trunc_key = if key.contains("messages") {
+                "debrix.messages.truncated"
+            } else {
+                "debrix.response.truncated"
+            };
+            conn.execute(
+                "DELETE FROM attributes WHERE span_id = ?1 AND key = ?2",
+                params![span_id, trunc_key],
+            )?;
+            conn.execute(
+                "INSERT INTO attributes (span_id, key, value) VALUES (?1, ?2, 'true')",
+                params![span_id, trunc_key],
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -781,7 +1392,9 @@ mod tests {
                 scope_spans: vec![ScopeSpans {
                     spans: vec![Span {
                         trace_id: vec![1u8; 16],
-                        span_id: vec![2u8; 8],
+                        // Distinct from nested_agent_request tool span (0x02…),
+                        // which used to collide under ON CONFLICT(span_id).
+                        span_id: vec![0xFEu8; 8],
                         name: "hello-db".into(),
                         start_time_unix_nano: 100,
                         end_time_unix_nano: 200,
@@ -927,6 +1540,76 @@ mod tests {
     }
 
     #[test]
+    fn list_traces_time_range_all_is_unbounded() {
+        // sample_request starts at 100ns; nested_agent_request at 1000ns.
+        let db = Db::open_in_memory().unwrap();
+        db.ingest_export(&sample_request()).unwrap();
+        db.ingest_export(&nested_agent_request()).unwrap();
+
+        let all = db
+            .list_traces(10, TraceListFilter::default())
+            .unwrap();
+        assert_eq!(all.len(), 2, "null from/to must return every trace");
+
+        let recent_only = db
+            .list_traces(
+                10,
+                TraceListFilter {
+                    from_ns: Some(500),
+                    to_ns: None,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(recent_only.len(), 1);
+        assert_eq!(
+            recent_only[0].agent_name.as_deref(),
+            Some("research_agent")
+        );
+
+        let early_only = db
+            .list_traces(
+                10,
+                TraceListFilter {
+                    from_ns: None,
+                    to_ns: Some(200),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(early_only.len(), 1);
+        assert_eq!(early_only[0].service_name.as_deref(), Some("test-svc"));
+
+        let empty_window = db
+            .list_traces(
+                10,
+                TraceListFilter {
+                    from_ns: Some(10_000),
+                    to_ns: Some(20_000),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(empty_window.is_empty());
+    }
+
+    #[test]
+    fn timeline_buckets_null_bounds_use_full_data_range() {
+        let db = Db::open_in_memory().unwrap();
+        db.ingest_export(&sample_request()).unwrap();
+        db.ingest_export(&nested_agent_request()).unwrap();
+
+        let buckets = db.timeline_buckets(None, None, 4).unwrap();
+        assert_eq!(buckets.len(), 4);
+        let total: i64 = buckets.iter().map(|b| b.count).sum();
+        // sample (1 span) + nested (3 spans) — requires non-colliding span_ids
+        assert_eq!(total, 4);
+        assert!(buckets[0].start_ns <= 100);
+        // Exclusive end must sit past the latest span start (2600).
+        assert!(buckets[3].end_ns > 2_600);
+    }
+
+    #[test]
     fn list_spans_and_detail_for_nested_trace() {
         let db = Db::open_in_memory().unwrap();
         db.ingest_export(&nested_agent_request()).unwrap();
@@ -982,6 +1665,16 @@ mod tests {
             .unwrap();
         assert_eq!(errors.len(), 1);
         assert!(errors[0].has_error);
+
+        // Nested spans start at 1000 / 1500 / 2600 — a high from_ns excludes them.
+        let none = db
+            .query_records_where("debrix_kind = 'tool'", 10, Some(10_000), None)
+            .unwrap();
+        assert!(none.is_empty());
+        let unbounded = db
+            .query_records_where("debrix_kind = 'tool'", 10, None, None)
+            .unwrap();
+        assert_eq!(unbounded.len(), 1);
     }
 
     #[test]
@@ -994,5 +1687,158 @@ mod tests {
         assert_eq!(total, 3);
         let errors: i64 = buckets.iter().map(|b| b.error_count).sum();
         assert_eq!(errors, 1);
+    }
+
+    #[test]
+    fn payload_index_and_memory_summary() {
+        let db = Db::open_in_memory().unwrap();
+        db.upsert_payload(
+            "abc",
+            "/tmp/abc.json.gz",
+            100,
+            Some("messages"),
+            Some("basic-agent"),
+            Some("research_agent"),
+            Some("trace-1"),
+        )
+        .unwrap();
+        db.upsert_payload(
+            "def",
+            "/tmp/def.json.gz",
+            50,
+            Some("response"),
+            Some("basic-agent"),
+            Some("research_agent"),
+            Some("trace-1"),
+        )
+        .unwrap();
+        let summary = db.memory_summary(800, 1024).unwrap();
+        assert_eq!(summary.total_payload_bytes, 150);
+        assert_eq!(summary.payloads_disk_bytes, 800);
+        assert_eq!(summary.total_payload_count, 2);
+        assert_eq!(summary.agents.len(), 1);
+        assert_eq!(summary.agents[0].agent_name, "research_agent");
+        assert_eq!(summary.agents[0].conversation_count, 1);
+
+        let convos = db.memory_conversations_for_agent("research_agent").unwrap();
+        assert_eq!(convos.len(), 1);
+        assert_eq!(convos[0].trace_id, "trace-1");
+        assert_eq!(convos[0].agent_name.as_deref(), Some("research_agent"));
+        assert_eq!(convos[0].payload_bytes, 150);
+
+        db.delete_payload_rows(&["abc".into(), "def".into()])
+            .unwrap();
+        let summary2 = db.memory_summary(0, 1024).unwrap();
+        assert_eq!(summary2.total_payload_count, 0);
+    }
+
+    #[test]
+    fn delete_agent_removes_payloads_and_traces() {
+        let db = Db::open_in_memory().unwrap();
+        db.upsert_payload(
+            "sha-a",
+            "/tmp/a.json.gz",
+            100,
+            Some("messages"),
+            Some("svc"),
+            Some("agent_x"),
+            Some("trace-a"),
+        )
+        .unwrap();
+        db.upsert_payload(
+            "sha-b",
+            "/tmp/b.json.gz",
+            50,
+            Some("messages"),
+            Some("svc"),
+            Some("agent_y"),
+            Some("trace-b"),
+        )
+        .unwrap();
+
+        let shas = db.list_payload_shas_for_agent("agent_x").unwrap();
+        assert_eq!(shas, vec!["sha-a".to_string()]);
+
+        let orphans = db.delete_agent("agent_x").unwrap();
+        assert_eq!(orphans, vec!["sha-a".to_string()]);
+        assert!(db.list_payload_shas_for_agent("agent_x").unwrap().is_empty());
+        assert_eq!(db.list_payload_shas_for_agent("agent_y").unwrap().len(), 1);
+
+        let summary = db.memory_summary(0, 0).unwrap();
+        assert_eq!(summary.agents.len(), 1);
+        assert_eq!(summary.agents[0].agent_name, "agent_y");
+    }
+
+    #[test]
+    fn identical_payloads_across_runs_are_separate_conversations() {
+        let db = Db::open_in_memory().unwrap();
+        // Same content hash uploaded for two different traces (content-addressed dedupe).
+        db.upsert_payload(
+            "same-msg",
+            "/tmp/same-msg.json.gz",
+            100,
+            Some("messages"),
+            Some("basic-agent"),
+            Some("research_agent"),
+            Some("trace-run-1"),
+        )
+        .unwrap();
+        db.upsert_payload(
+            "same-msg",
+            "/tmp/same-msg.json.gz",
+            100,
+            Some("messages"),
+            Some("basic-agent"),
+            Some("research_agent"),
+            Some("trace-run-2"),
+        )
+        .unwrap();
+        db.upsert_payload(
+            "same-resp",
+            "/tmp/same-resp.json.gz",
+            50,
+            Some("response"),
+            Some("basic-agent"),
+            Some("research_agent"),
+            Some("trace-run-1"),
+        )
+        .unwrap();
+        db.upsert_payload(
+            "same-resp",
+            "/tmp/same-resp.json.gz",
+            50,
+            Some("response"),
+            Some("basic-agent"),
+            Some("research_agent"),
+            Some("trace-run-2"),
+        )
+        .unwrap();
+
+        // Only 2 unique blobs on disk / in payloads index.
+        let summary = db.memory_summary(200, 0).unwrap();
+        assert_eq!(summary.total_payload_count, 2);
+        assert_eq!(summary.agents.len(), 1);
+        assert_eq!(summary.agents[0].conversation_count, 2);
+
+        let convos = db.memory_conversations_for_agent("research_agent").unwrap();
+        assert_eq!(convos.len(), 2);
+        let ids: Vec<_> = convos.iter().map(|c| c.trace_id.as_str()).collect();
+        assert!(ids.contains(&"trace-run-1"));
+        assert!(ids.contains(&"trace-run-2"));
+
+        // Deleting one conversation must not remove the shared blob while the other refs it.
+        let orphans = db.unlink_payloads_for_trace("trace-run-1").unwrap();
+        assert!(orphans.is_empty());
+        assert_eq!(
+            db.memory_conversations_for_agent("research_agent")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(db.memory_summary(200, 0).unwrap().total_payload_count, 2);
+
+        let orphans2 = db.unlink_payloads_for_trace("trace-run-2").unwrap();
+        assert_eq!(orphans2.len(), 2);
+        assert_eq!(db.memory_summary(0, 0).unwrap().total_payload_count, 0);
     }
 }

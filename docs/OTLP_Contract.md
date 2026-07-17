@@ -17,13 +17,15 @@
 | Port | `4318` |
 | Protocol | OTLP/HTTP |
 | Traces path | `POST /v1/traces` |
-| Full URL | `http://127.0.0.1:4318/v1/traces` |
+| Payloads path | `POST /v1/payloads` |
+| Full traces URL | `http://127.0.0.1:4318/v1/traces` |
+| Full payloads URL | `http://127.0.0.1:4318/v1/payloads` |
 
 Debrix does **not** expose OTLP/gRPC (`4317`) in v1. Metrics and logs endpoints are out of scope for Phase 0.
 
 ------------------------------------------------------------------------
 
-## Payload formats
+## Payload formats (traces)
 
 The receiver accepts both encodings on the same port, multiplexed by `Content-Type`:
 
@@ -34,7 +36,40 @@ The receiver accepts both encodings on the same port, multiplexed by `Content-Ty
 
 Successful responses use the same `Content-Type` as the request and return an empty `ExportTraceServiceResponse` (HTTP 200).
 
-Optional: clients MAY send `Content-Encoding: gzip`; Phase 0.3 accepts uncompressed bodies. Gzip support can land with ingest hardening later.
+Clients MAY send `Content-Encoding: gzip`. The receiver decompresses before decode.
+
+**Body size:** `/v1/traces` is for **span metadata** (previews, refs, tool replay keys). Default max body is **16 MiB** after decompression. Full conversation bodies must **not** be embedded as giant span attributes; use `/v1/payloads` instead.
+
+Ingest is **queue-then-ACK**: the handler persists the export to a disk queue and returns 200; a background worker decodes and writes SQLite. Failed later persistence is surfaced via app health status (not necessarily the HTTP response).
+
+------------------------------------------------------------------------
+
+## Conversation payloads (`POST /v1/payloads`)
+
+Full message/response JSON for Observe, IDE MCP, and Failure-to-Eval.
+
+| Item | Value |
+| ---- | ----- |
+| Method / path | `POST /v1/payloads` |
+| Body | Raw payload bytes (typically gzip-compressed UTF-8 JSON) |
+| `Content-Type` | `application/json` or `application/octet-stream` |
+| `Content-Encoding` | `gzip` recommended above a few KB |
+| `X-Debrix-Sha256` | Required. Lowercase hex SHA-256 of the **uncompressed** body |
+| `X-Debrix-Kind` | Optional. `messages` or `response` |
+| `X-Debrix-Trace-Id` | Optional. Hex trace id for Memory grouping |
+| `X-Debrix-Agent-Name` | Optional. `debrix.agent.name` for Memory tab grouping (preferred) |
+| `X-Debrix-Service-Name` | Optional. `service.name` fallback when agent name is absent |
+
+Behavior:
+
+- Stream body to a temp file, decompress if needed, verify SHA-256, rename into the content-addressed blob store (`payloads/<sha256>.json` or `.json.gz`).
+- Idempotent: re-upload of the same hash returns 200 without duplicating storage.
+- Hard reject above `max_payload_bytes` (~200MB uncompressed) with HTTP 413.
+- Index row in SQLite `payloads` table for Memory tab / lazy UI load.
+
+Spans reference blobs via `debrix.messages.blob_ref` / `debrix.response.blob_ref` (`sha256:<hex>`). See [Semantic Model](./Semantic_Model.md).
+
+**Replay note:** Deterministic Replay (Phase 4) uses `debrix.replay.input` / `debrix.replay.output` on tool/MCP spans. Conversation blobs are not required for tool-tape replay.
 
 ------------------------------------------------------------------------
 
@@ -45,10 +80,18 @@ Optional: clients MAY send `Content-Encoding: gzip`; Phase 0.3 accepts uncompres
 ```python
 from debrix import configure
 
-configure()  # OTLP/HTTP → http://127.0.0.1:4318
+configure()  # OTLP/HTTP → http://127.0.0.1:4318; full message capture by default
 ```
 
-Override via env (standard OpenTelemetry vars), e.g.:
+Capture policy (see Semantic Model):
+
+```bash
+export DEBRIX_CAPTURE_MESSAGES=full   # full | preview | off
+export DEBRIX_MAX_PAYLOAD_BYTES=209715200
+export DEBRIX_PREVIEW_CHARS=4096
+```
+
+Override OTLP endpoint via env (standard OpenTelemetry vars), e.g.:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
@@ -57,7 +100,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
 ### Raw OpenTelemetry (no Debrix SDK)
 
-See `examples/otlp-hello/send_span.py` — a minimal script that exports one span with `debrix.span.kind=custom` to prove the wire contract before UI/SQLite work.
+See `examples/otlp-hello/send_span.py` — a minimal script that exports one span with `debrix.span.kind=custom` to prove the wire contract before UI/SQLite work. Large prompts should still use `/v1/payloads` + blob refs.
 
 ------------------------------------------------------------------------
 
@@ -66,19 +109,21 @@ See `examples/otlp-hello/send_span.py` — a minimal script that exports one spa
 OTLP carries standard OTel fields (trace id, span id, name, timestamps, status, events). Debrix-specific meaning is layered via attributes defined in [Semantic Model](./Semantic_Model.md), especially:
 
 - `debrix.span.kind` — required for Debrix-aware spans
+- `debrix.messages.preview` / `debrix.messages.blob_ref` — conversation preview + blob
 - other `debrix.*` keys as documented
 
 ------------------------------------------------------------------------
 
-## Persistence (Phase 0.4)
+## Persistence
 
-Successful exports are written to local SQLite (`traces`, `spans`, `attributes`, `events`). The desktop app stores the DB under the OS app-data directory as `debrix.db`. The standalone `otlp_listen` example writes `./debrix-otlp-listen.db`.
+Successful exports are written to local SQLite (`traces`, `spans`, `attributes`, `events`, `payloads`). Full conversation bodies live as files under the app-data `payloads/` directory. The desktop app stores the DB under the OS app-data directory as `debrix.db`. The standalone `otlp_listen` example writes `./debrix-otlp-listen.db`.
+
+The **Memory** UI surfaces disk usage (total → agent → conversation) and supports delete / truncate of payload blobs.
 
 ## Phase boundary
 
-| In Phase 0 | Phase 1 Observe |
-| ---------- | --------------- |
-| Listen on `:4318` + persist to SQLite | Waterfall UI (trace list, nested hierarchy, detail panel) |
-| Accept `/v1/traces` (protobuf + JSON) | SDK decorators (`trace_agent`, etc.) + `examples/basic-agent` |
-| Attribute/event unpack into tables | Filters (failed only, agent name, time range) |
-| Table-dump UI of stored spans | Replaced by Observe UI |
+| In Phase 0 | Later (Observe + payload hardening) |
+| ---------- | ------------------------------------ |
+| Listen on `:4318` + persist to SQLite | Waterfall UI, blob store, Memory tab |
+| Accept `/v1/traces` (protobuf + JSON) | `/v1/payloads`, gzip, queue-ACK ingest |
+| Attribute/event unpack into tables | Lazy full-message load in SpanDetail |
