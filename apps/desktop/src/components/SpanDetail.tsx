@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { formatDurationNs } from "../lib/time";
-import { STATUS_ERROR, type SpanDetail as SpanDetailData } from "../lib/types";
+import {
+  STATUS_ERROR,
+  formatBytes,
+  type SpanDetail as SpanDetailData,
+} from "../lib/types";
 
 type Props = {
   detail: SpanDetailData | null;
@@ -8,10 +13,15 @@ type Props = {
   onClose: () => void;
 };
 
-const PRETTY_KEYS = new Set(["debrix.messages", "debrix.response"]);
+const PRETTY_KEYS = new Set([
+  "debrix.messages",
+  "debrix.messages.preview",
+  "debrix.response",
+  "debrix.response.preview",
+]);
 
 function prettyValue(key: string, value: string): string {
-  if (!PRETTY_KEYS.has(key)) return value;
+  if (!PRETTY_KEYS.has(key) && !key.endsWith(".preview")) return value;
   try {
     return JSON.stringify(JSON.parse(value), null, 2);
   } catch {
@@ -31,6 +41,13 @@ async function copyText(text: string): Promise<void> {
   } catch {
     /* ignore */
   }
+}
+
+function attr(
+  attributes: { key: string; value: string }[],
+  key: string,
+): string | undefined {
+  return attributes.find((a) => a.key === key)?.value;
 }
 
 function Pill({
@@ -54,6 +71,113 @@ function Pill({
         {value}
       </span>
     </button>
+  );
+}
+
+function PayloadSection({
+  title,
+  legacy,
+  preview,
+  blobRef,
+  bytes,
+  captureError,
+  truncated,
+}: {
+  title: string;
+  legacy?: string;
+  preview?: string;
+  blobRef?: string;
+  bytes?: string;
+  captureError?: string;
+  truncated?: string;
+}) {
+  const [full, setFull] = useState<string | null>(null);
+  const [loadingFull, setLoadingFull] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFull(null);
+    setLoadError(null);
+  }, [blobRef, legacy, preview]);
+
+  // Prefer full blob, then legacy inline body, then preview.
+  const display =
+    full ??
+    (legacy
+      ? prettyValue("debrix.messages", legacy)
+      : preview
+        ? prettyValue("debrix.messages.preview", preview)
+        : null);
+
+  // Only fetch blob when we don't already have a full inline body (small payloads).
+  const needsBlob =
+    Boolean(blobRef) &&
+    !full &&
+    (!legacy || truncated === "true");
+
+  const loadFull = async () => {
+    if (!blobRef) return;
+    setLoadingFull(true);
+    setLoadError(null);
+    try {
+      const text = await invoke<string>("get_payload_text", { blobRef });
+      try {
+        setFull(JSON.stringify(JSON.parse(text), null, 2));
+      } catch {
+        setFull(text);
+      }
+    } catch (err) {
+      setLoadError(String(err));
+    } finally {
+      setLoadingFull(false);
+    }
+  };
+
+  if (!display && !blobRef && !captureError) return null;
+
+  return (
+    <section className="mb-4">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h3 className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
+          {title}
+        </h3>
+        {bytes ? (
+          <span className="text-[10px] text-[var(--muted)]">
+            {formatBytes(Number(bytes) || 0)}
+          </span>
+        ) : null}
+        {truncated === "true" ? (
+          <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] text-amber-200">
+            truncated
+          </span>
+        ) : null}
+        {needsBlob ? (
+          <button
+            type="button"
+            onClick={() => void loadFull()}
+            disabled={loadingFull}
+            className="rounded border border-white/20 px-2 py-0.5 text-[11px] text-[var(--fg)] hover:border-[var(--accent)] disabled:opacity-50"
+          >
+            {loadingFull ? "Loading…" : "Load full"}
+          </button>
+        ) : null}
+      </div>
+      {captureError ? (
+        <p className="mb-2 text-xs text-amber-200">Capture: {captureError}</p>
+      ) : null}
+      {loadError ? (
+        <p className="mb-2 text-xs text-red-200">{loadError}</p>
+      ) : null}
+      {display ? (
+        <pre className="max-h-[40vh] overflow-auto rounded bg-black/30 p-3 font-mono text-xs text-[var(--fg)] whitespace-pre-wrap">
+          {display}
+        </pre>
+      ) : (
+        <p className="text-sm text-[var(--muted)]">
+          Preview unavailable. {blobRef ? "Use Load full." : null}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -90,14 +214,27 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
   const { span, attributes, events } = detail;
   const duration = span.endTimeUnixNano - span.startTimeUnixNano;
   const errorSummary = attributes.find((a) => a.key === "debrix.error.summary");
-  const messages = attributes.find((a) => a.key === "debrix.messages");
-  const response = attributes.find((a) => a.key === "debrix.response");
-  const otherAttrs = attributes.filter(
-    (a) =>
-      a.key !== "debrix.error.summary" &&
-      a.key !== "debrix.messages" &&
-      a.key !== "debrix.response",
-  );
+
+  const messageKeys = new Set([
+    "debrix.messages",
+    "debrix.messages.preview",
+    "debrix.messages.blob_ref",
+    "debrix.messages.bytes",
+    "debrix.messages.chars",
+    "debrix.messages.count",
+    "debrix.messages.truncated",
+    "debrix.messages.capture_error",
+    "debrix.response",
+    "debrix.response.preview",
+    "debrix.response.blob_ref",
+    "debrix.response.bytes",
+    "debrix.response.chars",
+    "debrix.response.truncated",
+    "debrix.response.capture_error",
+    "debrix.error.summary",
+  ]);
+
+  const otherAttrs = attributes.filter((a) => !messageKeys.has(a.key));
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -178,27 +315,25 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
               <p className="mb-3 text-sm text-red-200">{errorSummary.value}</p>
             ) : null}
 
-            {messages ? (
-              <section className="mb-4">
-                <h3 className="mb-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">
-                  Messages
-                </h3>
-                <pre className="overflow-auto rounded bg-black/30 p-3 font-mono text-xs text-[var(--fg)] whitespace-pre-wrap">
-                  {prettyValue(messages.key, messages.value)}
-                </pre>
-              </section>
-            ) : null}
+            <PayloadSection
+              title="Messages"
+              legacy={attr(attributes, "debrix.messages")}
+              preview={attr(attributes, "debrix.messages.preview")}
+              blobRef={attr(attributes, "debrix.messages.blob_ref")}
+              bytes={attr(attributes, "debrix.messages.bytes")}
+              captureError={attr(attributes, "debrix.messages.capture_error")}
+              truncated={attr(attributes, "debrix.messages.truncated")}
+            />
 
-            {response ? (
-              <section className="mb-4">
-                <h3 className="mb-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">
-                  Response
-                </h3>
-                <pre className="overflow-auto rounded bg-black/30 p-3 font-mono text-xs text-[var(--fg)] whitespace-pre-wrap">
-                  {prettyValue(response.key, response.value)}
-                </pre>
-              </section>
-            ) : null}
+            <PayloadSection
+              title="Response"
+              legacy={attr(attributes, "debrix.response")}
+              preview={attr(attributes, "debrix.response.preview")}
+              blobRef={attr(attributes, "debrix.response.blob_ref")}
+              bytes={attr(attributes, "debrix.response.bytes")}
+              captureError={attr(attributes, "debrix.response.capture_error")}
+              truncated={attr(attributes, "debrix.response.truncated")}
+            />
 
             <section className="mb-4">
               <h3 className="mb-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">

@@ -18,13 +18,26 @@ from debrix.config import configure
 from debrix.semconv import Attr, SpanKind
 from debrix.span import DebrixSpan
 
-__all__ = ["trace_agent", "trace_tool", "trace_span", "get_tracer"]
+__all__ = [
+    "trace_agent",
+    "trace_tool",
+    "trace_span",
+    "get_tracer",
+    "current_agent_name",
+]
 
 P = ParamSpec("P")
 R = TypeVar("R")
 
 _TRACER_NAME = "debrix"
 _SKIP_BOUND_PARAMS = frozenset({"self", "cls"})
+_AGENT_NAME_KEY = otel_context.create_key("debrix.agent.name")
+
+
+def current_agent_name() -> str | None:
+    """Return the nearest enclosing ``trace_agent`` name, if any."""
+    value = otel_context.get_value(_AGENT_NAME_KEY)
+    return value if isinstance(value, str) and value else None
 
 
 def get_tracer() -> Tracer:
@@ -101,6 +114,12 @@ def trace_span(
         attrs.update(attributes)
     span = get_tracer().start_span(name, attributes=attrs)
     token = _attach_span(span)
+    agent_token: object | None = None
+    if kind == SpanKind.AGENT:
+        agent_name = attrs.get(Attr.AGENT_NAME) or name
+        agent_token = otel_context.attach(
+            otel_context.set_value(_AGENT_NAME_KEY, agent_name)
+        )
     wrapper = DebrixSpan(span)
     exc: BaseException | None = None
     try:
@@ -112,6 +131,8 @@ def trace_span(
         if exc is not None:
             wrapper.record_exception(exc)
         span.end()
+        if agent_token is not None:
+            _detach_token(agent_token)
         _detach_token(token)
 
 

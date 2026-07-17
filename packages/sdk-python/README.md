@@ -7,7 +7,7 @@ Package name: `debrix` (PyPI-ready).
 ## Quick start
 
 ```python
-from debrix import configure, trace_agent, trace_tool, trace_span, SpanKind
+from debrix import configure, force_flush, trace_agent, trace_tool, trace_span, SpanKind
 
 configure(batch=False)  # OTLP/HTTP → http://127.0.0.1:4318
 
@@ -30,6 +30,7 @@ def research(query: str) -> str:
         return answer
 
 run_agent("hello")
+force_flush()  # flush OTLP *and* conversation payload uploads before exit
 ```
 
 Decorators also work as context managers:
@@ -45,6 +46,7 @@ with trace_agent("planner") as span:
 | Symbol | Purpose |
 | ------ | ------- |
 | `configure()` | Install OTLP/HTTP exporter to Debrix (`:4318`) |
+| `force_flush()` | Flush OTLP spans + pending `/v1/payloads` uploads (call before short scripts exit) |
 | `trace_agent` | Agent boundary (decorator or `with trace_agent("name")`) |
 | `trace_tool` | Tool call span; decorator records `debrix.replay.input` / `output` |
 | `trace_span` | Generic / LLM / custom span context manager |

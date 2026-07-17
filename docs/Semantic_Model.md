@@ -49,12 +49,33 @@ All Debrix-owned keys use the `debrix.` prefix. Standard OpenTelemetry keys (spa
 
 ### Messages / response (opt-in payloads)
 
-Payload capture is opt-in per the SDK strategy. When recorded, these hold JSON-encoded strings.
+Payload capture is opt-in per the SDK strategy. Conversation bodies are used for **Observe**, **IDE MCP** (`get_span_messages`), and **Failure-to-Eval**. They are **not** required for Deterministic Replay (Phase 4), which uses tool/MCP `debrix.replay.*` I/O only.
+
+**Storage model:** full message/response JSON lives in a local content-addressed **blob store** (see [OTLP Contract](./OTLP_Contract.md) `POST /v1/payloads`). OTLP spans carry only preview + stats + blob refs so export stays small and non-blocking.
 
 | Key | Type | Meaning |
 | --- | ---- | ------- |
-| `debrix.messages` | string (JSON) | Ordered messages for the span. Shape defined in §3. |
-| `debrix.response` | string (JSON) | Model output / structured response, including tokens when available. |
+| `debrix.messages` | string (JSON) | **Legacy.** Full messages inline on the span. Still accepted for backward compatibility; new SDK builds prefer preview + blob. |
+| `debrix.messages.preview` | string (JSON) | Truncated message array (same shape as §3) for UI/MCP quick view. |
+| `debrix.messages.blob_ref` | string | Content-addressed ref, e.g. `sha256:<hex>`. |
+| `debrix.messages.bytes` | int | Uncompressed UTF-8 byte size of the full messages JSON. |
+| `debrix.messages.chars` | int | Character count of the full messages JSON. |
+| `debrix.messages.count` | int | Number of messages in the array. |
+| `debrix.messages.truncated` | bool | `true` when preview differs from full body, or after Memory-tab truncation. |
+| `debrix.messages.capture_error` | string | Set when full capture failed (queue overflow, over cap, upload error). Preview may still be present. |
+| `debrix.response` | string (JSON) | **Legacy.** Full response inline. Prefer preview + blob. |
+| `debrix.response.preview` | string (JSON) | Truncated response object for quick view. |
+| `debrix.response.blob_ref` | string | Content-addressed ref for full response JSON. |
+| `debrix.response.bytes` | int | Uncompressed byte size of full response JSON. |
+| `debrix.response.chars` | int | Character count of full response JSON. |
+| `debrix.response.truncated` | bool | `true` when preview differs from full body, or after truncation. |
+| `debrix.response.capture_error` | string | Set when full response capture failed. |
+
+**Span event** (emitted when a blob is content-addressed and accepted by the upload queue — after preview/stats/`blob_ref` attributes are set):
+
+| Event name | Attributes | Meaning |
+| ---------- | ---------- | ------- |
+| `debrix.payload.ready` | `debrix.payload.kind` (`messages` \| `response`), `debrix.payload.blob_ref` | Full payload bytes are hashed and queued for `POST /v1/payloads`. Debrix treats the blob as loadable once the upload succeeds (call `force_flush` in short scripts). |
 
 ### Status / errors
 
@@ -80,7 +101,7 @@ These keys are consumed in later phases (Tool Mocker = Phase 3, Replay = Phase 4
 
 ## 3. Message JSON shape
 
-`debrix.messages` is a JSON array of message objects:
+`debrix.messages` / `debrix.messages.preview` / the blob body is a JSON array of message objects:
 
 ```json
 [
@@ -89,10 +110,20 @@ These keys are consumed in later phases (Tool Mocker = Phase 3, Replay = Phase 4
 ```
 
 - `role` — one of `system`, `user`, `assistant`, `tool`.
-- `content` — string payload.
+- `content` — string payload. After Memory-tab truncation, content may end with `\n…[TRUNCATED by Debrix; original N chars]`.
 - `name` — optional; the tool name when `role` is `tool`.
 
-`debrix.response` is a JSON object left intentionally loose for Phase 0.2 (model output and, when available, token/usage fields). It is firmed up in Phase 1 alongside `record_response`.
+`debrix.response` / preview / blob is a JSON object left intentionally loose (model output and, when available, token/usage fields).
+
+### Capture policy (SDK)
+
+Configured via `configure(...)` or env:
+
+| Setting | Values | Default | Meaning |
+| ------- | ------ | ------- | ------- |
+| `capture_messages` / `DEBRIX_CAPTURE_MESSAGES` | `full` \| `preview` \| `off` | `full` | Whether to store full blobs, preview-only, or skip message capture. |
+| `max_payload_bytes` / `DEBRIX_MAX_PAYLOAD_BYTES` | int | `209715200` (~200MB) | Hard cap per payload; over-cap sets `capture_error` and skips blob. |
+| `preview_chars_per_message` / `DEBRIX_PREVIEW_CHARS` | int | `4096` | Head+tail budget per message content in the preview attribute. |
 
 ------------------------------------------------------------------------
 

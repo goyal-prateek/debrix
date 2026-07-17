@@ -1,13 +1,15 @@
 //! OTLP/HTTP receiver on localhost:4318.
 //!
-//! Accepts `POST /v1/traces`, decodes protobuf/JSON, persists to SQLite.
+//! - `POST /v1/traces` — queue-then-ACK span metadata ingest
+//! - `POST /v1/payloads` — content-addressed conversation blobs
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -19,26 +21,59 @@ use prost::Message;
 use tokio::net::TcpListener;
 
 use crate::db::Db;
+use crate::health::Health;
+use crate::payloads::{gunzip, BlobStore, DEFAULT_MAX_PAYLOAD_BYTES};
 
 /// Default OTLP/HTTP bind address (localhost only).
 pub const DEFAULT_ADDR: &str = "127.0.0.1:4318";
 
+/// Max OTLP traces body (metadata only) — 16 MiB.
+pub const TRACES_BODY_LIMIT: usize = 16 * 1024 * 1024;
+
+/// Max payload upload body (compressed) — slightly above uncompressed cap.
+pub const PAYLOADS_BODY_LIMIT: usize = (DEFAULT_MAX_PAYLOAD_BYTES as usize) + 1024 * 1024;
+
 #[derive(Clone)]
 pub struct IngestState {
-    /// Total spans successfully decoded since process start.
     pub spans_received: Arc<AtomicU64>,
-    /// Total successful export requests.
     pub requests_received: Arc<AtomicU64>,
     pub db: Db,
+    pub blobs: BlobStore,
+    pub health: Health,
+    pub data_dir: PathBuf,
+    ingest_tx: std::sync::mpsc::SyncSender<Vec<u8>>,
 }
 
 impl IngestState {
-    pub fn new(db: Db) -> Self {
-        Self {
+    pub fn new(db: Db, blobs: BlobStore, health: Health, data_dir: PathBuf) -> Self {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(256);
+        let state = Self {
             spans_received: Arc::new(AtomicU64::new(0)),
             requests_received: Arc::new(AtomicU64::new(0)),
             db,
-        }
+            blobs,
+            health,
+            data_dir,
+            ingest_tx: tx,
+        };
+        spawn_ingest_worker(state.clone(), rx);
+        state
+    }
+
+    /// Test helper: construct state and process ingest synchronously via channel drain.
+    #[cfg(test)]
+    pub fn new_for_tests(db: Db) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "debrix-otlp-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let blobs = BlobStore::open(dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        Self::new(db, blobs, Health::new(), dir)
     }
 
     pub fn span_count(&self) -> u64 {
@@ -47,6 +82,59 @@ impl IngestState {
 
     pub fn request_count(&self) -> u64 {
         self.requests_received.load(Ordering::Relaxed)
+    }
+
+    pub fn refresh_disk_stats(&self) {
+        let payloads = self.blobs.total_bytes_on_disk();
+        let db_bytes = std::fs::metadata(self.data_dir.join("debrix.db"))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        self.health.set_disk_stats(payloads, db_bytes);
+    }
+}
+
+fn spawn_ingest_worker(state: IngestState, rx: std::sync::mpsc::Receiver<Vec<u8>>) {
+    std::thread::Builder::new()
+        .name("debrix-ingest".into())
+        .spawn(move || {
+            while let Ok(bytes) = rx.recv() {
+                state.health.add_pending_ingest(-1);
+                match decode_and_ingest(&state.db, &bytes) {
+                    Ok(written) => {
+                        state.spans_received.fetch_add(written, Ordering::Relaxed);
+                        state.requests_received.fetch_add(1, Ordering::Relaxed);
+                        state.health.set_ingest_error(None);
+                        println!(
+                            "[debrix/otlp] persisted {written} span(s) (session total {})",
+                            state.span_count()
+                        );
+                    }
+                    Err(err) => {
+                        eprintln!("[debrix/otlp] db ingest error: {err}");
+                        state.health.set_ingest_error(Some(err));
+                    }
+                }
+            }
+        })
+        .expect("spawn debrix ingest worker");
+}
+
+fn decode_and_ingest(db: &Db, bytes: &[u8]) -> Result<u64, String> {
+    let request = ExportTraceServiceRequest::decode(bytes)
+        .map_err(|e| format!("invalid OTLP protobuf in queue: {e}"))?;
+    db.ingest_export(&request)
+        .map_err(|e| format!("db ingest error: {e}"))
+}
+
+fn maybe_gunzip(headers: &HeaderMap, body: Bytes) -> Result<Bytes, String> {
+    let encoding = headers
+        .get(header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if encoding.eq_ignore_ascii_case("gzip") {
+        Ok(Bytes::from(gunzip(&body)?))
+    } else {
+        Ok(body)
     }
 }
 
@@ -58,12 +146,24 @@ fn count_spans(req: &ExportTraceServiceRequest) -> u64 {
         .sum()
 }
 
-async fn export_traces(State(state): State<IngestState>, headers: HeaderMap, body: Bytes) -> Response {
+async fn export_traces(
+    State(state): State<IngestState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let body = match maybe_gunzip(&headers, body) {
+        Ok(b) => b,
+        Err(err) => {
+            return (StatusCode::BAD_REQUEST, format!("gzip error: {err}")).into_response();
+        }
+    };
+
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/x-protobuf");
 
+    // Decode early for 400s; re-encode to protobuf for the queue for a single worker path.
     let request = if content_type.contains("json") {
         match serde_json::from_slice::<ExportTraceServiceRequest>(&body) {
             Ok(req) => req,
@@ -88,24 +188,20 @@ async fn export_traces(State(state): State<IngestState>, headers: HeaderMap, bod
     };
 
     let n = count_spans(&request);
-    match state.db.ingest_export(&request) {
-        Ok(written) => {
-            state.spans_received.fetch_add(written, Ordering::Relaxed);
-            state.requests_received.fetch_add(1, Ordering::Relaxed);
-            println!(
-                "[debrix/otlp] persisted {written}/{n} span(s) (session total {})",
-                state.span_count()
-            );
-        }
-        Err(err) => {
-            eprintln!("[debrix/otlp] db ingest error: {err}");
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("db ingest error: {err}"),
-            )
-                .into_response();
-        }
+    let queued = request.encode_to_vec();
+    state.health.add_pending_ingest(1);
+    if state.ingest_tx.try_send(queued).is_err() {
+        state.health.add_pending_ingest(-1);
+        state
+            .health
+            .set_ingest_error(Some("ingest queue full".into()));
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ingest queue full".to_string(),
+        )
+            .into_response();
     }
+    println!("[debrix/otlp] queued {n} span(s) for ingest");
 
     let response = ExportTraceServiceResponse::default();
     if content_type.contains("json") {
@@ -132,17 +228,120 @@ async fn export_traces(State(state): State<IngestState>, headers: HeaderMap, bod
     }
 }
 
+async fn export_payload(
+    State(state): State<IngestState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let claimed = headers
+        .get("x-debrix-sha256")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase());
+    let Some(claimed) = claimed else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "missing X-Debrix-Sha256 header".to_string(),
+        )
+            .into_response();
+    };
+
+    let gzip_encoded = headers
+        .get(header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.eq_ignore_ascii_case("gzip"))
+        .unwrap_or(false);
+
+    let kind = headers
+        .get("x-debrix-kind")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    let trace_id = headers
+        .get("x-debrix-trace-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    let service_name = headers
+        .get("x-debrix-service-name")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    let agent_name = headers
+        .get("x-debrix-agent-name")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+
+    let store = state.blobs.clone();
+    let db = state.db.clone();
+    let health = state.health.clone();
+
+    let result = tokio::task::spawn_blocking(move || {
+        store.put_with_claimed_sha(&body, gzip_encoded, &claimed)
+            .and_then(|(sha, bytes)| {
+                let path = store
+                    .path_for_sha(&sha)
+                    .to_string_lossy()
+                    .to_string();
+                db.upsert_payload(
+                    &sha,
+                    &path,
+                    bytes as i64,
+                    kind.as_deref(),
+                    service_name.as_deref(),
+                    agent_name.as_deref(),
+                    trace_id.as_deref(),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok((sha, bytes))
+            })
+    })
+    .await;
+
+    match result {
+        Ok(Ok((sha, bytes))) => {
+            health.set_payload_error(None);
+            state.refresh_disk_stats();
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                serde_json::json!({ "sha256": sha, "bytes": bytes }).to_string(),
+            )
+                .into_response()
+        }
+        Ok(Err(err)) => {
+            health.set_payload_error(Some(err.clone()));
+            let status = if err.contains("exceeds max") {
+                StatusCode::PAYLOAD_TOO_LARGE
+            } else if err.contains("mismatch") {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            (status, err).into_response()
+        }
+        Err(err) => {
+            let msg = format!("payload worker error: {err}");
+            health.set_payload_error(Some(msg.clone()));
+            (StatusCode::INTERNAL_SERVER_ERROR, msg).into_response()
+        }
+    }
+}
+
 /// Build the OTLP/HTTP router.
 pub fn router(state: IngestState) -> Router {
     Router::new()
-        .route("/v1/traces", post(export_traces))
+        .route(
+            "/v1/traces",
+            post(export_traces).layer(DefaultBodyLimit::max(TRACES_BODY_LIMIT)),
+        )
+        .route(
+            "/v1/payloads",
+            post(export_payload).layer(DefaultBodyLimit::max(PAYLOADS_BODY_LIMIT)),
+        )
         .with_state(state)
 }
 
 /// Bind and serve OTLP/HTTP until the future is dropped / process exits.
 pub async fn serve(addr: SocketAddr, state: IngestState) -> Result<(), std::io::Error> {
     let listener = TcpListener::bind(addr).await?;
-    println!("[debrix/otlp] listening on http://{addr}/v1/traces");
+    println!("[debrix/otlp] listening on http://{addr}/v1/traces and /v1/payloads");
     axum::serve(listener, router(state)).await
 }
 
@@ -192,10 +391,24 @@ mod tests {
         }
     }
 
+    async fn wait_spans(state: &IngestState, n: u64) {
+        for _ in 0..100 {
+            if state.span_count() >= n && state.db.span_count().unwrap() >= n as i64 {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!(
+            "timed out waiting for {n} spans (got session={}, db={})",
+            state.span_count(),
+            state.db.span_count().unwrap()
+        );
+    }
+
     #[tokio::test]
     async fn accepts_protobuf_and_persists() {
         let db = Db::open_in_memory().unwrap();
-        let state = IngestState::new(db.clone());
+        let state = IngestState::new_for_tests(db.clone());
         let app = router(state.clone());
         let req_body = sample_request(2).encode_to_vec();
 
@@ -212,15 +425,14 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(state.span_count(), 2);
+        wait_spans(&state, 2).await;
         assert_eq!(state.request_count(), 1);
-        assert_eq!(db.span_count().unwrap(), 2);
     }
 
     #[tokio::test]
     async fn accepts_json_traces() {
         let db = Db::open_in_memory().unwrap();
-        let state = IngestState::new(db);
+        let state = IngestState::new_for_tests(db);
         let app = router(state.clone());
         let req_body = serde_json::to_vec(&sample_request(1)).unwrap();
 
@@ -237,7 +449,40 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(state.span_count(), 1);
+        wait_spans(&state, 1).await;
+    }
+
+    #[tokio::test]
+    async fn accepts_payload_upload() {
+        use crate::payloads::sha256_hex;
+        let db = Db::open_in_memory().unwrap();
+        let state = IngestState::new_for_tests(db.clone());
+        let app = router(state.clone());
+        let body = br#"[{"role":"user","content":"hello"}]"#;
+        let sha = sha256_hex(body);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/payloads")
+                    .header("x-debrix-sha256", &sha)
+                    .header("x-debrix-kind", "messages")
+                    .header("x-debrix-service-name", "basic-agent")
+                    .header("x-debrix-agent-name", "research_agent")
+                    .header("x-debrix-trace-id", "abc")
+                    .body(Body::from(body.as_slice()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let meta = db.get_payload_meta(&sha).unwrap().unwrap();
+        assert_eq!(meta.bytes, body.len() as i64);
+        assert_eq!(meta.kind.as_deref(), Some("messages"));
+        assert_eq!(meta.agent_name.as_deref(), Some("research_agent"));
+        assert_eq!(meta.service_name.as_deref(), Some("basic-agent"));
     }
 
     #[test]

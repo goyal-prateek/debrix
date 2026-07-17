@@ -742,12 +742,15 @@ name = "debrix"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "flate2",
+ "hex",
  "http-body-util",
  "opentelemetry-proto",
  "prost",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",

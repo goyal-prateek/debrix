@@ -61,3 +61,70 @@ export type WaterfallNode = {
 
 /** OTel StatusCode::Error */
 export const STATUS_ERROR = 2;
+
+export type HealthSnapshot = {
+  lastIngestError?: string | null;
+  lastPayloadError?: string | null;
+  pendingIngest: number;
+  payloadsBytes: number;
+  dbBytes: number;
+};
+
+export type PayloadMeta = {
+  sha256: string;
+  path: string;
+  bytes: number;
+  originalBytes?: number | null;
+  kind?: string | null;
+  serviceName?: string | null;
+  agentName?: string | null;
+  traceId?: string | null;
+  truncated: boolean;
+};
+
+export type MemoryAgent = {
+  agentName: string;
+  payloadBytes: number;
+  payloadCount: number;
+  conversationCount: number;
+};
+
+export type MemorySummary = {
+  /** Uncompressed logical size (SUM of payload index `bytes`). */
+  totalPayloadBytes: number;
+  totalPayloadCount: number;
+  /** Gzipped blob store size on disk (same as header badge). */
+  payloadsDiskBytes: number;
+  dbBytes: number;
+  agents: MemoryAgent[];
+};
+
+export type MemoryConversation = {
+  traceId: string;
+  agentName?: string | null;
+  serviceName?: string | null;
+  title?: string | null;
+  startedAtNs?: number | null;
+  hasError: boolean;
+  payloadBytes: number;
+  payloadCount: number;
+};
+
+export type CaptureMessages = "full" | "preview" | "off";
+
+export type AppSettings = {
+  captureMessages: CaptureMessages;
+  truncateCharsPerMessage: number;
+};
+
+export function formatBytes(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let v = n;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v < 10 && i > 0 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
