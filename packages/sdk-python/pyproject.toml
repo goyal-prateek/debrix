@@ -1,14 +1,14 @@
 [project]
 name = "debrix"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Open-source instrumentation SDK for Debrix — local-first AI Agent DevTools"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-authors = [{ name = "Debrix" }]
+authors = [{ name = "Prateek Goyal", email = "gprateek015@gmail.com" }]
 keywords = ["observability", "opentelemetry", "agents", "tracing", "debrix"]
 classifiers = [
-  "Development Status :: 2 - Pre-Alpha",
+  "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
@@ -27,8 +27,10 @@ dependencies = [
 dev = ["pytest>=8.0"]
 
 [project.urls]
-Homepage = "https://github.com/debrix-dev/debrix"
-Documentation = "https://github.com/debrix-dev/debrix/tree/main/docs"
+Homepage = "https://github.com/goyal-prateek/debrix-sdk"
+Repository = "https://github.com/goyal-prateek/debrix-sdk"
+Issues = "https://github.com/goyal-prateek/debrix-sdk/issues"
+Documentation = "https://github.com/goyal-prateek/debrix-sdk#readme"
 
 [build-system]
 requires = ["hatchling"]

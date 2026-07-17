@@ -48,6 +48,7 @@ build/
 
 # Misc
 .tmp-scaffold/
+.tmp-debrix-sdk/
 *.log
 *.db
 *.db-journal

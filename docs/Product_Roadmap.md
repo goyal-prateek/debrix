@@ -84,6 +84,8 @@ The **trace waterfall is table stakes**. Differentiation is the **inner-loop deb
 
 # Phase 0 — Foundation (Week 0–2)
 
+**Status:** ✅ Complete
+
 **Goal:** Repo, contracts, and empty shells so Phase 1 is not blocked on tooling.
 
 ### Steps
@@ -116,6 +118,8 @@ The **trace waterfall is table stakes**. Differentiation is the **inner-loop deb
 
 
 # Phase 1 — Observe (Week 2–5)
+
+**Status:** ✅ Complete
 
 **Goal:** Credible “Chrome DevTools for agents” demo: instrumented agent → waterfall → inspect prompts when recorded.
 
@@ -174,6 +178,8 @@ One polished `examples/basic-agent` that:
 
 # Phase 2 — IDE MCP Server (Week 5–8)  ★ first closed-loop wow
 
+**Status:** ⬜ Not started
+
 **Goal:** Cursor (or Claude Code) connects to Debrix and can debug from the latest failed trace.
 
 This is the highest-leverage differentiator after Observe ([Architecture §2.5](./Architecture_Agent_Observability_v2.md), [Vision: IDE-native debugging](./Product_Vision_Evolution.md)).
@@ -209,6 +215,8 @@ Free: last N traces readable via MCP. Future Pro: unlimited history / richer too
 
 # Phase 3 — Tool Mocker (Local + MCP) (Week 8–11)
 
+**Status:** ⬜ Not started
+
 **Goal:** Safely simulate local-tool and MCP edge cases from the desktop UI without hitting real implementations or live servers.
 
 Per [Architecture §2.2](./Architecture_Agent_Observability_v2.md) and [Tool Mocker Design](./Tool_Mocker_Design.md).
@@ -241,6 +249,8 @@ Per [Architecture §2.2](./Architecture_Agent_Observability_v2.md) and [Tool Moc
 
 # Phase 4 — Deterministic Replay (Week 11–14)
 
+**Status:** ⬜ Not started
+
 **Goal:** Replay a historical trace’s tool I/O sequence into a local agent run to reproduce bugs.
 
 Per [Architecture §2.4](./Architecture_Agent_Observability_v2.md) and Vision moat #2.
@@ -268,6 +278,8 @@ Per [Architecture §2.4](./Architecture_Agent_Observability_v2.md) and Vision mo
 
 # Phase 5 — Failure-to-Eval (Week 14–16)
 
+**Status:** ⬜ Not started
+
 **Goal:** One click from a failed trace → `agent_evals.json` (or workspace eval case) for regression.
 
 Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md).
@@ -289,6 +301,8 @@ Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md).
 
 
 # Phase 6 — Portfolio Polish + Early Developer Access (Week 16–18)
+
+**Status:** ⬜ Not started · early alpha SDK publish can pull forward after Phase 1
 
 **Goal:** Something you’d show publicly and let a small set of developers install.
 
@@ -317,6 +331,8 @@ Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md).
 
 
 # Phase 7 — Commercialization Skeleton (after early users)
+
+**Status:** ⬜ Not started
 
 Aligns with [Product Vision Evolution](./Product_Vision_Evolution.md) Phases 2–4, adjusted for **SDK OSS / app proprietary**.
 
@@ -376,16 +392,16 @@ Do **not** block Phases 1–5 on these. Pull forward only if early developers de
 Use this as the executive view:
 
 
-| Milestone          | Delivers                             | Demo line                    |
-| ------------------ | ------------------------------------ | ---------------------------- |
-| M0 Foundation      | Tauri + SQLite + OTLP ingest         | “Span in DB”                 |
-| M1 Observe         | SDK + waterfall + example            | “See the agent tree”         |
-| M2 IDE MCP         | MCP server + Cursor flow             | “IDE fixes from the trace”   |
-| M3 Tool Mocker     | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
-| M4 Replay          | Tool-sequence replay                 | “Reproduce the bug”          |
-| M5 Failure-to-Eval | Eval export + smoke runner           | “Never regress this failure” |
-| M6 Early access    | PyPI SDK + macOS binary + docs       | “Developers can try it”      |
-| M7 Pro skeleton    | Limits + paywall modal               | “Path to revenue”            |
+| Milestone          | Status | Delivers                             | Demo line                    |
+| ------------------ | ------ | ------------------------------------ | ---------------------------- |
+| M0 Foundation      | ✅     | Tauri + SQLite + OTLP ingest         | “Span in DB”                 |
+| M1 Observe         | ✅     | SDK + waterfall + example            | “See the agent tree”         |
+| M2 IDE MCP         | ⬜     | MCP server + Cursor flow             | “IDE fixes from the trace”   |
+| M3 Tool Mocker     | ⬜     | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
+| M4 Replay          | ⬜     | Tool-sequence replay                 | “Reproduce the bug”          |
+| M5 Failure-to-Eval | ⬜     | Eval export + smoke runner           | “Never regress this failure” |
+| M6 Early access    | ⬜     | PyPI SDK + macOS binary + docs       | “Developers can try it”      |
+| M7 Pro skeleton    | ⬜     | Limits + paywall modal               | “Path to revenue”            |
 
 
 ---
