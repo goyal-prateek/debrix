@@ -184,7 +184,7 @@ SDK  →  GET/POST  Debrix localhost  /mocks/resolve
 ```
 
 - If Debrix is down or times out resolving: **passthrough** (never block the agent on the debugger).
-- Emit OTLP spans regardless of mock vs live (OTLP to `:4318` unchanged).
+- Emit OTLP spans regardless of mock vs live (OTLP to `:17418` unchanged).
 
 ------------------------------------------------------------------------
 

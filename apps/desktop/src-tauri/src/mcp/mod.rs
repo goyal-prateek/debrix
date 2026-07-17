@@ -1,0 +1,257 @@
+//! Local Streamable HTTP MCP server (Phase 2).
+//!
+//! Listens on localhost (default from `packages/ports.json`) and exposes Debrix
+//! trace tools to Cursor / Claude / Codex.
+//! Transport: JSON-RPC over HTTP POST `/mcp` (Streamable HTTP subset, localhost-only).
+
+mod protocol;
+mod schema;
+mod time_util;
+mod tools;
+
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+use tokio::net::TcpListener;
+
+use crate::db::Db;
+use crate::payloads::BlobStore;
+use crate::ports::{
+    default_mcp_port, is_addr_in_use, mcp_addr, mcp_url, socket_addr, PortsState, ServerHandles,
+};
+
+use protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
+use tools::ToolContext;
+
+/// Free-tier caps (constants — no billing yet).
+pub const MCP_MAX_TRACES: i64 = 50;
+pub const MCP_DEFAULT_LOOKBACK_SECS: i64 = 60 * 60;
+pub const MCP_QUERY_LIMIT: i64 = 100;
+pub const MCP_FIND_SPANS_LIMIT: i64 = 100;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStatus {
+    pub listening: bool,
+    pub url: String,
+    pub addr: String,
+    pub last_error: Option<String>,
+    pub busy: bool,
+    pub port: u16,
+}
+
+impl Default for McpStatus {
+    fn default() -> Self {
+        let port = default_mcp_port();
+        Self {
+            listening: false,
+            url: mcp_url(port),
+            addr: mcp_addr(port),
+            last_error: None,
+            busy: false,
+            port,
+        }
+    }
+}
+
+impl McpStatus {
+    pub fn from_ports(ports: &PortsState) -> Self {
+        let snap = ports.snapshot();
+        Self {
+            listening: snap.mcp.listening,
+            url: snap.mcp.url,
+            addr: snap.mcp.addr,
+            last_error: snap.mcp.last_error,
+            busy: snap.mcp.busy,
+            port: snap.mcp.port,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct McpState {
+    pub db: Db,
+    pub blobs: BlobStore,
+    pub app: AppHandle,
+    pub ports: PortsState,
+}
+
+impl McpState {
+    pub fn snapshot(&self) -> McpStatus {
+        McpStatus::from_ports(&self.ports)
+    }
+
+    pub fn emit_select_trace(&self, trace_id: &str) {
+        let _ = self.app.emit("select-trace", trace_id.to_string());
+    }
+}
+
+/// Spawn (or re-spawn) the MCP server on the given port.
+pub fn spawn_server(
+    state: McpState,
+    ports: PortsState,
+    handles: Arc<ServerHandles>,
+    port: u16,
+) {
+    let addr = socket_addr(port);
+    let gen = ports.begin_mcp();
+    ports.set_mcp(gen, port, false, false, None);
+
+    let join = tauri::async_runtime::spawn(async move {
+        // Let a superseded listener finish closing before rebinding.
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        if gen != ports.mcp_gen() {
+            return;
+        }
+
+        let app = Router::new()
+            .route("/mcp", post(mcp_post).get(mcp_get))
+            .route("/health", get(health))
+            .with_state(state);
+
+        match TcpListener::bind(addr).await {
+            Ok(listener) => {
+                ports.set_mcp(gen, port, true, false, None);
+                println!("[debrix/mcp] listening on http://{addr}/mcp");
+                if let Err(err) = axum::serve(listener, app).await {
+                    if gen == ports.mcp_gen() {
+                        eprintln!("[debrix/mcp] server error: {err}");
+                        ports.set_mcp(gen, port, false, false, Some(err.to_string()));
+                    }
+                }
+            }
+            Err(err) => {
+                let busy = is_addr_in_use(&err);
+                let msg = if busy {
+                    format!("Port {port} is already in use")
+                } else {
+                    format!("Failed to bind MCP on {addr}: {err}")
+                };
+                eprintln!("[debrix/mcp] {msg}");
+                ports.set_mcp(gen, port, false, busy, Some(msg));
+            }
+        }
+    });
+    handles.replace_mcp(join);
+}
+
+async fn health(State(state): State<McpState>) -> Json<McpStatus> {
+    Json(state.snapshot())
+}
+
+async fn mcp_get() -> impl IntoResponse {
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        [(header::ALLOW, "POST")],
+        "Debrix MCP expects POST JSON-RPC to /mcp",
+    )
+}
+
+async fn mcp_post(
+    State(state): State<McpState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    // Localhost-only soft check via Host / forwarded headers is imperfect behind
+    // proxies; the bind address is 127.0.0.1 so remote clients cannot connect.
+    let _ = headers;
+
+    let req: JsonRpcRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => {
+            return Json(JsonRpcResponse::error(
+                None,
+                JsonRpcError::parse_error(e.to_string()),
+            ))
+            .into_response();
+        }
+    };
+
+    // Notifications have no response body (202).
+    if req.id.is_none() {
+        if let Err(e) = handle_notification(&req) {
+            eprintln!("[debrix/mcp] notification error: {e}");
+        }
+        return StatusCode::ACCEPTED.into_response();
+    }
+
+    let id = req.id.clone();
+    match handle_request(&state, &req).await {
+        Ok(result) => Json(JsonRpcResponse::result(id, result)).into_response(),
+        Err(err) => Json(JsonRpcResponse::error(id, err)).into_response(),
+    }
+}
+
+fn handle_notification(req: &JsonRpcRequest) -> Result<(), String> {
+    match req.method.as_str() {
+        "notifications/initialized" | "initialized" => Ok(()),
+        "notifications/cancelled" => Ok(()),
+        other => {
+            eprintln!("[debrix/mcp] ignoring notification {other}");
+            Ok(())
+        }
+    }
+}
+
+async fn handle_request(
+    state: &McpState,
+    req: &JsonRpcRequest,
+) -> Result<serde_json::Value, JsonRpcError> {
+    match req.method.as_str() {
+        "initialize" => Ok(serde_json::json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {
+                "tools": {}
+            },
+            "serverInfo": {
+                "name": "debrix",
+                "version": env!("CARGO_PKG_VERSION")
+            },
+            "instructions": "Debrix local AI agent debugger. Prefer get_latest_failed_trace or list_traces, then get_trace, then get_span_messages. Call query_schema before query."
+        })),
+        "ping" => Ok(serde_json::json!({})),
+        "tools/list" => Ok(serde_json::json!({
+            "tools": tools::tool_defs()
+        })),
+        "tools/call" => {
+            let name = req
+                .params
+                .as_ref()
+                .and_then(|p| p.get("name"))
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| JsonRpcError::invalid_params("missing tool name"))?;
+            let args = req
+                .params
+                .as_ref()
+                .and_then(|p| p.get("arguments"))
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
+            let ctx = ToolContext { state };
+            match tools::call_tool(&ctx, name, &args) {
+                Ok(value) => Ok(serde_json::json!({
+                    "content": [{
+                        "type": "text",
+                        "text": serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string())
+                    }],
+                    "structuredContent": value,
+                    "isError": false
+                })),
+                Err(msg) => Ok(serde_json::json!({
+                    "content": [{
+                        "type": "text",
+                        "text": msg
+                    }],
+                    "isError": true
+                })),
+            }
+        }
+        other => Err(JsonRpcError::method_not_found(other)),
+    }
+}

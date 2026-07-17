@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send one OTLP/HTTP span to a running Debrix desktop app (:4318).
+"""Send one OTLP/HTTP span to a running Debrix desktop app (:17418).
 
 Usage (with Debrix app running):
 

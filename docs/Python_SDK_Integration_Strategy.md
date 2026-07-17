@@ -248,7 +248,7 @@ and the debugging-loop moats in
 
 | Document                                                                     | Role                                                                                      |
 | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) | Where SDK traces land: local OTel receiver (:4318), SQLite, MCP exposure to IDEs          |
+| [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) | Where SDK traces land: local OTel receiver (:17418), SQLite, MCP exposure to IDEs          |
 | [Product Vision Evolution](./Product_Vision_Evolution.md)                    | Strategic rationale for open standards, semantic agent metadata, and IDE/MCP integrations |
 | [Product Roadmap](./Product_Roadmap.md)                                       | Build order: Phase 1 ships decorators + `record_messages`; adapters/wrappers deferred     |
 | [Tool Mocker Design](./Tool_Mocker_Design.md)                               | How `@trace_tool` and MCP wrappers become mock/replay interception points                 |

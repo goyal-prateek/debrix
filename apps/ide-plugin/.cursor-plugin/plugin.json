@@ -1,0 +1,19 @@
+{
+  "name": "debrix",
+  "displayName": "Debrix",
+  "description": "Local AI agent debugger — MCP tools + debrix-debug / debrix-instrument skills for Cursor. Requires Debrix desktop (MCP http://127.0.0.1:17419/mcp).",
+  "version": "0.1.0",
+  "author": {
+    "name": "Debrix"
+  },
+  "keywords": [
+    "debrix",
+    "agent",
+    "debugger",
+    "tracing",
+    "mcp",
+    "otel"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json"
+}

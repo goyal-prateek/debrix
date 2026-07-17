@@ -1,9 +1,11 @@
-//! App settings (capture policy for next SDK runs).
+//! App settings (capture policy for next SDK runs + listen ports).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::ports::{default_mcp_port, default_otlp_port};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -44,6 +46,12 @@ pub struct AppSettings {
     pub capture_messages: CaptureMessages,
     /// Max chars per message content when truncating via Memory tab.
     pub truncate_chars_per_message: usize,
+    /// OTLP/HTTP listen port (defaults from `packages/ports.json`).
+    #[serde(default = "default_otlp_port")]
+    pub otlp_port: u16,
+    /// MCP listen port (defaults from `packages/ports.json`).
+    #[serde(default = "default_mcp_port")]
+    pub mcp_port: u16,
 }
 
 impl Default for AppSettings {
@@ -51,6 +59,8 @@ impl Default for AppSettings {
         Self {
             capture_messages: CaptureMessages::Full,
             truncate_chars_per_message: 512,
+            otlp_port: default_otlp_port(),
+            mcp_port: default_mcp_port(),
         }
     }
 }

@@ -6,7 +6,7 @@ from debrix import trace_tool
 
 _FACTS: dict[str, str] = {
     "debrix": "Debrix is a local-first AI agent debugger for macOS.",
-    "otlp": "Debrix ingests traces over OTLP/HTTP on localhost:4318.",
+    "otlp": "Debrix ingests traces over OTLP/HTTP on localhost:17418.",
     "waterfall": "The Observe UI shows nested agent / tool / llm spans.",
 }
 

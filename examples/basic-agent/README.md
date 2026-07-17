@@ -31,15 +31,29 @@ spans → open the `complete` span to see recorded messages.
 
 ## Optional live LLM
 
+**OpenRouter** (default model: zero-cost `openrouter/free`):
+
 ```bash
-export OPENAI_API_KEY=sk-...
+export OPENROUTER_API_KEY=sk-or-...
 # optional:
-# export OPENAI_BASE_URL=https://api.openai.com/v1
-# export DEBRIX_DEMO_MODEL=gpt-4o-mini
+# export DEBRIX_DEMO_MODEL=openrouter/free
+# export DEBRIX_DEMO_MODEL=google/gemini-2.5-flash  # paid — needs credits
 uv run python run.py
 ```
 
-## Failure path
+**Google Gemini** (OpenAI-compatible endpoint):
+
+```bash
+export GEMINI_API_KEY=...
+# optional: export DEBRIX_GEMINI_MODEL=gemini-2.5-flash
+uv run python run.py
+```
+
+If OpenRouter returns **402** (no credits), `complete()` falls back to Gemini
+when `GEMINI_API_KEY` is set, otherwise to the stub, so the Observe waterfall
+still completes.
+
+## Failure path (tool crash)
 
 Produces a trace with ERROR status (bad `lookup` topic):
 
@@ -49,6 +63,16 @@ uv run python fail_run.py
 
 In Debrix, enable **Failed only** to filter to this run.
 
+## Briefing agent (live LLM)
+
+Needs `GEMINI_API_KEY` or `OPENROUTER_API_KEY`. Useful for Cursor + Debrix MCP
+debugging when a run fails.
+
+```bash
+export GEMINI_API_KEY=...
+uv run python briefing_run.py
+```
+
 ## Layout
 
 | Path | Role |
@@ -56,5 +80,6 @@ In Debrix, enable **Failed only** to filter to this run.
 | `src/basic_agent/complete.py` | Shared LLM helper + message recording |
 | `src/basic_agent/tools.py` | `@trace_tool` helpers (`lookup`, `add`) |
 | `src/basic_agent/agent.py` | Happy-path `@trace_agent` |
-| `src/basic_agent/failing.py` | Intentional failure agent |
-| `run.py` / `fail_run.py` | CLI entrypoints |
+| `src/basic_agent/failing.py` | Intentional tool-crash agent |
+| `src/basic_agent/briefing.py` | Product briefing agent (live LLM) |
+| `run.py` / `fail_run.py` / `briefing_run.py` | CLI entrypoints |

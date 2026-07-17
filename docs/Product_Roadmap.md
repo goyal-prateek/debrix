@@ -22,6 +22,7 @@
 > - [Product Vision Evolution](./Product_Vision_Evolution.md) — DevTools positioning, debugging loop, moats
 > - [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md) — instrumentation layers
 > - [Tool Mocker Design](./Tool_Mocker_Design.md) — local + MCP tool interception and mock rules
+> - [IDE MCP Setup](./IDE_MCP_Setup.md) — Cursor · Claude · Codex plugins + MCP
 > - **This doc** — what to build, in what order, and why
 
 ---
@@ -50,7 +51,7 @@ The **trace waterfall is table stakes**. Differentiation is the **inner-loop deb
 [ Developer's Python Agent ]
   debrix SDK: @trace_agent / @trace_tool / record_messages
   (+ optional OpenInference instrumentors)
-        │  OTLP HTTP → localhost:4318
+        │  OTLP HTTP → localhost:17418
         ▼
 [ Debrix macOS App — Tauri ]
   ├── OTel receiver
@@ -58,8 +59,17 @@ The **trace waterfall is table stakes**. Differentiation is the **inner-loop deb
   ├── Trace waterfall UI
   ├── Tool Mocker (local + MCP interception)
   ├── Replay + Failure-to-Eval
-  └── Local MCP Server  ──► Cursor / Claude Code / Copilot
+  └── Local MCP Server
+        ├── Cursor plugin (MCP + bundled skills)
+        ├── MCP config → Claude Code / Codex / Copilot / others
+        └── Portable skill files → Claude / Codex / etc. (until their plugins ship)
 ```
+
+**IDE distribution (three artifacts):**
+
+1. **Cursor plugin** — one-click MCP + skills (preferred Cursor path)
+2. **MCP server** — runtime contract from the desktop app (all IDEs)
+3. **Portable skill files** — same Debrix debug workflow for Claude, Codex, etc., until native plugins for those hosts exist
 
 **Licensing split:**
 
@@ -100,7 +110,7 @@ The **trace waterfall is table stakes**. Differentiation is the **inner-loop deb
   - `agent`, `llm`, `tool`, `mcp`, `memory`, `evaluation`, `human`, `custom`
   - Attributes for messages, status, errors, replay/eval metadata
 3. **OTLP contract** — see [OTLP Contract](./OTLP_Contract.md)
-  App listens on `4318`; SDK exports OTLP/HTTP. Confirm with a tiny raw OTel script before UI work.
+  App listens on `17418`; SDK exports OTLP/HTTP. Confirm with a tiny raw OTel script before UI work.
 4. **Tauri app skeleton**
   Window, local SQLite schema (traces, spans, attributes, events), ingest stub (OTLP → DB + table dump).
 5. **Packaging intent**
@@ -136,7 +146,7 @@ Build first:
 | Context propagation             | Nested spans under current agent                                                        |
 | `span.record_messages(...)`     | Opt-in system + user + tool messages (full body → blob; span gets preview + `blob_ref`) |
 | `span.record_response(...)`     | Opt-in model output / tokens if available (same blob model)                             |
-| OTLP export to `localhost:4318` | Default local exporter when Debrix is running                                           |
+| OTLP export to `localhost:17418` | Default local exporter when Debrix is running                                           |
 | Payload upload `/v1/payloads`   | Full conversation bodies for Observe / IDE / Failure-to-Eval (not required for Replay)  |
 | Memory tab (desktop)            | Disk usage total → agent → conversation; delete / truncate payloads                     |
 
@@ -151,7 +161,7 @@ Build first:
 
 ### 1B. Desktop — Ingest + Trace Waterfall
 
-1. Embed / run OTLP HTTP receiver on `:4318`
+1. Embed / run OTLP HTTP receiver on `:17418`
 2. Persist traces/spans to SQLite
 3. Trace list (recent runs, status, duration)
 4. Waterfall: nested hierarchy, click span → detail panel (attributes, messages, errors)
@@ -176,38 +186,103 @@ One polished `examples/basic-agent` that:
 
 
 
-# Phase 2 — IDE MCP Server (Week 5–8)  ★ first closed-loop wow
+# Phase 2 — IDE MCP + Cursor Plugin (Week 5–8)  ★ first closed-loop wow
 
-**Status:** ⬜ Not started
+**Status:** ✅ Complete (marketplace publish deferred)
 
-**Goal:** Cursor (or Claude Code) connects to Debrix and can debug from the latest failed trace.
+**Goal:** IDEs connect to Debrix and can debug from failed / filtered traces — with skills that teach the debugging workflow, not just raw tools.
 
 This is the highest-leverage differentiator after Observe ([Architecture §2.5](./Architecture_Agent_Observability_v2.md), [Vision: IDE-native debugging](./Product_Vision_Evolution.md)).
 
+**Release packaging (locked):**
+
+| Artifact | What it is | Who it’s for |
+| -------- | ---------- | ------------ |
+| **1. IDE plugins** | Shared `apps/ide-plugin` with `.cursor-plugin` / `.claude-plugin` / `.codex-plugin` + skill | Cursor, Claude Code, Codex |
+| **2. MCP server** | Local HTTP runtime from Debrix Desktop (`:17419`) | All hosts |
+| **3. Portable skills** | Same files under `apps/ide-plugin/skills/` (copy into host skills dir if needed) | Fallback without full plugin |
+
+Skills matter because tool schemas alone do not teach Debrix’s Observe → diagnose → patch loop. Skill copies live only inside the plugin package (`debrix-debug`, `debrix-instrument`).
+
 ### Steps
 
-1. **Expose a local MCP server from the Tauri app** (stdio and/or local HTTP — pick what Cursor setup docs favor; document one happy path).
-2. **MCP tools (minimum set)**
-  - `list_recent_traces` — id, status, summary, timestamp
-  - `get_trace` — full tree + span details
-  - `get_latest_failed_trace` — convenience for “what just broke?”
-  - `get_span_messages` — system/user/assistant/tool payloads for a span
-  - `search_traces` — simple text/error search (optional if timeboxed)
-3. **App UX**
-  - “MCP connection” panel: status, endpoint/command, copy-paste Cursor MCP config JSON
-  - Mark runs as failed (auto from error status + manual)
-4. **Demo script for portfolio**
+1. **Expose a local MCP server from the Tauri app** (stdio and/or local HTTP — pick one happy path; document it).
+2. **MCP tools (required set)** — inspired by Logfire MCP’s query model (targeted fetch + SQL escape hatch + schema handbook). The IDE agent must be able to pull traces by **agent name**, **time period**, **trace id**, **span name**, **status/error**, and **ad-hoc SQL** — not only “latest failure.”
+
+  **Convenience / targeted fetch**
+  - `list_traces` — recent runs with filters: `agent_name`, `status` (ok/error), `start_timestamp` / `end_timestamp` (ISO 8601), optional text query; returns id, agent, status, summary, duration, timestamp
+  - `get_trace` — full tree + span details by `trace_id`
+  - `get_latest_failed_trace` — convenience for “what just broke?” (optional `agent_name` + time window)
+  - `find_spans` — filter spans by `span_name`, `agent_name`, `trace_id`, span kind (`agent`/`llm`/`tool`/…), status/error, and time range; returns matching spans with parent/trace context
+  - `get_span_messages` — system/user/assistant/tool payloads for a span (by `span_id` or `trace_id` + span selector)
+  - `get_trace_link` — deep-link / open hint into the Debrix UI for a `trace_id` (same role as Logfire’s `project_logfire_link`)
+
+  **SQL escape hatch** (Logfire `query_schema_reference` + `query_run` pattern)
+  - `query_schema` — return the local SQLite schema + short query handbook (tables/columns for traces, spans, attributes, events, payloads; efficient filters; `LIMIT` guidance). Agents **must** call this before ad-hoc SQL.
+  - `query` — read-only SQL `SELECT` against the local store, with server-applied `start_timestamp` / `end_timestamp` window and a hard `LIMIT`. Use when structured tools are not enough (joins, custom aggregations, attribute JSON lookups).
+
+  **Shared filter conventions** (apply across list/find/query tools)
+  - Time: ISO 8601 `start_timestamp` / `end_timestamp`; default a short recent window (e.g. last 30–60 minutes) so unbounded history is never the default
+  - Efficient keys: `trace_id`, `agent_name`, `span_name`, status/error — prefer these over full-table scans
+  - Always cap result size; never return unbounded payloads over MCP
+
+3. **Ship all three install surfaces**
+
+  **A. MCP server** (artifact #2 — foundation)  
+  Already defined in step 1–2; document one happy path + copy-paste config snippets per host.
+
+  **B. IDE plugins** (artifact #1 — Cursor / Claude Code / Codex)
+
+  Shared package:
+
+  ```text
+  apps/ide-plugin/
+  ├── .cursor-plugin/plugin.json
+  ├── .claude-plugin/plugin.json + marketplace.json
+  ├── .codex-plugin/plugin.json
+  ├── mcp.json / .mcp.json     # → http://127.0.0.1:17419/mcp
+  └── skills/
+      ├── debrix-debug/SKILL.md       # inspect local traces via MCP
+      └── debrix-instrument/SKILL.md  # pip install + SDK instrumentation
+  ```
+
+  Repo Codex marketplace: `.agents/plugins/marketplace.json` → `./apps/ide-plugin`.
+
+  **C. Portable skills** (artifact #3 — same files, optional copy)
+
+  Point hosts at `apps/ide-plugin/skills/` (or `cp -R` into a user skills dir). Do not maintain a second tree.
+
+  **Shared skill content**
+  - `debrix-debug`: when to invoke Debrix; preferred MCP tool order; filter conventions; diagnose → patch
+  - `debrix-instrument`: `pip install debrix`, `configure` / `force_flush`, `trace_agent` / `trace_tool` / `trace_span`, opt-in `record_messages` / `record_response`, capture modes, example patterns
+  - Debrix semantic model cheat sheet (span kinds, agent name, messages vs attributes)
+
+  **Install UX (priority order)**
+  1. Cursor → one-click MCP deeplink and/or local plugin symlink
+  2. Claude Code → `/plugin marketplace add ./apps/ide-plugin` + install
+  3. Codex → install from repo `.agents/plugins` marketplace
+  4. Fallback → paste MCP config (+ optional portable skill)
+  5. Prerequisite: Debrix desktop running (`:17419`)
+
+4. **App UX**
+  - “IDE connection” panel: Add to Cursor · Cursor / Claude / Codex plugin commands · MCP paste
+  - Status for local MCP; Mark runs as failed (auto from error status + manual)
+5. **Demo script for portfolio**
   - Fail an agent on a bad prompt / hallucinated tool arg
-  - In Cursor: “Read the latest failed Debrix trace, explain the failure, suggest a prompt/code fix”
+  - In Cursor (with plugin): “Read the latest failed Debrix trace, explain the failure, suggest a prompt/code fix”
+  - Second prompt: “Find recent errors for agent X in the last hour / by span name / via SQL” to show the richer fetch surface
   - Show suggested patch in the IDE
 
 **Exit criteria**
 
 - Screen recording: fail → ask Cursor → useful diagnosis grounded in real trace data
-- README: 5-minute setup (install SDK, run app, paste MCP config)
+- Cursor can also fetch by agent name, time window, trace id, span name, and (when needed) SQL
+- Cursor plugin path works for demo (skills load; MCP connects while Debrix is running)
+- Claude Code and Codex plugin manifests + install docs ship in-repo
+- README: 5-minute setup covering Cursor deeplink · all three plugins · MCP paste
 
 **Pro hook (light)**  
-Free: last N traces readable via MCP. Future Pro: unlimited history / richer tools — implement as a limit constant, not a full billing system yet.
+Free: last N traces readable via MCP + basic filters. Future Pro: longer retention / higher query limits / richer SQL — implement as limit constants, not a full billing system yet.
 
 ---
 
@@ -344,7 +419,7 @@ Suggested split (adjust with feedback):
 | Free (portfolio / hobby) | Pro (subscription)                     |
 | ------------------------ | -------------------------------------- |
 | Recent traces (capped)   | Unlimited / longer retention           |
-| Basic MCP tools          | Full MCP toolset + search              |
+| Full MCP fetch tools (filtered list/find + SQL) with result/history caps | Higher MCP query limits / longer SQL lookback |
 | Tool-only replay         | Advanced replay (incl. LLM stub)       |
 | Manual failure-to-eval   | Batch evals, prompt diff, comparisons  |
 | Community support        | Priority / richer AI debugging assists |
@@ -394,14 +469,14 @@ Use this as the executive view:
 
 | Milestone          | Status | Delivers                             | Demo line                    |
 | ------------------ | ------ | ------------------------------------ | ---------------------------- |
-| M0 Foundation      | ✅     | Tauri + SQLite + OTLP ingest         | “Span in DB”                 |
-| M1 Observe         | ✅     | SDK + waterfall + example            | “See the agent tree”         |
-| M2 IDE MCP         | ⬜     | MCP server + Cursor flow             | “IDE fixes from the trace”   |
-| M3 Tool Mocker     | ⬜     | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
-| M4 Replay          | ⬜     | Tool-sequence replay                 | “Reproduce the bug”          |
-| M5 Failure-to-Eval | ⬜     | Eval export + smoke runner           | “Never regress this failure” |
-| M6 Early access    | ⬜     | PyPI SDK + macOS binary + docs       | “Developers can try it”      |
-| M7 Pro skeleton    | ⬜     | Limits + paywall modal               | “Path to revenue”            |
+| M0 Foundation      | ✅      | Tauri + SQLite + OTLP ingest         | “Span in DB”                 |
+| M1 Observe         | ✅      | SDK + waterfall + example            | “See the agent tree”         |
+| M2 IDE MCP         | ✅      | MCP + Cursor/Claude/Codex plugins    | “IDE fixes from the trace”   |
+| M3 Tool Mocker     | ⬜      | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
+| M4 Replay          | ⬜      | Tool-sequence replay                 | “Reproduce the bug”          |
+| M5 Failure-to-Eval | ⬜      | Eval export + smoke runner           | “Never regress this failure” |
+| M6 Early access    | ⬜      | PyPI SDK + macOS binary + docs       | “Developers can try it”      |
+| M7 Pro skeleton    | ⬜      | Limits + paywall modal               | “Path to revenue”            |
 
 
 ---
@@ -452,5 +527,6 @@ That is the full Architecture V2 MVP loop, sequenced for portfolio impact first 
 | [Product Vision Evolution](./Product_Vision_Evolution.md)                    | Positioning, debugging loop, long-term GTM |
 | [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md)      | What the OSS SDK ships vs defers           |
 | [Tool Mocker Design](./Tool_Mocker_Design.md)                                | How local + MCP tool mocking works         |
+| [IDE MCP Setup](./IDE_MCP_Setup.md)                                          | Cursor · Claude · Codex plugins + MCP      |
 
 

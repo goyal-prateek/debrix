@@ -1,7 +1,9 @@
 pub mod db;
 pub mod health;
+pub mod mcp;
 pub mod otlp;
 pub mod payloads;
+pub mod ports;
 mod semconv;
 pub mod settings;
 
@@ -10,12 +12,15 @@ use db::{
     TraceListFilter, TraceRow,
 };
 use health::{Health, HealthSnapshot};
+use mcp::{McpState, McpStatus};
 use otlp::IngestState;
 use payloads::{
     truncate_messages_json, truncate_response_json, BlobStore, DEFAULT_MAX_PAYLOAD_BYTES,
 };
+use ports::{pick_free_ports, validate_ports, PortsState, PortsStatus, ServerHandles};
 use serde::Serialize;
 use settings::{load_settings, save_settings, AppSettings, CaptureMessages};
+use std::sync::Arc;
 use tauri::Manager;
 
 #[derive(Debug, Clone, Serialize)]
@@ -452,11 +457,141 @@ fn set_capture_messages(
     Ok(settings)
 }
 
+#[tauri::command]
+fn mcp_status(state: tauri::State<'_, McpState>) -> McpStatus {
+    state.snapshot()
+}
+
+#[tauri::command]
+fn ports_status(state: tauri::State<'_, PortsState>) -> PortsStatus {
+    state.snapshot()
+}
+
+fn rebind_servers(
+    ingest: &IngestState,
+    mcp: &McpState,
+    ports: &PortsState,
+    handles: &Arc<ServerHandles>,
+    otlp_port: u16,
+    mcp_port: u16,
+    needs_client_update: bool,
+) {
+    ports.set_needs_client_update(needs_client_update);
+    otlp::spawn_receiver(ingest.clone(), ports.clone(), handles.clone(), otlp_port);
+    mcp::spawn_server(mcp.clone(), ports.clone(), handles.clone(), mcp_port);
+}
+
+#[tauri::command]
+fn set_ports(
+    ingest: tauri::State<'_, IngestState>,
+    mcp: tauri::State<'_, McpState>,
+    ports: tauri::State<'_, PortsState>,
+    handles: tauri::State<'_, Arc<ServerHandles>>,
+    otlp_port: u16,
+    mcp_port: u16,
+) -> Result<PortsStatus, String> {
+    validate_ports(otlp_port, mcp_port)?;
+    let mut settings = load_settings(&ingest.data_dir);
+    let changed = settings.otlp_port != otlp_port || settings.mcp_port != mcp_port;
+    settings.otlp_port = otlp_port;
+    settings.mcp_port = mcp_port;
+    save_settings(&ingest.data_dir, &settings)?;
+    rebind_servers(
+        &ingest,
+        &mcp,
+        &ports,
+        &handles,
+        otlp_port,
+        mcp_port,
+        changed,
+    );
+    // Brief yield so bind tasks can update status before we snapshot.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    Ok(ports.snapshot())
+}
+
+#[tauri::command]
+fn find_free_ports(
+    ingest: tauri::State<'_, IngestState>,
+    mcp: tauri::State<'_, McpState>,
+    ports: tauri::State<'_, PortsState>,
+    handles: tauri::State<'_, Arc<ServerHandles>>,
+) -> Result<PortsStatus, String> {
+    // Release our own listeners first — otherwise probing starts above the
+    // current bind and each click drifts upward (17418 → 17420 → 17426…).
+    // Bump generations so aborted tasks cannot clobber status while we probe.
+    let _ = ports.begin_otlp();
+    let _ = ports.begin_mcp();
+    handles.abort_all();
+    std::thread::sleep(std::time::Duration::from_millis(80));
+
+    let (otlp_port, mcp_port) = pick_free_ports()?;
+    let mut settings = load_settings(&ingest.data_dir);
+    let changed = settings.otlp_port != otlp_port || settings.mcp_port != mcp_port;
+    settings.otlp_port = otlp_port;
+    settings.mcp_port = mcp_port;
+    save_settings(&ingest.data_dir, &settings)?;
+    rebind_servers(
+        &ingest,
+        &mcp,
+        &ports,
+        &handles,
+        otlp_port,
+        mcp_port,
+        changed,
+    );
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    Ok(ports.snapshot())
+}
+
+#[tauri::command]
+fn dismiss_ports_client_update(state: tauri::State<'_, PortsState>) -> PortsStatus {
+    state.set_needs_client_update(false);
+    state.snapshot()
+}
+
+#[tauri::command]
+fn set_trace_manual_failed(
+    state: tauri::State<'_, IngestState>,
+    trace_id: String,
+    failed: bool,
+) -> Result<bool, String> {
+    state
+        .db
+        .set_manual_failed(&trace_id, failed)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+
+    // Single-instance must be registered first so Windows/Linux deep links
+    // are forwarded to the running process instead of spawning a new one.
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // Dev-friendly registration on Windows/Linux (macOS requires a bundled app).
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(err) = app.deep_link().register_all() {
+                    eprintln!("[debrix/deep-link] register_all failed: {err}");
+                }
+            }
+
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
             let db_path = data_dir.join("debrix.db");
@@ -466,14 +601,33 @@ pub fn run() {
             let blobs =
                 BlobStore::open(payloads_dir, DEFAULT_MAX_PAYLOAD_BYTES).map_err(|e| e.to_string())?;
             let health = Health::new();
-            let ingest = IngestState::new(db, blobs, health, data_dir.clone());
+            let ingest = IngestState::new(db.clone(), blobs.clone(), health, data_dir.clone());
             // Ensure settings file exists with defaults
             if !settings::settings_path(&data_dir).exists() {
                 let _ = save_settings(&data_dir, &AppSettings::default());
             }
+            let settings = load_settings(&data_dir);
+            let ports = PortsState::new(settings.otlp_port, settings.mcp_port);
+            let handles = Arc::new(ServerHandles::new());
             ingest.refresh_disk_stats();
             app.manage(ingest.clone());
-            otlp::spawn_receiver(ingest);
+            app.manage(ports.clone());
+            app.manage(handles.clone());
+
+            let mcp = McpState {
+                db,
+                blobs,
+                app: app.handle().clone(),
+                ports: ports.clone(),
+            };
+            app.manage(mcp.clone());
+            otlp::spawn_receiver(
+                ingest,
+                ports.clone(),
+                handles.clone(),
+                settings.otlp_port,
+            );
+            mcp::spawn_server(mcp, ports, handles, settings.mcp_port);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -498,6 +652,12 @@ pub fn run() {
             truncate_agent,
             get_app_settings,
             set_capture_messages,
+            mcp_status,
+            ports_status,
+            set_ports,
+            find_free_ports,
+            dismiss_ports_client_update,
+            set_trace_manual_failed,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

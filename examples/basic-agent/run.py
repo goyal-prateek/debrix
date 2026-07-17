@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Happy-path demo: instrumented agent → Debrix waterfall.
 
-Prerequisites: Debrix desktop app running (OTLP on :4318).
+Prerequisites: Debrix desktop app running (OTLP on :17418).
 
     cd examples/basic-agent
     uv sync

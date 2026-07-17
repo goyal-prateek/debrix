@@ -1,4 +1,4 @@
-//! OTLP/HTTP receiver on localhost:4318.
+//! OTLP/HTTP receiver on localhost (default port from `packages/ports.json`).
 //!
 //! - `POST /v1/traces` — queue-then-ACK span metadata ingest
 //! - `POST /v1/payloads` — content-addressed conversation blobs
@@ -23,9 +23,7 @@ use tokio::net::TcpListener;
 use crate::db::Db;
 use crate::health::Health;
 use crate::payloads::{gunzip, BlobStore, DEFAULT_MAX_PAYLOAD_BYTES};
-
-/// Default OTLP/HTTP bind address (localhost only).
-pub const DEFAULT_ADDR: &str = "127.0.0.1:4318";
+use crate::ports::{is_addr_in_use, socket_addr, PortsState, ServerHandles};
 
 /// Max OTLP traces body (metadata only) — 16 MiB.
 pub const TRACES_BODY_LIMIT: usize = 16 * 1024 * 1024;
@@ -345,16 +343,48 @@ pub async fn serve(addr: SocketAddr, state: IngestState) -> Result<(), std::io::
     axum::serve(listener, router(state)).await
 }
 
-/// Spawn the OTLP receiver on the Tauri async runtime.
-pub fn spawn_receiver(state: IngestState) {
-    let addr: SocketAddr = DEFAULT_ADDR
-        .parse()
-        .expect("DEFAULT_ADDR must be a valid socket address");
-    tauri::async_runtime::spawn(async move {
-        if let Err(err) = serve(addr, state).await {
-            eprintln!("[debrix/otlp] server error: {err}");
+/// Spawn (or re-spawn) the OTLP receiver on the given port.
+pub fn spawn_receiver(
+    state: IngestState,
+    ports: PortsState,
+    handles: Arc<ServerHandles>,
+    port: u16,
+) {
+    let addr = socket_addr(port);
+    let gen = ports.begin_otlp();
+    ports.set_otlp(gen, port, false, false, None);
+
+    let join = tauri::async_runtime::spawn(async move {
+        // Let a superseded listener finish closing before rebinding.
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        if gen != ports.otlp_gen() {
+            return;
+        }
+        match TcpListener::bind(addr).await {
+            Ok(listener) => {
+                ports.set_otlp(gen, port, true, false, None);
+                println!("[debrix/otlp] listening on http://{addr}/v1/traces and /v1/payloads");
+                if let Err(err) = axum::serve(listener, router(state)).await {
+                    // Aborted tasks often surface as errors — ignore if superseded.
+                    if gen == ports.otlp_gen() {
+                        eprintln!("[debrix/otlp] server error: {err}");
+                        ports.set_otlp(gen, port, false, false, Some(err.to_string()));
+                    }
+                }
+            }
+            Err(err) => {
+                let busy = is_addr_in_use(&err);
+                let msg = if busy {
+                    format!("Port {port} is already in use")
+                } else {
+                    format!("Failed to bind OTLP on {addr}: {err}")
+                };
+                eprintln!("[debrix/otlp] {msg}");
+                ports.set_otlp(gen, port, false, busy, Some(msg));
+            }
         }
     });
+    handles.replace_otlp(join);
 }
 
 #[cfg(test)]

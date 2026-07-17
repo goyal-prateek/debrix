@@ -1,0 +1,17 @@
+{
+  "name": "debrix-local",
+  "plugins": [
+    {
+      "name": "debrix",
+      "source": {
+        "source": "local",
+        "path": "./apps/ide-plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

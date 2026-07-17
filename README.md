@@ -7,21 +7,58 @@ Local-first AI Agent DevTools / Debugger for macOS.
 ## Repo layout
 
 ```text
-apps/desktop/          Tauri + React desktop app
-packages/sdk-python/   Open-source Debrix Python SDK (public mirror: goyal-prateek/debrix-sdk)
-examples/basic-agent/  Demo agent used across phases
-docs/                  Product specs and roadmap
+apps/desktop/              Tauri + React desktop app (OTLP :17418, MCP :17419)
+apps/ide-plugin/           Cursor + Claude Code + Codex plugin (MCP + skill)
+packages/ports.json        Canonical default listen ports (single source of truth)
+packages/sdk-python/       Open-source Debrix Python SDK (public mirror: goyal-prateek/debrix-sdk)
+examples/basic-agent/      Demo agent used across phases
+docs/                      Product specs and roadmap
 ```
 
-## Quick start
+## Quick start (5 minutes)
 
-### Desktop
+### 1. Desktop
 
 ```bash
 cd apps/desktop
 pnpm install
 pnpm tauri dev
 ```
+
+OTLP ingest: `http://127.0.0.1:17418`  
+MCP: `http://127.0.0.1:17419/mcp` (see **IDE** rail in the app, ⌘3)
+
+### 2. Connect Cursor
+
+**One-click MCP** (Debrix desktop must be running):
+
+[![Add Debrix MCP to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=debrix&config=eyJ1cmwiOiJodHRwOi8vMTI3LjAuMC4xOjE3NDE5L21jcCJ9)
+
+Or open Debrix → **IDE** (⌘3) → **Add to Cursor**.
+
+**Plugins (MCP + `debrix-debug` / `debrix-instrument` skills):**
+
+```bash
+# Cursor
+mkdir -p ~/.cursor/plugins/local
+ln -sf "$(pwd)/apps/ide-plugin" ~/.cursor/plugins/local/debrix
+
+# Claude Code (inside Claude)
+# /plugin marketplace add ./apps/ide-plugin
+# /plugin install debrix@debrix-plugins
+
+# Codex — install Debrix from repo marketplace (.agents/plugins/marketplace.json)
+```
+
+Details: [IDE MCP Setup](./docs/IDE_MCP_Setup.md).
+
+### 3. Run a failing agent + ask Cursor
+
+```bash
+cd examples/basic-agent && uv sync && uv run python fail_run.py
+```
+
+In Cursor: *“Read the latest failed Debrix trace, explain the failure, suggest a fix.”*
 
 ### Python SDK
 
@@ -47,6 +84,7 @@ uv run python -c "import debrix; print(debrix.__version__)"
 | Doc | Purpose |
 | --- | ------- |
 | [Product Roadmap](./docs/Product_Roadmap.md) | What to build, in what order |
+| [IDE MCP Setup](./docs/IDE_MCP_Setup.md) | Cursor · Claude · Codex plugins + MCP |
 | [Architecture & Product Spec (V2)](./docs/Architecture_Agent_Observability_v2.md) | MVP features and system shape |
 | [Product Vision Evolution](./docs/Product_Vision_Evolution.md) | DevTools positioning and moats |
 | [Python SDK Integration Strategy](./docs/Python_SDK_Integration_Strategy.md) | Instrumentation layers |
@@ -54,33 +92,13 @@ uv run python -c "import debrix; print(debrix.__version__)"
 
 ## Status
 
-Phase 0 — Foundation ✅ · Phase 1 — Observe ✅
+Phase 0 — Foundation ✅ · Phase 1 — Observe ✅ · Phase 2 — IDE MCP + IDE plugins ✅
 
-Next up: Phase 2 — IDE MCP Server (Cursor / Claude Code can read the latest failed trace).
-
-### Demo: agent → waterfall
-
-```bash
-# terminal 1 — desktop app (OTLP :4318 + UI)
-cd apps/desktop && pnpm install && pnpm tauri dev
-
-# terminal 2 — instrumented agent
-cd examples/basic-agent && uv sync && uv run python run.py
-```
-
-Open Debrix, select the `research_agent` trace, and inspect nested spans / messages.
-
-Failure demo: `uv run python fail_run.py`, then enable **Failed only**.
+Next up: Phase 3 — Tool Mocker.
 
 ### OTLP → SQLite smoke test (receiver only)
 
 ```bash
 # terminal 1 — receiver only (writes ./debrix-otlp-listen.db)
 cargo run --example otlp_listen --manifest-path apps/desktop/src-tauri/Cargo.toml
-
-# terminal 2 — send one span
-cd packages/sdk-python && uv sync && uv run python ../../examples/otlp-hello/send_span.py
-
-# verify
-sqlite3 debrix-otlp-listen.db "SELECT name, debrix_kind, service_name FROM spans;"
 ```
