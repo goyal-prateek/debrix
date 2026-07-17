@@ -11,6 +11,23 @@
       rel="stylesheet"
     />
     <title>Debrix</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("debrix.theme") || "dark";
+          var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var theme =
+            pref === "light" || pref === "dark"
+              ? pref
+              : dark
+                ? "dark"
+                : "light";
+          document.documentElement.dataset.theme = theme;
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
   </head>
 
   <body>

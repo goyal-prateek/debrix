@@ -348,21 +348,21 @@ export function TimelineHistogram({
   const showSelectionUi = hasSelection || dragging;
 
   return (
-    <div className="border-b border-white/10 bg-black/25">
+    <div className="border-b border-border bg-surface">
       <div className="flex items-center justify-between gap-2 px-3 py-1">
         <button
           type="button"
           onClick={onToggleCollapsed}
-          className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)]"
+          className="text-[11px] text-muted hover:text-fg"
         >
           {collapsed ? "Show timeline" : "Collapse"}
         </button>
-        <span className="font-mono text-[10px] text-[var(--muted)]">
+        <span className="font-mono text-[10px] text-muted">
           {formatClockNs(viewFromNs)} – {formatClockNs(viewToNs)}
           <span className="mx-1.5 opacity-40">·</span>
           {viewDurationLabel}
           {showNow ? (
-            <span className="ml-2 rounded bg-violet-500/25 px-1.5 py-0.5 text-[10px] text-violet-200">
+            <span className="ml-2 rounded bg-kind-llm px-1.5 py-0.5 text-[10px] text-kind-llm-fg">
               Now
             </span>
           ) : null}
@@ -375,7 +375,7 @@ export function TimelineHistogram({
             type="button"
             aria-label="Pan earlier"
             onClick={() => panView(-1)}
-            className="flex w-6 shrink-0 items-center justify-center text-[var(--muted)] hover:text-[var(--fg)]"
+            className="flex w-6 shrink-0 items-center justify-center text-muted hover:text-fg"
           >
             ‹
           </button>
@@ -384,7 +384,7 @@ export function TimelineHistogram({
             <div className="relative h-5">
               {showSelectionUi ? (
                 <div
-                  className="pointer-events-none absolute top-0.5 flex items-center justify-center gap-1.5 rounded border border-white/30 bg-black/60 px-1.5 py-0.5 text-[10px] text-[var(--fg)]"
+                  className="pointer-events-none absolute top-0.5 flex items-center justify-center gap-1.5 rounded border border-border-hover bg-overlay px-1.5 py-0.5 text-[10px] text-fg"
                   style={{
                     left: `calc(${selLeftPct}% + ${selWidthPct / 2}%)`,
                     transform: "translateX(-50%)",
@@ -394,7 +394,7 @@ export function TimelineHistogram({
                   <span className="font-mono">{selDurationLabel}</span>
                 </div>
               ) : (
-                <p className="px-1 text-[10px] text-[var(--muted)]">
+                <p className="px-1 text-[10px] text-muted">
                   Drag on the chart to select a time range
                 </p>
               )}
@@ -418,11 +418,11 @@ export function TimelineHistogram({
               {showSelectionUi ? (
                 <>
                   <div
-                    className="pointer-events-none absolute inset-y-0 left-0 z-[1] bg-black/40"
+                    className="pointer-events-none absolute inset-y-0 left-0 z-[1] bg-surface-deep"
                     style={{ width: `${selLeftPct}%` }}
                   />
                   <div
-                    className="pointer-events-none absolute inset-y-0 right-0 z-[1] bg-black/40"
+                    className="pointer-events-none absolute inset-y-0 right-0 z-[1] bg-surface-deep"
                     style={{
                       width: `${Math.max(0, 100 - selLeftPct - selWidthPct)}%`,
                     }}
@@ -433,7 +433,7 @@ export function TimelineHistogram({
               {/* Bars — non-interactive; track owns all pointer events */}
               <div className="pointer-events-none absolute inset-0 z-0 flex items-end gap-px px-0.5">
                 {buckets.length === 0 ? (
-                  <div className="flex h-full w-full items-center justify-center text-[11px] text-[var(--muted)]">
+                  <div className="flex h-full w-full items-center justify-center text-[11px] text-muted">
                     No span activity in this window
                   </div>
                 ) : (
@@ -447,12 +447,12 @@ export function TimelineHistogram({
                     return (
                       <div
                         key={`${b.startNs}-${b.endNs}`}
-                        className="relative min-w-0 flex-1 rounded-t-sm bg-teal-700/70"
+                        className="relative min-w-0 flex-1 rounded-t-sm bg-chart"
                         style={{ height: `${height}%` }}
                       >
                         {errRatio > 0 ? (
                           <span
-                            className="absolute inset-x-0 bottom-0 rounded-t-sm bg-red-500/85"
+                            className="absolute inset-x-0 bottom-0 rounded-t-sm bg-danger/85"
                             style={{
                               height: `${Math.max(10, errRatio * 100)}%`,
                             }}
@@ -467,21 +467,21 @@ export function TimelineHistogram({
               {/* Selection frame + edge grips (visual only) */}
               {showSelectionUi ? (
                 <div
-                  className="pointer-events-none absolute inset-y-0 z-10 border border-white/60 bg-white/[0.04]"
+                  className="pointer-events-none absolute inset-y-0 z-10 border border-selection-ring bg-selection-fill"
                   style={{ left: `${selLeftPct}%`, width: `${selWidthPct}%` }}
                 >
-                  <div className="absolute -top-px right-0 left-0 h-px bg-white/70" />
-                  <div className="absolute -top-3 right-1 left-1 flex justify-between font-mono text-[9px] text-white/85">
+                  <div className="absolute -top-px right-0 left-0 h-px bg-handle" />
+                  <div className="absolute -top-3 right-1 left-1 flex justify-between font-mono text-[9px] text-handle">
                     <span>{formatClockNs(effectiveSelFrom)}</span>
                     <span>{formatClockNs(effectiveSelTo)}</span>
                   </div>
-                  <span className="absolute top-1/2 left-0 flex h-7 w-3 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-sm border border-white/45 bg-zinc-800/95">
-                    <span className="h-0.5 w-0.5 rounded-full bg-white/85" />
-                    <span className="h-0.5 w-0.5 rounded-full bg-white/85" />
+                  <span className="absolute top-1/2 left-0 flex h-7 w-3 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-sm border border-border-hover bg-control">
+                    <span className="h-0.5 w-0.5 rounded-full bg-handle" />
+                    <span className="h-0.5 w-0.5 rounded-full bg-handle" />
                   </span>
-                  <span className="absolute top-1/2 right-0 flex h-7 w-3 translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-sm border border-white/45 bg-zinc-800/95">
-                    <span className="h-0.5 w-0.5 rounded-full bg-white/85" />
-                    <span className="h-0.5 w-0.5 rounded-full bg-white/85" />
+                  <span className="absolute top-1/2 right-0 flex h-7 w-3 translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-sm border border-border-hover bg-control">
+                    <span className="h-0.5 w-0.5 rounded-full bg-handle" />
+                    <span className="h-0.5 w-0.5 rounded-full bg-handle" />
                   </span>
                 </div>
               ) : null}
@@ -489,14 +489,14 @@ export function TimelineHistogram({
               {/* Hover cursor */}
               {hover && !dragging ? (
                 <div
-                  className="pointer-events-none absolute inset-y-0 z-20 w-px border-l border-dashed border-violet-400/80"
+                  className="pointer-events-none absolute inset-y-0 z-20 w-px border-l border-dashed border-accent/80"
                   style={{ left: hover.x }}
                 />
               ) : null}
 
               {hover && !dragging ? (
                 <div
-                  className="pointer-events-none absolute z-30 max-w-[260px] rounded border border-white/15 bg-black/90 px-2.5 py-2 text-[11px] text-[var(--fg)] shadow-lg"
+                  className="pointer-events-none absolute z-30 max-w-[260px] rounded border border-border-strong bg-popover px-2.5 py-2 text-[11px] text-fg shadow-lg"
                   style={{
                     left: clamp(
                       hover.x,
@@ -506,14 +506,14 @@ export function TimelineHistogram({
                     top: 4,
                   }}
                 >
-                  <div className="space-y-0.5 font-mono text-[10px] text-[var(--muted)]">
+                  <div className="space-y-0.5 font-mono text-[10px] text-muted">
                     <div>
-                      <span className="text-[var(--fg)]/70">Cursor </span>
+                      <span className="text-fg/70">Cursor </span>
                       {formatClockNs(hover.atNs)}
                     </div>
                     {hasSelection ? (
                       <div>
-                        <span className="text-[var(--fg)]/70">Selection </span>
+                        <span className="text-fg/70">Selection </span>
                         {formatClockNs(effectiveSelFrom)} –{" "}
                         {formatClockNs(effectiveSelTo)}
                       </div>
@@ -521,12 +521,12 @@ export function TimelineHistogram({
                     {hover.bucket ? (
                       <>
                         <div>
-                          <span className="text-[var(--fg)]/70">Bar </span>
+                          <span className="text-fg/70">Bar </span>
                           {formatClockNs(hover.bucket.startNs)} –{" "}
                           {formatClockNs(hover.bucket.endNs)}
                         </div>
                         <div>
-                          <span className="text-[var(--fg)]/70">Count </span>
+                          <span className="text-fg/70">Count </span>
                           {hover.bucket.count}
                           {hover.bucket.errorCount > 0
                             ? ` · ${hover.bucket.errorCount} err`
@@ -535,15 +535,15 @@ export function TimelineHistogram({
                       </>
                     ) : null}
                   </div>
-                  <div className="mt-1.5 border-t border-white/10 pt-1.5 text-[10px] leading-relaxed text-[var(--muted)]">
+                  <div className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted">
                     Drag: select range · Handles: resize · Scroll: zoom
                   </div>
                 </div>
               ) : null}
             </div>
 
-            <div className="relative mt-0.5 h-4 border-t border-white/10">
-              <span className="absolute top-0.5 left-0 font-mono text-[9px] text-[var(--muted)]">
+            <div className="relative mt-0.5 h-4 border-t border-border">
+              <span className="absolute top-0.5 left-0 font-mono text-[9px] text-muted">
                 {formatClockNs(viewFromNs)}
               </span>
               {ticks.map((t) => {
@@ -552,14 +552,14 @@ export function TimelineHistogram({
                 return (
                   <span
                     key={t}
-                    className="absolute top-0.5 -translate-x-1/2 font-mono text-[9px] text-[var(--muted)]"
+                    className="absolute top-0.5 -translate-x-1/2 font-mono text-[9px] text-muted"
                     style={{ left: `${pct}%` }}
                   >
                     {formatClockNs(t)}
                   </span>
                 );
               })}
-              <span className="absolute top-0.5 right-0 font-mono text-[9px] text-[var(--muted)]">
+              <span className="absolute top-0.5 right-0 font-mono text-[9px] text-muted">
                 {showNow ? "Now" : formatClockNs(viewToNs)}
               </span>
             </div>
@@ -569,7 +569,7 @@ export function TimelineHistogram({
             type="button"
             aria-label="Pan later"
             onClick={() => panView(1)}
-            className="flex w-6 shrink-0 items-center justify-center text-[var(--muted)] hover:text-[var(--fg)]"
+            className="flex w-6 shrink-0 items-center justify-center text-muted hover:text-fg"
           >
             ›
           </button>

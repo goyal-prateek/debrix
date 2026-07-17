@@ -12,15 +12,15 @@ type Props = {
 function kindClass(kind: string | null | undefined): string {
   switch (kind) {
     case "agent":
-      return "bg-sky-500/25 text-sky-200";
+      return "bg-kind-agent text-kind-agent-fg";
     case "tool":
-      return "bg-amber-500/25 text-amber-100";
+      return "bg-kind-tool text-kind-tool-fg";
     case "llm":
-      return "bg-violet-500/25 text-violet-100";
+      return "bg-kind-llm text-kind-llm-fg";
     case "mcp":
-      return "bg-teal-500/25 text-teal-100";
+      return "bg-kind-mcp text-kind-mcp-fg";
     default:
-      return "bg-white/10 text-[var(--muted)]";
+      return "bg-surface-active text-muted";
   }
 }
 
@@ -43,7 +43,7 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
 
   if (spans.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center px-6 text-sm text-[var(--muted)]">
+      <div className="flex h-full items-center justify-center px-6 text-sm text-muted">
         Select a trace to inspect its waterfall.
       </div>
     );
@@ -51,7 +51,7 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="grid grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] gap-2 border-b border-white/10 px-3 py-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+      <div className="grid grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] gap-2 border-b border-border px-3 py-2 text-[10px] uppercase tracking-wider text-muted">
         <span>Span</span>
         <span>Timeline</span>
         <span className="text-right">Dur</span>
@@ -78,8 +78,8 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
                 onClick={() => onSelectSpan(span.spanId)}
                 className={
                   selected
-                    ? "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 bg-[var(--accent)]/15 px-3 py-1.5 text-left"
-                    : "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 px-3 py-1.5 text-left hover:bg-white/5"
+                    ? "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 bg-accent/15 px-3 py-1.5 text-left"
+                    : "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 px-3 py-1.5 text-left hover:bg-surface-hover"
                 }
               >
                 <div
@@ -94,31 +94,31 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
                   <span
                     className={
                       errored
-                        ? "truncate text-sm text-red-200"
-                        : "truncate text-sm text-[var(--fg)]"
+                        ? "truncate text-sm text-danger-fg"
+                        : "truncate text-sm text-fg"
                     }
                   >
                     {span.name}
                   </span>
                   {inFlight ? (
-                    <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[9px] uppercase tracking-wide text-amber-200">
+                    <span className="shrink-0 rounded bg-warning/20 px-1 py-0.5 text-[9px] uppercase tracking-wide text-warning-fg">
                       in flight
                     </span>
                   ) : null}
                 </div>
-                <div className="relative h-3 rounded bg-white/5">
+                <div className="relative h-3 rounded bg-surface-hover">
                   <div
                     className={
                       errored
-                        ? "absolute top-0 h-full rounded bg-red-400/80"
+                        ? "absolute top-0 h-full rounded bg-danger/80"
                         : inFlight
-                          ? "absolute top-0 h-full animate-pulse rounded bg-amber-400/70"
-                          : "absolute top-0 h-full rounded bg-[var(--accent)]/80"
+                          ? "absolute top-0 h-full animate-pulse rounded bg-warning/70"
+                          : "absolute top-0 h-full rounded bg-accent/80"
                     }
                     style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
                   />
                 </div>
-                <span className="text-right font-mono text-xs text-[var(--muted)]">
+                <span className="text-right font-mono text-xs text-muted">
                   {inFlight ? "…" : formatDurationNs(duration)}
                 </span>
               </button>

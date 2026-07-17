@@ -83,12 +83,12 @@ export function SqlSearchPane({
   };
 
   return (
-    <div className="border-b border-white/10 bg-black/35 px-4 py-3">
+    <div className="border-b border-border bg-surface-deep px-4 py-3">
       <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2 font-mono text-xs text-[var(--muted)]">
+        <div className="flex items-baseline gap-2 font-mono text-xs text-muted">
           <span className="opacity-60">SELECT * FROM records WHERE</span>
           {activeWhere ? (
-            <span className="rounded bg-[var(--accent)]/20 px-1.5 py-0.5 text-[10px] text-[var(--accent)]">
+            <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] text-accent">
               active
             </span>
           ) : null}
@@ -96,7 +96,7 @@ export function SqlSearchPane({
         <button
           type="button"
           onClick={onClose}
-          className="text-xs text-[var(--muted)] hover:text-[var(--fg)]"
+          className="text-xs text-muted hover:text-fg"
         >
           Esc
         </button>
@@ -119,11 +119,11 @@ export function SqlSearchPane({
         rows={3}
         spellCheck={false}
         placeholder="debrix_kind = 'tool' AND has_error = 1"
-        className="w-full resize-y rounded border border-white/15 bg-black/40 px-3 py-2 font-mono text-sm text-[var(--fg)] outline-none placeholder:text-[var(--muted)]/50 focus:border-[var(--accent)]"
+        className="w-full resize-y rounded border border-border-strong bg-surface-deep px-3 py-2 font-mono text-sm text-fg outline-none placeholder:text-muted/50 focus:border-accent"
       />
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+        <span className="mr-1 text-[10px] uppercase tracking-wider text-muted">
           Field Guide
         </span>
         {FIELD_GUIDE.map((f) => (
@@ -131,7 +131,7 @@ export function SqlSearchPane({
             key={f.label}
             type="button"
             onClick={() => appendFragment(f.fragment)}
-            className="rounded border border-white/10 px-2 py-0.5 text-[11px] text-[var(--muted)] hover:border-white/25 hover:text-[var(--fg)]"
+            className="rounded border border-border px-2 py-0.5 text-[11px] text-muted hover:border-border-hover hover:text-fg"
           >
             {f.label}
           </button>
@@ -142,25 +142,25 @@ export function SqlSearchPane({
         <button
           type="button"
           onClick={run}
-          className="inline-flex items-center gap-2 rounded bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-white hover:brightness-110"
+          className="inline-flex items-center gap-2 rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg hover:brightness-110"
         >
           Run
-          <kbd className="rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-normal opacity-90">
+          <kbd className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-normal opacity-90">
             ⌘ Enter
           </kbd>
         </button>
         <button
           type="button"
           onClick={onClear}
-          className="rounded border border-white/15 px-3 py-1.5 text-sm text-[var(--muted)] hover:border-white/30 hover:text-[var(--fg)]"
+          className="rounded border border-border-strong px-3 py-1.5 text-sm text-muted hover:border-border-hover hover:text-fg"
         >
           Clear
         </button>
       </div>
 
       {recent.length > 0 ? (
-        <div className="mt-3 border-t border-white/10 pt-2">
-          <p className="mb-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+        <div className="mt-3 border-t border-border pt-2">
+          <p className="mb-1 text-[10px] uppercase tracking-wider text-muted">
             Recent
           </p>
           <ul className="flex flex-col gap-1">
@@ -174,7 +174,7 @@ export function SqlSearchPane({
                     onRecentChange(next);
                     onRun(clause);
                   }}
-                  className="w-full truncate rounded px-2 py-1 text-left font-mono text-[11px] text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]"
+                  className="w-full truncate rounded px-2 py-1 text-left font-mono text-[11px] text-muted hover:bg-surface-hover hover:text-fg"
                 >
                   {clause}
                 </button>
@@ -197,14 +197,14 @@ export function SqlSearchTrigger({ activeWhere, onOpen }: TriggerProps) {
     <button
       type="button"
       onClick={onOpen}
-      className="flex min-w-0 flex-1 items-center gap-2 rounded border border-white/12 bg-black/25 px-3 py-1.5 text-left text-sm text-[var(--muted)] hover:border-white/25"
+      className="flex min-w-0 flex-1 items-center gap-2 rounded border border-border bg-surface px-3 py-1.5 text-left text-sm text-muted hover:border-border-hover"
     >
       <span className="min-w-0 flex-1 truncate">
         {activeWhere
           ? activeWhere
           : "Search & filter with SQL…"}
       </span>
-      <kbd className="shrink-0 rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+      <kbd className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
         /
       </kbd>
     </button>

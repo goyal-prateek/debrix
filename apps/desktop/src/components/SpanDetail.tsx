@@ -64,7 +64,7 @@ function Pill({
       type="button"
       title={`Copy ${label}`}
       onClick={() => void copyText(value)}
-      className="inline-flex max-w-full items-center gap-1 rounded border border-white/12 bg-black/25 px-2 py-0.5 text-[11px] text-[var(--muted)] hover:border-white/25 hover:text-[var(--fg)]"
+      className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-border-hover hover:text-fg"
     >
       <span className="shrink-0 opacity-70">{label}</span>
       <span className={`min-w-0 truncate ${mono ? "font-mono" : ""}`}>
@@ -138,16 +138,16 @@ function PayloadSection({
   return (
     <section className="mb-4">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
+        <h3 className="text-[10px] uppercase tracking-wider text-muted">
           {title}
         </h3>
         {bytes ? (
-          <span className="text-[10px] text-[var(--muted)]">
+          <span className="text-[10px] text-muted">
             {formatBytes(Number(bytes) || 0)}
           </span>
         ) : null}
         {truncated === "true" ? (
-          <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] text-amber-200">
+          <span className="rounded border border-warning-border px-1.5 py-0.5 text-[10px] text-warning-fg">
             truncated
           </span>
         ) : null}
@@ -156,24 +156,24 @@ function PayloadSection({
             type="button"
             onClick={() => void loadFull()}
             disabled={loadingFull}
-            className="rounded border border-white/20 px-2 py-0.5 text-[11px] text-[var(--fg)] hover:border-[var(--accent)] disabled:opacity-50"
+            className="rounded border border-border-strong px-2 py-0.5 text-[11px] text-fg hover:border-accent disabled:opacity-50"
           >
             {loadingFull ? "Loading…" : "Load full"}
           </button>
         ) : null}
       </div>
       {captureError ? (
-        <p className="mb-2 text-xs text-amber-200">Capture: {captureError}</p>
+        <p className="mb-2 text-xs text-warning-fg">Capture: {captureError}</p>
       ) : null}
       {loadError ? (
-        <p className="mb-2 text-xs text-red-200">{loadError}</p>
+        <p className="mb-2 text-xs text-danger-fg">{loadError}</p>
       ) : null}
       {display ? (
-        <pre className="max-h-[40vh] overflow-auto rounded bg-black/30 p-3 font-mono text-xs text-[var(--fg)] whitespace-pre-wrap">
+        <pre className="max-h-[40vh] overflow-auto rounded bg-surface-deep p-3 font-mono text-xs text-fg whitespace-pre-wrap">
           {display}
         </pre>
       ) : (
-        <p className="text-sm text-[var(--muted)]">
+        <p className="text-sm text-muted">
           Preview unavailable. {blobRef ? "Use Load full." : null}
         </p>
       )}
@@ -186,24 +186,24 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
 
   if (loading) {
     return (
-      <div className="px-4 py-6 text-sm text-[var(--muted)]">Loading…</div>
+      <div className="px-4 py-6 text-sm text-muted">Loading…</div>
     );
   }
 
   if (!detail) {
     return (
       <div className="flex h-full flex-col">
-        <div className="flex items-center justify-end border-b border-white/10 px-3 py-2">
+        <div className="flex items-center justify-end border-b border-border px-3 py-2">
           <button
             type="button"
             onClick={onClose}
-            className="rounded px-2 py-1 text-sm text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]"
+            className="rounded px-2 py-1 text-sm text-muted hover:bg-surface-hover hover:text-fg"
             aria-label="Close detail panel"
           >
             ×
           </button>
         </div>
-        <div className="px-4 py-6 text-sm text-[var(--muted)]">
+        <div className="px-4 py-6 text-sm text-muted">
           Click a span in the waterfall to inspect attributes, messages, and
           errors.
         </div>
@@ -238,12 +238,12 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-start justify-between gap-2 border-b border-white/10 px-3 py-2">
+      <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-medium text-[var(--fg)]">
+          <h2 className="truncate text-sm font-medium text-fg">
             {span.name}
           </h2>
-          <p className="mt-0.5 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+          <p className="mt-0.5 text-[10px] uppercase tracking-wider text-muted">
             {span.debrixKind ?? "span"} · {statusLabel(span.statusCode)} ·{" "}
             {formatDurationNs(duration)}
           </p>
@@ -252,7 +252,7 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
           <button
             type="button"
             onClick={() => void copyText(span.spanId)}
-            className="rounded px-2 py-1 text-[11px] text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]"
+            className="rounded px-2 py-1 text-[11px] text-muted hover:bg-surface-hover hover:text-fg"
             title="Copy span id"
           >
             Copy
@@ -260,7 +260,7 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded px-2 py-1 text-sm text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]"
+            className="rounded px-2 py-1 text-sm text-muted hover:bg-surface-hover hover:text-fg"
             aria-label="Close detail panel"
           >
             ×
@@ -268,7 +268,7 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5 border-b border-white/10 px-3 py-2">
+      <div className="flex flex-wrap gap-1.5 border-b border-border px-3 py-2">
         {span.debrixKind ? (
           <Pill label="kind" value={span.debrixKind} />
         ) : null}
@@ -279,7 +279,7 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
         <Pill label="span_id" value={span.spanId} mono />
       </div>
 
-      <div className="flex gap-1 border-b border-white/10 px-3">
+      <div className="flex gap-1 border-b border-border px-3">
         {(
           [
             ["details", "Details"],
@@ -292,8 +292,8 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
             onClick={() => setTab(id)}
             className={
               tab === id
-                ? "border-b-2 border-[var(--accent)] px-2 py-1.5 text-xs text-[var(--fg)]"
-                : "border-b-2 border-transparent px-2 py-1.5 text-xs text-[var(--muted)] hover:text-[var(--fg)]"
+                ? "border-b-2 border-accent px-2 py-1.5 text-xs text-fg"
+                : "border-b-2 border-transparent px-2 py-1.5 text-xs text-muted hover:text-fg"
             }
           >
             {label}
@@ -303,16 +303,16 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
 
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
         {tab === "raw" ? (
-          <pre className="overflow-auto rounded bg-black/30 p-3 font-mono text-[11px] text-[var(--fg)] whitespace-pre-wrap">
+          <pre className="overflow-auto rounded bg-surface-deep p-3 font-mono text-[11px] text-fg whitespace-pre-wrap">
             {JSON.stringify(detail, null, 2)}
           </pre>
         ) : (
           <>
             {span.statusMessage ? (
-              <p className="mb-3 text-sm text-red-200/90">{span.statusMessage}</p>
+              <p className="mb-3 text-sm text-danger-fg/90">{span.statusMessage}</p>
             ) : null}
             {errorSummary ? (
-              <p className="mb-3 text-sm text-red-200">{errorSummary.value}</p>
+              <p className="mb-3 text-sm text-danger-fg">{errorSummary.value}</p>
             ) : null}
 
             <PayloadSection
@@ -336,19 +336,19 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
             />
 
             <section className="mb-4">
-              <h3 className="mb-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+              <h3 className="mb-2 text-[10px] uppercase tracking-wider text-muted">
                 Attributes
               </h3>
               {otherAttrs.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">None</p>
+                <p className="text-sm text-muted">None</p>
               ) : (
                 <dl className="space-y-2">
                   {otherAttrs.map((a) => (
                     <div key={a.key}>
-                      <dt className="font-mono text-[11px] text-[var(--muted)]">
+                      <dt className="font-mono text-[11px] text-muted">
                         {a.key}
                       </dt>
-                      <dd className="mt-0.5 break-all font-mono text-xs text-[var(--fg)]">
+                      <dd className="mt-0.5 break-all font-mono text-xs text-fg">
                         {a.value}
                       </dd>
                     </div>
@@ -358,21 +358,21 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
             </section>
 
             <section>
-              <h3 className="mb-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+              <h3 className="mb-2 text-[10px] uppercase tracking-wider text-muted">
                 Events
               </h3>
               {events.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">None</p>
+                <p className="text-sm text-muted">None</p>
               ) : (
                 <ul className="space-y-2">
                   {events.map((ev, i) => (
                     <li
                       key={`${ev.name}-${ev.timeUnixNano}-${i}`}
-                      className="rounded bg-black/20 px-2 py-1.5"
+                      className="rounded bg-inset px-2 py-1.5"
                     >
-                      <div className="text-sm text-[var(--fg)]">{ev.name}</div>
+                      <div className="text-sm text-fg">{ev.name}</div>
                       {ev.attributesJson ? (
-                        <pre className="mt-1 overflow-auto font-mono text-[11px] text-[var(--muted)] whitespace-pre-wrap">
+                        <pre className="mt-1 overflow-auto font-mono text-[11px] text-muted whitespace-pre-wrap">
                           {(() => {
                             try {
                               return JSON.stringify(
