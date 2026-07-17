@@ -13,6 +13,10 @@ Prerequisite: **Debrix desktop must be open**.
 
 Shared plugin package (Cursor + Claude Code + Codex) — skills live only here:
 
+- Working copy: `apps/ide-plugin/`
+- Public repo (Cursor Marketplace URL): [goyal-prateek/debrix-plugin](https://github.com/goyal-prateek/debrix-plugin)
+- Sync: `./scripts/publish-plugin.sh sync`
+
 ```text
 apps/ide-plugin/
 └── skills/

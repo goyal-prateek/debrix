@@ -8,9 +8,9 @@ Local-first AI Agent DevTools / Debugger for macOS.
 
 ```text
 apps/desktop/              Tauri + React desktop app (OTLP :17418, MCP :17419)
-apps/ide-plugin/           Cursor + Claude Code + Codex plugin (MCP + skill)
+apps/ide-plugin/           Cursor + Claude Code + Codex plugin (public: goyal-prateek/debrix-plugin)
 packages/ports.json        Canonical default listen ports (single source of truth)
-packages/sdk-python/       Open-source Debrix Python SDK (public mirror: goyal-prateek/debrix-sdk)
+packages/sdk-python/       Open-source Debrix Python SDK (public: goyal-prateek/debrix-sdk)
 examples/basic-agent/      Demo agent used across phases
 docs/                      Product specs and roadmap
 ```
@@ -38,16 +38,16 @@ Or open Debrix → **IDE** (⌘3) → **Add to Cursor**.
 
 **Plugins (MCP + `debrix-debug` / `debrix-instrument` skills):**
 
+Public repo: [goyal-prateek/debrix-plugin](https://github.com/goyal-prateek/debrix-plugin)  
+Working copy: `apps/ide-plugin` (sync with `./scripts/publish-plugin.sh`).
+
 ```bash
-# Cursor
+# local Cursor install from this monorepo
 mkdir -p ~/.cursor/plugins/local
 ln -sf "$(pwd)/apps/ide-plugin" ~/.cursor/plugins/local/debrix
 
-# Claude Code (inside Claude)
-# /plugin marketplace add ./apps/ide-plugin
-# /plugin install debrix@debrix-plugins
-
-# Codex — install Debrix from repo marketplace (.agents/plugins/marketplace.json)
+# sync public mirror via PR
+./scripts/publish-plugin.sh sync
 ```
 
 Details: [IDE MCP Setup](./docs/IDE_MCP_Setup.md).

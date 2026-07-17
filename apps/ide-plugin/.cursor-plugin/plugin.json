@@ -6,6 +6,8 @@
   "author": {
     "name": "Debrix"
   },
+  "homepage": "https://github.com/goyal-prateek/debrix-plugin",
+  "license": "MIT",
   "keywords": [
     "debrix",
     "agent",

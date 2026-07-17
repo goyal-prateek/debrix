@@ -188,7 +188,7 @@ One polished `examples/basic-agent` that:
 
 # Phase 2 — IDE MCP + Cursor Plugin (Week 5–8)  ★ first closed-loop wow
 
-**Status:** ✅ Complete (marketplace publish deferred)
+**Status:** ✅ Complete (Cursor Marketplace submission: use public [debrix-plugin](https://github.com/goyal-prateek/debrix-plugin))
 
 **Goal:** IDEs connect to Debrix and can debug from failed / filtered traces — with skills that teach the debugging workflow, not just raw tools.
 
@@ -198,7 +198,7 @@ This is the highest-leverage differentiator after Observe ([Architecture §2.5](
 
 | Artifact | What it is | Who it’s for |
 | -------- | ---------- | ------------ |
-| **1. IDE plugins** | Shared `apps/ide-plugin` with `.cursor-plugin` / `.claude-plugin` / `.codex-plugin` + skill | Cursor, Claude Code, Codex |
+| **1. IDE plugins** | Shared `apps/ide-plugin` → public [debrix-plugin](https://github.com/goyal-prateek/debrix-plugin) (`.cursor-plugin` / `.claude-plugin` / `.codex-plugin` + skills) | Cursor, Claude Code, Codex |
 | **2. MCP server** | Local HTTP runtime from Debrix Desktop (`:17419`) | All hosts |
 | **3. Portable skills** | Same files under `apps/ide-plugin/skills/` (copy into host skills dir if needed) | Fallback without full plugin |
 
