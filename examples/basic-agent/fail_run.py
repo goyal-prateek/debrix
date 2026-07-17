@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Intentional failure: bad tool arg → ERROR spans for filter / Phase 2 demos.
 
-Prerequisites: Debrix desktop app running (OTLP on :4318).
+Prerequisites: Debrix desktop app running (OTLP on :17418).
 
     cd examples/basic-agent
     uv sync
@@ -25,7 +25,11 @@ def main() -> None:
         print(f"expected failure: {exc}", flush=True)
     finally:
         force_flush(timeout_millis=10_000)
-    print("done — in Debrix, enable Failed only to find this trace", flush=True)
+    print(
+        "done — in Debrix enable Failed only, or ask Cursor via MCP: "
+        "get_latest_failed_trace",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

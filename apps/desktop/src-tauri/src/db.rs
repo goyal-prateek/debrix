@@ -90,6 +90,10 @@ ALTER TABLE payloads ADD COLUMN agent_name TEXT;
 CREATE INDEX IF NOT EXISTS idx_payloads_agent_name ON payloads(agent_name);
 "#;
 
+const MIGRATION_V5: &str = r#"
+ALTER TABLE traces ADD COLUMN manual_failed INTEGER NOT NULL DEFAULT 0;
+"#;
+
 /// Per-trace links to content-addressed blobs so identical payloads across runs
 /// still appear as separate Memory conversations.
 const MIGRATION_V4: &str = r#"
@@ -170,6 +174,37 @@ pub struct TraceRow {
     pub duration_ns: Option<i64>,
     pub span_count: i64,
     pub has_error: bool,
+    #[serde(default)]
+    pub manual_failed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FindSpansFilter {
+    pub span_name: Option<String>,
+    pub agent_name: Option<String>,
+    pub trace_id: Option<String>,
+    pub debrix_kind: Option<String>,
+    pub has_error: Option<bool>,
+    pub from_ns: Option<i64>,
+    pub to_ns: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundSpanRow {
+    pub span_id: String,
+    pub trace_id: String,
+    pub parent_span_id: Option<String>,
+    pub name: String,
+    pub debrix_kind: Option<String>,
+    pub agent_name: Option<String>,
+    pub status_code: i32,
+    pub status_message: Option<String>,
+    pub start_time_unix_nano: i64,
+    pub duration_ns: i64,
+    pub has_error: bool,
+    pub service_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -258,6 +293,77 @@ pub struct MemorySummary {
     pub payloads_disk_bytes: i64,
     pub db_bytes: i64,
     pub agents: Vec<MemoryAgent>,
+}
+
+fn rusqlite_value_to_json(row: &rusqlite::Row<'_>, idx: usize) -> Result<serde_json::Value, String> {
+    use rusqlite::types::ValueRef;
+    match row.get_ref(idx).map_err(|e| e.to_string())? {
+        ValueRef::Null => Ok(serde_json::Value::Null),
+        ValueRef::Integer(i) => Ok(serde_json::json!(i)),
+        ValueRef::Real(f) => Ok(serde_json::json!(f)),
+        ValueRef::Text(t) => {
+            let s = std::str::from_utf8(t).map_err(|e| e.to_string())?;
+            Ok(serde_json::Value::String(s.to_string()))
+        }
+        ValueRef::Blob(b) => Ok(serde_json::Value::String(hex::encode(b))),
+    }
+}
+
+/// Validate a read-only SELECT for the MCP `query` tool.
+pub fn validate_readonly_select(sql: &str) -> Result<(), String> {
+    let trimmed = sql.trim().trim_end_matches(';').trim();
+    if trimmed.is_empty() {
+        return Err("query must not be empty".into());
+    }
+    if trimmed.len() > 8_000 {
+        return Err("query is too long".into());
+    }
+    if trimmed.contains(';') {
+        return Err("query must be a single SELECT (no ';')".into());
+    }
+    if trimmed.contains("--") || trimmed.contains("/*") || trimmed.contains("*/") {
+        return Err("query must not contain SQL comments".into());
+    }
+    let upper = trimmed.to_uppercase();
+    if !upper.starts_with("SELECT") {
+        return Err("query must start with SELECT".into());
+    }
+    const FORBIDDEN: &[&str] = &[
+        "DROP ",
+        "DELETE ",
+        "INSERT ",
+        "UPDATE ",
+        "ALTER ",
+        "ATTACH ",
+        "DETACH ",
+        "PRAGMA ",
+        "CREATE ",
+        "REPLACE ",
+        "EXEC ",
+        "EXECUTE ",
+        "VACUUM",
+        "REINDEX",
+        " INTO ",
+        "SQLITE_MASTER",
+        "SQLITE_SCHEMA",
+    ];
+    for token in FORBIDDEN {
+        if upper.contains(token) {
+            return Err(format!("query must not contain '{token}'"));
+        }
+    }
+    // Must reference at least one allowlisted relation.
+    const ALLOWED: &[&str] = &[
+        "RECORDS", "SPANS", "TRACES", "ATTRIBUTES", "EVENTS", "PAYLOADS", "PAYLOAD_REFS",
+    ];
+    let has_allowed = ALLOWED.iter().any(|t| upper.contains(t));
+    if !has_allowed {
+        return Err(
+            "query must reference an allowlisted relation (records, spans, traces, attributes, events, payloads, payload_refs)"
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 /// Validate a user-supplied SQL WHERE fragment (never a full statement).
@@ -373,8 +479,19 @@ impl Db {
             conn.execute_batch(MIGRATION_V4)?;
             conn.execute("INSERT INTO schema_migrations (version) VALUES (4)", [])?;
         }
+        let applied_v5: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 5",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v5.is_none() {
+            conn.execute_batch(MIGRATION_V5)?;
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (5)", [])?;
+        }
         conn.execute_batch(RECORDS_VIEW)?;
-        println!("[debrix/db] migrations ok (v1+v2+v3+v4 + records view)");
+        println!("[debrix/db] migrations ok (v1–v5 + records view)");
         Ok(())
     }
 
@@ -558,13 +675,16 @@ impl Db {
                 ELSE NULL
               END AS duration_ns,
               t.span_count,
-              EXISTS (
-                SELECT 1 FROM spans s
-                WHERE s.trace_id = t.trace_id AND s.status_code = ?2
-              ) AS has_error
+              (
+                t.manual_failed = 1 OR EXISTS (
+                  SELECT 1 FROM spans s
+                  WHERE s.trace_id = t.trace_id AND s.status_code = ?2
+                )
+              ) AS has_error,
+              t.manual_failed
             FROM traces t
             WHERE
-              (?3 = 0 OR EXISTS (
+              (?3 = 0 OR t.manual_failed = 1 OR EXISTS (
                 SELECT 1 FROM spans s
                 WHERE s.trace_id = t.trace_id AND s.status_code = ?2
               ))
@@ -602,6 +722,108 @@ impl Db {
                     duration_ns: row.get(5)?,
                     span_count: row.get(6)?,
                     has_error: row.get::<_, i64>(7)? != 0,
+                    manual_failed: row.get::<_, i64>(8)? != 0,
+                })
+            },
+        )?;
+        rows.collect()
+    }
+
+    pub fn set_manual_failed(&self, trace_id: &str, failed: bool) -> Result<bool, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let n = conn.execute(
+            "UPDATE traces SET manual_failed = ?1 WHERE trace_id = ?2",
+            params![if failed { 1i64 } else { 0i64 }, trace_id],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn find_spans(
+        &self,
+        limit: i64,
+        filter: FindSpansFilter,
+    ) -> Result<Vec<FoundSpanRow>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let name_pat = filter
+            .span_name
+            .as_ref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("%{s}%"));
+        let agent_pat = filter
+            .agent_name
+            .as_ref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("%{s}%"));
+        let kind = filter
+            .debrix_kind
+            .as_ref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+        let tid = filter
+            .trace_id
+            .as_ref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+        let err_flag: Option<i64> = filter.has_error.map(|b| if b { 1 } else { 0 });
+
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT
+              r.span_id,
+              r.trace_id,
+              s.parent_span_id,
+              r.name,
+              r.debrix_kind,
+              r.agent_name,
+              r.status_code,
+              s.status_message,
+              r.start_time_unix_nano,
+              r.duration_ns,
+              r.has_error,
+              r.service_name
+            FROM records r
+            JOIN spans s ON s.span_id = r.span_id
+            WHERE
+              (?1 IS NULL OR r.name LIKE ?1)
+              AND (?2 IS NULL OR r.agent_name LIKE ?2)
+              AND (?3 IS NULL OR r.debrix_kind = ?3)
+              AND (?4 IS NULL OR r.trace_id = ?4)
+              AND (?5 IS NULL OR r.has_error = ?5)
+              AND (?6 IS NULL OR r.start_time_unix_nano >= ?6)
+              AND (?7 IS NULL OR r.start_time_unix_nano <= ?7)
+            ORDER BY r.start_time_unix_nano DESC
+            LIMIT ?8
+            "#,
+        )?;
+        let rows = stmt.query_map(
+            params![
+                name_pat,
+                agent_pat,
+                kind,
+                tid,
+                err_flag,
+                filter.from_ns,
+                filter.to_ns,
+                limit,
+            ],
+            |row| {
+                Ok(FoundSpanRow {
+                    span_id: row.get(0)?,
+                    trace_id: row.get(1)?,
+                    parent_span_id: row.get(2)?,
+                    name: row.get(3)?,
+                    debrix_kind: row.get(4)?,
+                    agent_name: row.get(5)?,
+                    status_code: row.get(6)?,
+                    status_message: row.get(7)?,
+                    start_time_unix_nano: row.get(8)?,
+                    duration_ns: row.get(9)?,
+                    has_error: row.get::<_, i64>(10)? != 0,
+                    service_name: row.get(11)?,
                 })
             },
         )?;
@@ -736,10 +958,13 @@ impl Db {
                 ELSE NULL
               END AS duration_ns,
               t.span_count,
-              EXISTS (
-                SELECT 1 FROM spans s
-                WHERE s.trace_id = t.trace_id AND s.status_code = {status_error}
-              ) AS has_error
+              (
+                t.manual_failed = 1 OR EXISTS (
+                  SELECT 1 FROM spans s
+                  WHERE s.trace_id = t.trace_id AND s.status_code = {status_error}
+                )
+              ) AS has_error,
+              t.manual_failed
             FROM traces t
             WHERE t.trace_id IN (
               SELECT DISTINCT r.trace_id
@@ -769,11 +994,76 @@ impl Db {
                     duration_ns: row.get(5)?,
                     span_count: row.get(6)?,
                     has_error: row.get::<_, i64>(7)? != 0,
+                    manual_failed: row.get::<_, i64>(8)? != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())
+    }
+
+    /// Read-only SQL SELECT against allowlisted relations. Returns JSON row objects.
+    pub fn query_readonly_sql(
+        &self,
+        sql: &str,
+        from_ns: Option<i64>,
+        to_ns: Option<i64>,
+        limit: i64,
+    ) -> Result<Vec<serde_json::Value>, String> {
+        validate_readonly_select(sql)?;
+        let trimmed = sql.trim().trim_end_matches(';').trim();
+        let limit = limit.clamp(1, 500);
+        let upper = trimmed.to_uppercase();
+        let uses_records = upper.contains(" RECORDS") || upper.contains("RECORDS ");
+
+        let mut effective = trimmed.to_string();
+        if uses_records && (from_ns.is_some() || to_ns.is_some()) {
+            let mut parts = Vec::new();
+            if let Some(from) = from_ns {
+                parts.push(format!("start_time_unix_nano >= {from}"));
+            }
+            if let Some(to) = to_ns {
+                parts.push(format!("start_time_unix_nano <= {to}"));
+            }
+            let time_pred = parts.join(" AND ");
+            // Insert before ORDER BY / LIMIT / GROUP BY / HAVING when present.
+            let cut = [" ORDER BY ", " GROUP BY ", " HAVING ", " LIMIT ", " OFFSET "]
+                .iter()
+                .filter_map(|kw| upper.find(kw).map(|i| (i, *kw)))
+                .min_by_key(|(i, _)| *i);
+            let (head, tail) = if let Some((idx, _)) = cut {
+                (&trimmed[..idx], &trimmed[idx..])
+            } else {
+                (trimmed, "")
+            };
+            let head_upper = head.to_uppercase();
+            effective = if head_upper.contains(" WHERE ") {
+                format!("{head} AND ({time_pred}){tail}")
+            } else {
+                format!("{head} WHERE ({time_pred}){tail}")
+            };
+        }
+
+        let wrapped = format!("SELECT * FROM ({effective}) AS _debrix_q LIMIT {limit}");
+
+        let conn = self.conn.lock().expect("db lock");
+        let mut stmt = conn.prepare(&wrapped).map_err(|e| e.to_string())?;
+        let col_count = stmt.column_count();
+        let col_names: Vec<String> = (0..col_count)
+            .map(|i| stmt.column_name(i).unwrap_or("?").to_string())
+            .collect();
+
+        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let mut obj = serde_json::Map::new();
+            for (i, name) in col_names.iter().enumerate() {
+                let val = rusqlite_value_to_json(row, i)?;
+                obj.insert(name.clone(), val);
+            }
+            out.push(serde_json::Value::Object(obj));
+        }
+        Ok(out)
     }
 
     /// Histogram buckets of span starts over `[from_ns, to_ns]` (or data range).
@@ -1644,6 +1934,52 @@ mod tests {
         assert!(validate_where_clause("status_code = 2; DROP TABLE spans").is_err());
         assert!(validate_where_clause("1=1 DROP TABLE x").is_err());
         assert!(validate_where_clause("name = 'a' -- comment").is_err());
+    }
+
+    #[test]
+    fn validate_readonly_select_allows_records() {
+        assert!(validate_readonly_select(
+            "SELECT trace_id, name FROM records WHERE has_error = 1"
+        )
+        .is_ok());
+        assert!(validate_readonly_select("DELETE FROM spans").is_err());
+        assert!(validate_readonly_select("SELECT * FROM sqlite_master").is_err());
+    }
+
+    #[test]
+    fn find_spans_and_manual_failed() {
+        let db = Db::open_in_memory().unwrap();
+        let req = nested_agent_request();
+        db.ingest_export(&req).unwrap();
+        let found = db
+            .find_spans(
+                10,
+                FindSpansFilter {
+                    span_name: Some("lookup".into()),
+                    agent_name: None,
+                    trace_id: None,
+                    debrix_kind: None,
+                    has_error: None,
+                    from_ns: None,
+                    to_ns: None,
+                },
+            )
+            .unwrap();
+        assert!(!found.is_empty());
+
+        let traces = db.list_traces(10, TraceListFilter::default()).unwrap();
+        let tid = &traces[0].trace_id;
+        assert!(db.set_manual_failed(tid, true).unwrap());
+        let failed = db
+            .list_traces(
+                10,
+                TraceListFilter {
+                    failed_only: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(failed.iter().any(|t| t.trace_id == *tid && t.manual_failed));
     }
 
     #[test]

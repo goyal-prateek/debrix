@@ -3,7 +3,7 @@
 > **Doc map**
 >
 > - [Semantic Model](./Semantic_Model.md) — span kinds and `debrix.*` attributes carried inside OTLP spans
-> - [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) — local OTel receiver on `:4318`
+> - [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) — local OTel receiver on `:17418`
 > - [Product Roadmap](./Product_Roadmap.md) — Phase 0 step 3
 > - **This doc** — transport contract between the Debrix SDK (and any OTLP client) and the desktop app
 
@@ -14,12 +14,14 @@
 | Item | Value |
 | ---- | ----- |
 | Host | `127.0.0.1` (localhost only) |
-| Port | `4318` |
+| Port | `17418` |
 | Protocol | OTLP/HTTP |
 | Traces path | `POST /v1/traces` |
 | Payloads path | `POST /v1/payloads` |
-| Full traces URL | `http://127.0.0.1:4318/v1/traces` |
-| Full payloads URL | `http://127.0.0.1:4318/v1/payloads` |
+| Full traces URL | `http://127.0.0.1:17418/v1/traces` |
+| Full payloads URL | `http://127.0.0.1:17418/v1/payloads` |
+
+Canonical defaults (and MCP port) live in [`packages/ports.json`](../packages/ports.json). Debrix may listen on different ports if the defaults are busy or the user overrides them — use the URLs shown in the desktop app.
 
 Debrix does **not** expose OTLP/gRPC (`4317`) in v1. Metrics and logs endpoints are out of scope for Phase 0.
 
@@ -80,7 +82,7 @@ Spans reference blobs via `debrix.messages.blob_ref` / `debrix.response.blob_ref
 ```python
 from debrix import configure
 
-configure()  # OTLP/HTTP → http://127.0.0.1:4318; full message capture by default
+configure()  # OTLP/HTTP → http://127.0.0.1:17418; full message capture by default
 ```
 
 Capture policy (see Semantic Model):
@@ -91,12 +93,15 @@ export DEBRIX_MAX_PAYLOAD_BYTES=209715200
 export DEBRIX_PREVIEW_CHARS=4096
 ```
 
-Override OTLP endpoint via env (standard OpenTelemetry vars), e.g.:
+Override the Debrix SDK OTLP endpoint via a Debrix-specific env var (not
+`OTEL_EXPORTER_OTLP_ENDPOINT`, which would also redirect other OTel exporters):
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export DEBRIX_OTLP_ENDPOINT=http://127.0.0.1:17418
 ```
+
+Raw OpenTelemetry clients (no Debrix SDK) may still use the standard
+`OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_PROTOCOL` vars.
 
 ### Raw OpenTelemetry (no Debrix SDK)
 
@@ -124,6 +129,6 @@ The **Memory** UI surfaces disk usage (total → agent → conversation) and sup
 
 | In Phase 0 | Later (Observe + payload hardening) |
 | ---------- | ------------------------------------ |
-| Listen on `:4318` + persist to SQLite | Waterfall UI, blob store, Memory tab |
+| Listen on `:17418` + persist to SQLite | Waterfall UI, blob store, Memory tab |
 | Accept `/v1/traces` (protobuf + JSON) | `/v1/payloads`, gzip, queue-ACK ingest |
 | Attribute/event unpack into tables | Lazy full-message load in SpanDetail |

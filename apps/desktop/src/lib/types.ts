@@ -7,6 +7,7 @@ export type TraceRow = {
   durationNs?: number | null;
   spanCount: number;
   hasError: boolean;
+  manualFailed?: boolean;
 };
 
 export type SpanRow = {
@@ -51,6 +52,7 @@ export type TimeRange = "all" | "15m" | "1h";
 export type TraceFilters = {
   agentName: string;
   timeRange: TimeRange;
+  failedOnly: boolean;
 };
 
 export type WaterfallNode = {

@@ -1,7 +1,7 @@
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { formatBytes } from "../lib/types";
 
-export type AppView = "observe" | "memory";
+export type AppView = "observe" | "memory" | "ide";
 
 type Props = {
   view: AppView;
@@ -52,6 +52,28 @@ function MemoryIcon() {
       <ellipse cx="12" cy="6" rx="7" ry="3" />
       <path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6" />
       <path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
+    </svg>
+  );
+}
+
+function IdeIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="3" y="4" width="18" height="14" rx="2" />
+      <path d="M8 21h8" />
+      <path d="M12 18v3" />
+      <path d="M7 9h4" />
+      <path d="M7 12h6" />
     </svg>
   );
 }
@@ -124,6 +146,24 @@ export function ActivityRail({ view, onViewChange, payloadsBytes }: Props) {
               {diskLabel}
             </span>
           ) : null}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          id="tab-ide"
+          aria-selected={view === "ide"}
+          aria-controls="panel-ide"
+          title="IDE connection (⌘3)"
+          aria-label="IDE connection"
+          onClick={() => onViewChange("ide")}
+          className={
+            view === "ide"
+              ? "activity-rail-item activity-rail-item-active"
+              : "activity-rail-item"
+          }
+        >
+          <IdeIcon />
         </button>
       </div>
 

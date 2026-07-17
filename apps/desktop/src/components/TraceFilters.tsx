@@ -43,6 +43,18 @@ export function TraceFiltersBar({ filters, onChange }: Props) {
           className="rounded border border-border-strong bg-inset px-2 py-1 text-sm normal-case tracking-normal text-fg outline-none placeholder:text-muted/70 focus:border-accent"
         />
       </label>
+
+      <label className="flex items-center gap-2 text-xs normal-case tracking-normal text-muted">
+        <input
+          type="checkbox"
+          checked={filters.failedOnly}
+          onChange={(e) =>
+            onChange({ ...filters, failedOnly: e.target.checked })
+          }
+          className="rounded border-border"
+        />
+        Failed only
+      </label>
     </div>
   );
 }

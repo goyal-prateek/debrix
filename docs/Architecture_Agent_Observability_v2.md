@@ -75,7 +75,7 @@ A lightweight Python wrapper around the standard OpenTelemetry (OTel) SDK allows
 
 ## 3.2 The Client Layer: A macOS App
 
-A native macOS application featuring Dribbble-quality neumorphic design acts directly as a local OTel receiver listening on **port 4318**. This provides zero-latency rendering and eliminates the complex "Docker Tax" required by web-based observability tools.
+A native macOS application featuring Dribbble-quality neumorphic design acts directly as a local OTel receiver listening on **port 17418**. This provides zero-latency rendering and eliminates the complex "Docker Tax" required by web-based observability tools.
 
 ------------------------------------------------------------------------
 
@@ -89,7 +89,7 @@ A native macOS application featuring Dribbble-quality neumorphic design acts dir
 │ (Sends OTel Traces locally via HTTP)
 ▼
 [ Local macOS Application (The Product) ]
-├── Embedded OTel Receiver (:4318)
+├── Embedded OTel Receiver (:17418)
 ├── Local SQLite (Fast trace storage)
 └── Active Interceptor Core (Mocks responses)
 │

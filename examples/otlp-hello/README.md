@@ -1,7 +1,7 @@
 # otlp-hello
 
 Tiny raw OpenTelemetry script that exports one span to Debrix on
-`http://127.0.0.1:4318/v1/traces`. Used to prove the Phase 0.3 OTLP contract
+`http://127.0.0.1:17418/v1/traces`. Used to prove the Phase 0.3 OTLP contract
 before SQLite/UI work.
 
 ## Prerequisites
