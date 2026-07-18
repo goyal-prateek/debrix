@@ -205,12 +205,9 @@ pub struct SpanRow {
     pub start_time_unix_nano: i64,
     pub end_time_unix_nano: i64,
     pub service_name: Option<String>,
-    /// True when ``debrix.mocked`` was set on the span (Tool Mocker).
-    #[serde(default)]
-    pub mocked: bool,
-    /// True when ``debrix.replayed`` was set on the span (Deterministic Replay).
-    #[serde(default)]
-    pub replayed: bool,
+    /// ``mock`` | ``replay`` when ``debrix.stub`` is set; otherwise omitted/null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stub: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -396,7 +393,11 @@ pub struct DiscoveredTool {
     pub last_seen_ns: i64,
 }
 
-/// One recorded tool/MCP I/O entry on a replay tape.
+fn default_true() -> bool {
+    true
+}
+
+/// One recorded tool/MCP/LLM I/O entry on a replay tape.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayTapeEntry {
@@ -406,9 +407,27 @@ pub struct ReplayTapeEntry {
     pub server: Option<String>,
     pub sequence_index: i64,
     pub output_json: String,
+    /// When false (LLM selective stub), resolve advances cursor but returns passthrough.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 
-/// Deterministic Replay session (Mode A: tools only).
+/// Result of trying to consume a replay tape entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplayConsume {
+    /// No active session, or no matching tape entry for this call.
+    Miss,
+    /// Return recorded output to the SDK.
+    Replay(String),
+    /// Cursor advanced (e.g. disabled LLM slot); do not apply mock rules.
+    Passthrough,
+}
+
+/// Deterministic Replay session (Mode A tools_only / Mode B with_llm).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplaySession {
@@ -423,6 +442,10 @@ pub struct ReplaySession {
     pub cursor: std::collections::HashMap<String, usize>,
     pub consumed: usize,
     pub tape_len: usize,
+    /// Count of LLM tape entries with `enabled=true`.
+    pub llm_pinned: usize,
+    /// Total LLM tape entries.
+    pub llm_total: usize,
     pub diff_json: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -786,18 +809,13 @@ impl Db {
             r#"
             SELECT s.span_id, s.trace_id, s.parent_span_id, s.name, s.debrix_kind, s.status_code,
                    s.status_message, s.start_time_unix_nano, s.end_time_unix_nano, s.service_name,
-                   EXISTS (
-                     SELECT 1 FROM attributes a
+                   (
+                     SELECT lower(a.value) FROM attributes a
                      WHERE a.span_id = s.span_id
-                       AND a.key = 'debrix.mocked'
-                       AND lower(a.value) IN ('true', '1')
-                   ) AS mocked,
-                   EXISTS (
-                     SELECT 1 FROM attributes a
-                     WHERE a.span_id = s.span_id
-                       AND a.key = 'debrix.replayed'
-                       AND lower(a.value) IN ('true', '1')
-                   ) AS replayed
+                       AND a.key = 'debrix.stub'
+                       AND lower(a.value) IN ('mock', 'replay')
+                     LIMIT 1
+                   ) AS stub
             FROM spans s
             ORDER BY s.start_time_unix_nano DESC
             LIMIT ?1
@@ -1004,18 +1022,13 @@ impl Db {
             r#"
             SELECT s.span_id, s.trace_id, s.parent_span_id, s.name, s.debrix_kind, s.status_code,
                    s.status_message, s.start_time_unix_nano, s.end_time_unix_nano, s.service_name,
-                   EXISTS (
-                     SELECT 1 FROM attributes a
+                   (
+                     SELECT lower(a.value) FROM attributes a
                      WHERE a.span_id = s.span_id
-                       AND a.key = 'debrix.mocked'
-                       AND lower(a.value) IN ('true', '1')
-                   ) AS mocked,
-                   EXISTS (
-                     SELECT 1 FROM attributes a
-                     WHERE a.span_id = s.span_id
-                       AND a.key = 'debrix.replayed'
-                       AND lower(a.value) IN ('true', '1')
-                   ) AS replayed
+                       AND a.key = 'debrix.stub'
+                       AND lower(a.value) IN ('mock', 'replay')
+                     LIMIT 1
+                   ) AS stub
             FROM spans s
             WHERE s.trace_id = ?1
             ORDER BY s.start_time_unix_nano ASC
@@ -1032,18 +1045,13 @@ impl Db {
                 r#"
                 SELECT s.span_id, s.trace_id, s.parent_span_id, s.name, s.debrix_kind, s.status_code,
                        s.status_message, s.start_time_unix_nano, s.end_time_unix_nano, s.service_name,
-                       EXISTS (
-                         SELECT 1 FROM attributes a
+                       (
+                         SELECT lower(a.value) FROM attributes a
                          WHERE a.span_id = s.span_id
-                           AND a.key = 'debrix.mocked'
-                           AND lower(a.value) IN ('true', '1')
-                       ) AS mocked,
-                       EXISTS (
-                         SELECT 1 FROM attributes a
-                         WHERE a.span_id = s.span_id
-                           AND a.key = 'debrix.replayed'
-                           AND lower(a.value) IN ('true', '1')
-                       ) AS replayed
+                           AND a.key = 'debrix.stub'
+                           AND lower(a.value) IN ('mock', 'replay')
+                         LIMIT 1
+                       ) AS stub
                 FROM spans s
                 WHERE s.span_id = ?1
                 "#,
@@ -2015,16 +2023,31 @@ impl Db {
         Ok(out)
     }
 
-    // --- Deterministic Replay (Mode A) -------------------------------------
+    // --- Deterministic Replay (Mode A / Mode B) ----------------------------
 
-    /// Build an ordered tool/MCP tape from a source trace.
-    pub fn build_replay_tape(&self, trace_id: &str) -> Result<Vec<ReplayTapeEntry>, String> {
+    /// Build an ordered tool/MCP/(optional LLM) tape from a source trace.
+    ///
+    /// `read_blob`: optional loader for `sha256` hex → uncompressed UTF-8 body
+    /// (used for LLM `debrix.response.blob_ref` when inline attrs are absent).
+    pub fn build_replay_tape(
+        &self,
+        trace_id: &str,
+        mode: &str,
+        read_blob: Option<&dyn Fn(&str) -> Option<String>>,
+    ) -> Result<Vec<ReplayTapeEntry>, String> {
+        let include_llm = mode == "with_llm";
         let conn = self.conn.lock().expect("db lock");
-        let mut stmt = conn
-            .prepare(
-                r#"
+        let kinds = if include_llm {
+            "('tool', 'mcp', 'llm')"
+        } else {
+            "('tool', 'mcp')"
+        };
+        let sql = format!(
+            r#"
                 SELECT
+                  s.span_id,
                   s.debrix_kind,
+                  s.name,
                   COALESCE(
                     (SELECT a.value FROM attributes a
                      WHERE a.span_id = s.span_id AND a.key = 'debrix.tool.name' LIMIT 1),
@@ -2035,45 +2058,111 @@ impl Db {
                   (SELECT a.value FROM attributes a
                    WHERE a.span_id = s.span_id AND a.key = 'debrix.mcp.server' LIMIT 1) AS server,
                   (SELECT a.value FROM attributes a
-                   WHERE a.span_id = s.span_id AND a.key = 'debrix.replay.output' LIMIT 1) AS output,
+                   WHERE a.span_id = s.span_id AND a.key = 'debrix.replay.output' LIMIT 1) AS replay_out,
+                  (SELECT a.value FROM attributes a
+                   WHERE a.span_id = s.span_id AND a.key = 'debrix.response' LIMIT 1) AS response_inline,
+                  (SELECT a.value FROM attributes a
+                   WHERE a.span_id = s.span_id AND a.key = 'debrix.response.blob_ref' LIMIT 1) AS response_blob,
+                  (SELECT a.value FROM attributes a
+                   WHERE a.span_id = s.span_id AND a.key = 'debrix.response.truncated' LIMIT 1) AS response_trunc,
                   (SELECT a.value FROM attributes a
                    WHERE a.span_id = s.span_id AND a.key = 'debrix.replay.sequence_index' LIMIT 1) AS seq,
                   s.start_time_unix_nano
                 FROM spans s
                 WHERE s.trace_id = ?1
-                  AND s.debrix_kind IN ('tool', 'mcp')
-                "#,
-            )
-            .map_err(|e| e.to_string())?;
+                  AND s.debrix_kind IN {kinds}
+                "#
+        );
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
 
         let rows = stmt
             .query_map(params![trace_id], |row| {
                 Ok((
-                    row.get::<_, Option<String>>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
                     row.get::<_, Option<String>>(4)?,
-                    row.get::<_, i64>(5)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, i64>(10)?,
                 ))
             })
             .map_err(|e| e.to_string())?;
 
         let mut entries: Vec<(i64, i64, ReplayTapeEntry)> = Vec::new();
         for row in rows {
-            let (kind_opt, name, server, output, seq_raw, start_ns) =
-                row.map_err(|e| e.to_string())?;
-            let Some(output_json) = output.filter(|s| !s.trim().is_empty()) else {
-                continue;
-            };
+            let (
+                span_id,
+                kind_opt,
+                span_name,
+                tool_name,
+                server,
+                replay_out,
+                response_inline,
+                response_blob,
+                response_trunc,
+                seq_raw,
+                start_ns,
+            ) = row.map_err(|e| e.to_string())?;
+
             let kind = match kind_opt.as_deref() {
                 Some("mcp") => "mcp".to_string(),
+                Some("llm") => "llm".to_string(),
                 _ => "tool".to_string(),
+            };
+
+            let output_json = if kind == "llm" {
+                if response_trunc
+                    .as_deref()
+                    .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
+                    .unwrap_or(false)
+                {
+                    // Prefer full body; skip truncated-only unless replay.output exists.
+                    if let Some(out) = replay_out.filter(|s| !s.trim().is_empty()) {
+                        Some(out)
+                    } else {
+                        continue;
+                    }
+                } else if let Some(out) = replay_out.filter(|s| !s.trim().is_empty()) {
+                    Some(out)
+                } else if let Some(inline) = response_inline.filter(|s| !s.trim().is_empty()) {
+                    Some(inline)
+                } else if let Some(bref) = response_blob.filter(|s| !s.trim().is_empty()) {
+                    let hex = bref.strip_prefix("sha256:").unwrap_or(bref.as_str());
+                    match read_blob {
+                        Some(loader) => loader(hex),
+                        None => None,
+                    }
+                } else {
+                    None
+                }
+            } else {
+                replay_out.filter(|s| !s.trim().is_empty())
+            };
+
+            let Some(output_json) = output_json else {
+                continue;
+            };
+
+            let name = if kind == "llm" {
+                span_name
+            } else {
+                tool_name
             };
             let sequence_index = seq_raw
                 .as_deref()
                 .and_then(|s| s.trim().parse::<i64>().ok())
                 .unwrap_or(i64::MAX);
+            let seq_stored = if sequence_index == i64::MAX {
+                start_ns
+            } else {
+                sequence_index
+            };
+            let preview = Some(replay_output_preview(&output_json));
             entries.push((
                 sequence_index,
                 start_ns,
@@ -2081,12 +2170,11 @@ impl Db {
                     kind,
                     name,
                     server,
-                    sequence_index: if sequence_index == i64::MAX {
-                        start_ns
-                    } else {
-                        sequence_index
-                    },
+                    sequence_index: seq_stored,
                     output_json,
+                    enabled: true,
+                    span_id: Some(span_id),
+                    preview,
                 },
             ));
         }
@@ -2095,16 +2183,77 @@ impl Db {
     }
 
     pub fn trace_has_replay_tape(&self, trace_id: &str) -> Result<bool, String> {
-        Ok(!self.build_replay_tape(trace_id)?.is_empty())
+        Ok(!self
+            .build_replay_tape(trace_id, "tools_only", None)?
+            .is_empty())
     }
 
-    pub fn start_replay_session(&self, source_trace_id: &str) -> Result<ReplaySession, String> {
-        let tape = self.build_replay_tape(source_trace_id)?;
+    pub fn trace_has_llm_replay_tape(
+        &self,
+        trace_id: &str,
+        read_blob: Option<&dyn Fn(&str) -> Option<String>>,
+    ) -> Result<bool, String> {
+        let tape = self.build_replay_tape(trace_id, "with_llm", read_blob)?;
+        Ok(tape.iter().any(|e| e.kind == "llm"))
+    }
+
+    /// Preview tape for the Replay arm UI (does not start a session).
+    pub fn preview_replay_tape(
+        &self,
+        source_trace_id: &str,
+        mode: &str,
+        read_blob: Option<&dyn Fn(&str) -> Option<String>>,
+    ) -> Result<Vec<ReplayTapeEntry>, String> {
+        let mode = normalize_replay_mode(mode)?;
+        let tape = self.build_replay_tape(source_trace_id, mode, read_blob)?;
+        if tape.is_empty() {
+            return Err("trace has no replayable tool/MCP spans".into());
+        }
+        if mode == "with_llm" && !tape.iter().any(|e| e.kind == "llm") {
+            return Err(
+                "trace has no LLM spans with recorded responses (need full capture)"
+                    .into(),
+            );
+        }
+        Ok(tape)
+    }
+
+    pub fn start_replay_session(
+        &self,
+        source_trace_id: &str,
+        mode: &str,
+        llm_enabled_span_ids: Option<Vec<String>>,
+        read_blob: Option<&dyn Fn(&str) -> Option<String>>,
+    ) -> Result<ReplaySession, String> {
+        let mode = normalize_replay_mode(mode)?;
+        let mut tape = self.build_replay_tape(source_trace_id, mode, read_blob)?;
         if tape.is_empty() {
             return Err(
                 "trace has no tool/MCP spans with recorded replay output".into(),
             );
         }
+        if mode == "with_llm" {
+            if !tape.iter().any(|e| e.kind == "llm") {
+                return Err(
+                    "trace has no LLM spans with recorded responses (need full capture)"
+                        .into(),
+                );
+            }
+            if let Some(ref enabled_ids) = llm_enabled_span_ids {
+                let set: std::collections::HashSet<&str> =
+                    enabled_ids.iter().map(|s| s.as_str()).collect();
+                for entry in &mut tape {
+                    if entry.kind == "llm" {
+                        entry.enabled = entry
+                            .span_id
+                            .as_deref()
+                            .map(|id| set.contains(id))
+                            .unwrap_or(false);
+                    }
+                }
+            }
+        }
+
         let agent_name = {
             let conn = self.conn.lock().expect("db lock");
             conn.query_row(
@@ -2150,11 +2299,11 @@ impl Db {
               id, source_trace_id, mode, status, result_trace_id, agent_name,
               tape_json, cursor_json, diff_json, created_at, updated_at, completed_at
             ) VALUES (
-              ?1, ?2, 'tools_only', 'armed', NULL, ?3,
-              ?4, ?5, NULL, datetime('now'), datetime('now'), NULL
+              ?1, ?2, ?3, 'armed', NULL, ?4,
+              ?5, ?6, NULL, datetime('now'), datetime('now'), NULL
             )
             "#,
-            params![id, source_trace_id, agent_name, tape_json, cursor_json],
+            params![id, source_trace_id, mode, agent_name, tape_json, cursor_json],
         )
         .map_err(|e| e.to_string())?;
         drop(conn);
@@ -2235,6 +2384,11 @@ impl Db {
         let cursor = parse_cursor_json(cursor_json.as_deref());
         let consumed = cursor_consumed(&cursor);
         let tape_len = tape.len();
+        let llm_total = tape.iter().filter(|e| e.kind == "llm").count();
+        let llm_pinned = tape
+            .iter()
+            .filter(|e| e.kind == "llm" && e.enabled)
+            .count();
         Ok(Some(ReplaySession {
             id,
             source_trace_id,
@@ -2246,6 +2400,8 @@ impl Db {
             cursor,
             consumed,
             tape_len,
+            llm_pinned,
+            llm_total,
             diff_json,
             created_at,
             updated_at,
@@ -2304,17 +2460,17 @@ impl Db {
 
     /// Try to consume the next tape entry for `(kind, name, server)`.
     ///
-    /// Returns `Some(output_json)` when a recorded entry was consumed.
-    /// Completes the session when the tape is fully consumed.
+    /// Always advances the per-key cursor when a matching entry exists.
+    /// Disabled LLM entries return [`ReplayConsume::Passthrough`] (skip mocks).
     pub fn try_consume_replay(
         &self,
         kind: &str,
         name: &str,
         server: Option<&str>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<ReplayConsume, String> {
         let active = match self.get_active_replay_session()? {
             Some(s) => s,
-            None => return Ok(None),
+            None => return Ok(ReplayConsume::Miss),
         };
         let key = replay_tool_key(kind, name, server);
         let want_idx = active.cursor.get(&key).copied().unwrap_or(0);
@@ -2332,8 +2488,9 @@ impl Db {
             seen += 1;
         }
         let Some(entry) = matched else {
-            return Ok(None);
+            return Ok(ReplayConsume::Miss);
         };
+        let enabled = entry.enabled;
         let output_json = entry.output_json.clone();
 
         let mut cursor = active.cursor.clone();
@@ -2382,7 +2539,11 @@ impl Db {
         if done {
             let _ = self.finalize_replay_session(&active.id);
         }
-        Ok(Some(output_json))
+        if enabled {
+            Ok(ReplayConsume::Replay(output_json))
+        } else {
+            Ok(ReplayConsume::Passthrough)
+        }
     }
 
     /// Link result trace + compute status diff once the tape is exhausted.
@@ -2608,13 +2769,46 @@ fn map_span_row(row: &rusqlite::Row<'_>) -> Result<SpanRow, rusqlite::Error> {
         start_time_unix_nano: row.get(7)?,
         end_time_unix_nano: row.get(8)?,
         service_name: row.get(9)?,
-        mocked: row.get::<_, i64>(10)? != 0,
-        replayed: row.get::<_, i64>(11)? != 0,
+        stub: row.get(10)?,
     })
 }
 
 fn replay_tool_key(kind: &str, name: &str, server: Option<&str>) -> String {
     format!("{kind}|{name}|{}", server.unwrap_or(""))
+}
+
+fn normalize_replay_mode(mode: &str) -> Result<&'static str, String> {
+    match mode.trim() {
+        "" | "tools_only" => Ok("tools_only"),
+        "with_llm" => Ok("with_llm"),
+        other => Err(format!(
+            "invalid replay mode: {other} (expected tools_only or with_llm)"
+        )),
+    }
+}
+
+fn replay_output_preview(output_json: &str) -> String {
+    const MAX: usize = 80;
+    let text = if let Ok(v) = serde_json::from_str::<serde_json::Value>(output_json) {
+        if let Some(c) = v.get("content").and_then(|x| x.as_str()) {
+            c.to_string()
+        } else if let Some(s) = v.as_str() {
+            s.to_string()
+        } else {
+            output_json.to_string()
+        }
+    } else {
+        output_json.to_string()
+    };
+    let mut out = String::new();
+    for (i, ch) in text.chars().enumerate() {
+        if i >= MAX {
+            out.push('…');
+            break;
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn new_replay_session_id() -> String {
@@ -3278,28 +3472,151 @@ mod tests {
         let trace_id = hex::encode(vec![0xCDu8; 16]);
 
         assert!(db.trace_has_replay_tape(&trace_id).unwrap());
-        let session = db.start_replay_session(&trace_id).unwrap();
+        let session = db
+            .start_replay_session(&trace_id, "tools_only", None, None)
+            .unwrap();
         assert_eq!(session.status, "armed");
         assert_eq!(session.tape_len, 2);
         assert_eq!(session.agent_name.as_deref(), Some("replay_agent"));
 
-        let first = db
-            .try_consume_replay("tool", "lookup", None)
-            .unwrap()
-            .expect("first lookup");
-        assert_eq!(first, r#""fact-a""#);
+        match db.try_consume_replay("tool", "lookup", None).unwrap() {
+            ReplayConsume::Replay(first) => assert_eq!(first, r#""fact-a""#),
+            other => panic!("unexpected: {other:?}"),
+        }
         let running = db.get_active_replay_session().unwrap().unwrap();
         assert_eq!(running.status, "running");
         assert_eq!(running.consumed, 1);
 
-        let second = db
-            .try_consume_replay("tool", "lookup", None)
-            .unwrap()
-            .expect("second lookup");
-        assert_eq!(second, r#""fact-b""#);
+        match db.try_consume_replay("tool", "lookup", None).unwrap() {
+            ReplayConsume::Replay(second) => assert_eq!(second, r#""fact-b""#),
+            other => panic!("unexpected: {other:?}"),
+        }
         assert!(db.get_active_replay_session().unwrap().is_none());
         let done = db.get_replay_session(&session.id).unwrap().unwrap();
         assert_eq!(done.status, "completed");
         assert_eq!(done.consumed, 2);
+    }
+
+    fn replay_llm_source_request() -> ExportTraceServiceRequest {
+        let trace_id = vec![0xEEu8; 16];
+        let agent_id = vec![0x21u8; 8];
+        let llm0 = vec![0x22u8; 8];
+        let llm1 = vec![0x23u8; 8];
+        let llm2 = vec![0x24u8; 8];
+        ExportTraceServiceRequest {
+            resource_spans: vec![ResourceSpans {
+                resource: Some(Resource {
+                    attributes: vec![kv("service.name", "basic-agent")],
+                    ..Default::default()
+                }),
+                scope_spans: vec![ScopeSpans {
+                    spans: vec![
+                        Span {
+                            trace_id: trace_id.clone(),
+                            span_id: agent_id.clone(),
+                            name: "multi_llm".into(),
+                            start_time_unix_nano: 1_000,
+                            end_time_unix_nano: 9_000,
+                            attributes: vec![
+                                kv(semconv::attr::SPAN_KIND, "agent"),
+                                kv(semconv::attr::AGENT_NAME, "multi_llm"),
+                            ],
+                            ..Default::default()
+                        },
+                        Span {
+                            trace_id: trace_id.clone(),
+                            span_id: llm0,
+                            parent_span_id: agent_id.clone(),
+                            name: "complete".into(),
+                            start_time_unix_nano: 2_000,
+                            end_time_unix_nano: 3_000,
+                            attributes: vec![
+                                kv(semconv::attr::SPAN_KIND, "llm"),
+                                kv(
+                                    semconv::attr::REPLAY_OUTPUT,
+                                    r#"{"content":"one","model":"t"}"#,
+                                ),
+                                kv(semconv::attr::REPLAY_SEQUENCE_INDEX, "0"),
+                            ],
+                            ..Default::default()
+                        },
+                        Span {
+                            trace_id: trace_id.clone(),
+                            span_id: llm1,
+                            parent_span_id: agent_id.clone(),
+                            name: "complete".into(),
+                            start_time_unix_nano: 4_000,
+                            end_time_unix_nano: 5_000,
+                            attributes: vec![
+                                kv(semconv::attr::SPAN_KIND, "llm"),
+                                kv(
+                                    semconv::attr::REPLAY_OUTPUT,
+                                    r#"{"content":"two","model":"t"}"#,
+                                ),
+                                kv(semconv::attr::REPLAY_SEQUENCE_INDEX, "1"),
+                            ],
+                            ..Default::default()
+                        },
+                        Span {
+                            trace_id: trace_id.clone(),
+                            span_id: llm2,
+                            parent_span_id: agent_id,
+                            name: "complete".into(),
+                            start_time_unix_nano: 6_000,
+                            end_time_unix_nano: 7_000,
+                            attributes: vec![
+                                kv(semconv::attr::SPAN_KIND, "llm"),
+                                kv(
+                                    semconv::attr::REPLAY_OUTPUT,
+                                    r#"{"content":"three","model":"t"}"#,
+                                ),
+                                kv(semconv::attr::REPLAY_SEQUENCE_INDEX, "2"),
+                            ],
+                            ..Default::default()
+                        },
+                    ],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        }
+    }
+
+    #[test]
+    fn replay_llm_selective_passthrough_advances_cursor() {
+        let db = Db::open_in_memory().unwrap();
+        db.ingest_export(&replay_llm_source_request()).unwrap();
+        let trace_id = hex::encode(vec![0xEEu8; 16]);
+        let llm0 = hex::encode(vec![0x22u8; 8]);
+        let llm2 = hex::encode(vec![0x24u8; 8]);
+
+        // Also need a tool span for tools_only base — with_llm requires tools OR we allow llm-only?
+        // Plan: with_llm needs tools from build — currently tools_only empty fails.
+        // Our build includes tools+mcp+llm; if only llm, tape is non-empty. Good.
+
+        let session = db
+            .start_replay_session(
+                &trace_id,
+                "with_llm",
+                Some(vec![llm0, llm2]),
+                None,
+            )
+            .unwrap();
+        assert_eq!(session.llm_total, 3);
+        assert_eq!(session.llm_pinned, 2);
+
+        match db.try_consume_replay("llm", "complete", None).unwrap() {
+            ReplayConsume::Replay(s) => assert!(s.contains("one")),
+            other => panic!("expected replay one: {other:?}"),
+        }
+        match db.try_consume_replay("llm", "complete", None).unwrap() {
+            ReplayConsume::Passthrough => {}
+            other => panic!("expected passthrough for middle: {other:?}"),
+        }
+        match db.try_consume_replay("llm", "complete", None).unwrap() {
+            ReplayConsume::Replay(s) => assert!(s.contains("three")),
+            other => panic!("expected replay three: {other:?}"),
+        }
+        assert!(db.get_active_replay_session().unwrap().is_none());
     }
 }

@@ -23,6 +23,7 @@ use tokio::net::TcpListener;
 
 use crate::db::Db;
 use crate::health::Health;
+use crate::db::ReplayConsume;
 use crate::mocks::{
     replay_response_from_output, resolve_response, select_rule, ResolveRequest, ResolveResponse,
 };
@@ -344,19 +345,22 @@ async fn resolve_mock(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
-    // Deterministic Replay (Mode A) takes priority over mock rules when a
-    // session is armed/running.
+    // Deterministic Replay takes priority when a session is armed/running.
+    // Disabled LLM slots return Passthrough and skip mock rules (live provider).
     match state
         .db
         .try_consume_replay(kind, name, server.as_deref())
     {
-        Ok(Some(output_json)) => {
+        Ok(ReplayConsume::Replay(output_json)) => {
             return (
                 StatusCode::OK,
                 Json(replay_response_from_output(&output_json)),
             );
         }
-        Ok(None) => {}
+        Ok(ReplayConsume::Passthrough) => {
+            return (StatusCode::OK, Json(ResolveResponse::Passthrough));
+        }
+        Ok(ReplayConsume::Miss) => {}
         Err(err) => {
             eprintln!("[debrix/replay] resolve failed: {err}");
         }

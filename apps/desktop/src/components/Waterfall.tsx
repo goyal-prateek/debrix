@@ -115,12 +115,12 @@ export function Waterfall({
                       in flight
                     </span>
                   ) : null}
-                  {span.mocked ? (
+                  {span.stub === "mock" ? (
                     <span className="shrink-0 rounded bg-accent/20 px-1 py-0.5 text-[9px] uppercase tracking-wide text-accent">
                       mocked
                     </span>
                   ) : null}
-                  {span.replayed ? (
+                  {span.stub === "replay" ? (
                     <span className="shrink-0 rounded bg-kind-tool/30 px-1 py-0.5 text-[9px] uppercase tracking-wide text-kind-tool-fg">
                       replayed
                     </span>

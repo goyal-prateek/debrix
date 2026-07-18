@@ -10,7 +10,7 @@ pub mod settings;
 
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
-    ReplaySession, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
+    ReplaySession, ReplayTapeEntry, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
 };
 use health::{Health, HealthSnapshot};
 use mcp::{McpState, McpStatus};
@@ -153,12 +153,58 @@ fn discover_tools_from_spans(
         .map_err(|e| e.to_string())
 }
 
+fn blob_reader<'a>(
+    state: &'a IngestState,
+) -> impl Fn(&str) -> Option<String> + 'a {
+    move |sha_hex: &str| {
+        state
+            .blobs
+            .read_uncompressed(sha_hex)
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+    }
+}
+
+#[tauri::command]
+fn preview_replay_tape(
+    state: tauri::State<'_, IngestState>,
+    source_trace_id: String,
+    mode: Option<String>,
+) -> Result<Vec<ReplayTapeEntry>, String> {
+    let mode = mode.as_deref().unwrap_or("tools_only");
+    if mode == "with_llm" {
+        let settings = load_settings(&state.data_dir);
+        if !settings.advanced_replay_enabled {
+            return Err("advanced replay (Tools + LLM) is disabled".into());
+        }
+    }
+    let reader = blob_reader(&state);
+    state
+        .db
+        .preview_replay_tape(&source_trace_id, mode, Some(&reader))
+}
+
 #[tauri::command]
 fn start_replay_session(
     state: tauri::State<'_, IngestState>,
     source_trace_id: String,
+    mode: Option<String>,
+    llm_enabled_span_ids: Option<Vec<String>>,
 ) -> Result<ReplaySession, String> {
-    state.db.start_replay_session(&source_trace_id)
+    let mode = mode.as_deref().unwrap_or("tools_only");
+    if mode == "with_llm" {
+        let settings = load_settings(&state.data_dir);
+        if !settings.advanced_replay_enabled {
+            return Err("advanced replay (Tools + LLM) is disabled".into());
+        }
+    }
+    let reader = blob_reader(&state);
+    state.db.start_replay_session(
+        &source_trace_id,
+        mode,
+        llm_enabled_span_ids,
+        Some(&reader),
+    )
 }
 
 #[tauri::command]
@@ -190,6 +236,17 @@ fn trace_has_replay_tape(
     trace_id: String,
 ) -> Result<bool, String> {
     state.db.trace_has_replay_tape(&trace_id)
+}
+
+#[tauri::command]
+fn trace_has_llm_replay_tape(
+    state: tauri::State<'_, IngestState>,
+    trace_id: String,
+) -> Result<bool, String> {
+    let reader = blob_reader(&state);
+    state
+        .db
+        .trace_has_llm_replay_tape(&trace_id, Some(&reader))
 }
 
 #[tauri::command]
@@ -751,11 +808,13 @@ pub fn run() {
             delete_mock_rule,
             set_mock_rule_enabled,
             discover_tools_from_spans,
+            preview_replay_tape,
             start_replay_session,
             get_active_replay_session,
             cancel_replay_session,
             list_replay_sessions,
             trace_has_replay_tape,
+            trace_has_llm_replay_tape,
             refresh_replay_session_result,
             get_replay_session,
             db_span_count,

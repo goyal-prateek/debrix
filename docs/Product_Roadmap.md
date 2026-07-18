@@ -325,7 +325,7 @@ Per [Architecture §2.2](./Architecture_Agent_Observability_v2.md) and [Tool Moc
 
 # Phase 4 — Deterministic Replay (Week 11–14)
 
-**Status:** ✅ Complete (Mode A) · Mode B deferred to Phase 4.1 / Pro
+**Status:** ✅ Complete (Mode A + Mode B selective LLM stub)
 
 **Goal:** Replay a historical trace’s tool I/O sequence into a local agent run to reproduce bugs.
 
@@ -337,15 +337,16 @@ Per [Architecture §2.4](./Architecture_Agent_Observability_v2.md), [Replay Desi
 2. **Replay session model** in SQLite (source trace id, mode, tape, cursor, results) ✅
 3. **Replay runner** (app-orchestrated via `/mocks/resolve`) ✅
   - Feed recorded tool outputs back instead of live tools
-  - **A (shipped):** replay tools only; LLM still live
-  - **B (Phase 4.1 / Pro):** also stub LLM responses from trace
-4. **UI:** “Replay” on a trace → status → link to new run → diff summary ✅
-5. **Demo:** `examples/basic-agent/replay_run.py` ✅
+  - **A:** replay tools only; LLM still live ✅
+  - **B (4.1 / Pro surface):** stub LLM via `debrix.llm.complete` with selective pin checklist ✅
+4. **UI:** “Replay” → mode picker → optional LLM pin list → status → result run ✅
+5. **Demos:** `replay_run.py` (A), `replay_mode_b_run.py` (B) ✅
 
 **Exit criteria**
 
 - Reproduce a flaky tool-result bug with Replay A ✅
-- Clear docs on what is/isn’t deterministic in v1 ✅ ([Replay Design](./Replay_Design.md))
+- Pin a subset of LLM calls in Mode B; unpinned stay live; later pins stay aligned ✅
+- Clear docs on what is/isn’t deterministic ✅ ([Replay Design](./Replay_Design.md))
 
 ---
 
@@ -473,7 +474,7 @@ Use this as the executive view:
 | M1 Observe         | ✅      | SDK + waterfall + example            | “See the agent tree”         |
 | M2 IDE MCP         | ✅      | MCP + Cursor/Claude/Codex plugins    | “IDE fixes from the trace”   |
 | M3 Tool Mocker     | ✅      | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
-| M4 Replay          | ✅      | Tool-sequence replay (Mode A)        | “Reproduce the bug”          |
+| M4 Replay          | ✅      | Tool + selective LLM replay          | “Reproduce the bug”          |
 | M5 Failure-to-Eval | ⬜      | Eval export + smoke runner           | “Never regress this failure” |
 | M6 Early access    | ⬜      | PyPI SDK + macOS binary + docs       | “Developers can try it”      |
 | M7 Pro skeleton    | ⬜      | Limits + paywall modal               | “Path to revenue”            |

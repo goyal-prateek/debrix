@@ -17,6 +17,7 @@ import { SpanDetail } from "./components/SpanDetail";
 import { ActivityRail } from "./components/ActivityRail";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { IdeConnectionPanel } from "./components/IdeConnectionPanel";
+import { ReplayArmModal } from "./components/ReplayArmModal";
 import {
   ToolMocksPanel,
   type MockRule,
@@ -48,7 +49,9 @@ import {
   type AppSettings,
   type HealthSnapshot,
   type RelativeTimeRange,
+  type ReplayMode,
   type ReplaySession,
+  type ReplayTapeEntry,
   type SpanDetail as SpanDetailData,
   type SpanRow,
   type TimelineBucket,
@@ -100,6 +103,12 @@ function App() {
   );
   const [replayBanner, setReplayBanner] = useState<ReplaySession | null>(null);
   const [selectedHasReplayTape, setSelectedHasReplayTape] = useState(false);
+  const [selectedHasLlmTape, setSelectedHasLlmTape] = useState(false);
+  const [advancedReplayEnabled, setAdvancedReplayEnabled] = useState(true);
+  const [replayArmOpen, setReplayArmOpen] = useState(false);
+  const [replayLlmPreview, setReplayLlmPreview] = useState<ReplayTapeEntry[]>(
+    [],
+  );
   const [replayBusy, setReplayBusy] = useState(false);
   const [filters, setFilters] = useState<TraceFilters>(DEFAULT_FILTERS);
   const [traces, setTraces] = useState<TraceRow[]>([]);
@@ -171,27 +180,6 @@ function App() {
     }
   }, []);
 
-  const selectTrace = useCallback((traceId: string) => {
-    const tid = traceId.trim().toLowerCase();
-    if (!tid) return;
-    pendingSelectTraceIdRef.current = tid;
-    selectedTraceIdRef.current = tid;
-    overviewUserPinnedRef.current = false;
-    setView("observe");
-    setFilters((prev) => ({
-      ...prev,
-      timeRange: "all",
-      failedOnly: false,
-      customFromNs: null,
-      customToNs: null,
-    }));
-    setSelFromNs(null);
-    setSelToNs(null);
-    setSelectedTraceId(tid);
-    setSelectedSpanId(null);
-    setDetail(null);
-  }, []);
-
   const persistLayout = useCallback(
     (next: PanelLayout | ((prev: PanelLayout) => PanelLayout)) => {
       setLayout((prev) => {
@@ -220,6 +208,70 @@ function App() {
       setSpans([]);
     }
   }, []);
+
+  const selectTrace = useCallback(
+    (traceId: string, opts?: { preserveFilters?: boolean }) => {
+      const tid = traceId.trim().toLowerCase();
+      if (!tid) return;
+      pendingSelectTraceIdRef.current = tid;
+      selectedTraceIdRef.current = tid;
+      setView("observe");
+      if (!opts?.preserveFilters) {
+        overviewUserPinnedRef.current = false;
+        setFilters((prev) => ({
+          ...prev,
+          timeRange: "all",
+          failedOnly: false,
+          customFromNs: null,
+          customToNs: null,
+        }));
+        setSelFromNs(null);
+        setSelToNs(null);
+      }
+      setSelectedTraceId(tid);
+      setSelectedSpanId(null);
+      setDetail(null);
+      if (opts?.preserveFilters) {
+        void loadSpans(tid);
+      }
+    },
+    [loadSpans],
+  );
+
+  /** Open a result trace without resetting filters; extend custom end if needed. */
+  const openResultRun = useCallback(
+    async (traceId: string) => {
+      const tid = traceId.trim().toLowerCase();
+      if (!tid) return;
+      if (
+        filters.timeRange === "custom" &&
+        filters.customFromNs != null &&
+        filters.customToNs != null
+      ) {
+        try {
+          const rows = await invoke<SpanRow[]>("list_spans_for_trace", {
+            traceId: tid,
+          });
+          let endNs = 0;
+          for (const s of rows) {
+            if (s.endTimeUnixNano > endNs) endNs = s.endTimeUnixNano;
+          }
+          if (endNs > filters.customToNs) {
+            applyTimeRange({
+              ...filters,
+              timeRange: "custom",
+              customFromNs: filters.customFromNs,
+              customToNs: endNs,
+            });
+          }
+        } catch {
+          /* still open the trace */
+        }
+      }
+      selectTrace(tid, { preserveFilters: true });
+    },
+    [applyTimeRange, filters, selectTrace],
+  );
 
   const loadDetail = useCallback(async (spanId: string) => {
     const requestId = ++detailRequestIdRef.current;
@@ -542,39 +594,76 @@ function App() {
   useEffect(() => {
     if (!selectedTraceId) {
       setSelectedHasReplayTape(false);
+      setSelectedHasLlmTape(false);
       return;
     }
     let cancelled = false;
-    void invoke<boolean>("trace_has_replay_tape", {
-      traceId: selectedTraceId,
-    })
-      .then((ok) => {
-        if (!cancelled) setSelectedHasReplayTape(ok);
+    void Promise.all([
+      invoke<boolean>("trace_has_replay_tape", { traceId: selectedTraceId }),
+      invoke<boolean>("trace_has_llm_replay_tape", {
+        traceId: selectedTraceId,
+      }).catch(() => false),
+      invoke<AppSettings>("get_app_settings").catch(() => null),
+    ])
+      .then(([hasTools, hasLlm, settings]) => {
+        if (cancelled) return;
+        setSelectedHasReplayTape(hasTools);
+        setSelectedHasLlmTape(hasLlm);
+        if (settings) {
+          setAdvancedReplayEnabled(settings.advancedReplayEnabled ?? true);
+        }
       })
       .catch(() => {
-        if (!cancelled) setSelectedHasReplayTape(false);
+        if (!cancelled) {
+          setSelectedHasReplayTape(false);
+          setSelectedHasLlmTape(false);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, [selectedTraceId, spans]);
 
-  const startReplay = useCallback(async () => {
+  const loadLlmReplayPreview = useCallback(async () => {
     if (!selectedTraceId) return;
     setReplayBusy(true);
-    setError(null);
     try {
-      const session = await invoke<ReplaySession>("start_replay_session", {
+      const tape = await invoke<ReplayTapeEntry[]>("preview_replay_tape", {
         sourceTraceId: selectedTraceId,
+        mode: "with_llm",
       });
-      setReplaySession(session);
-      setReplayBanner(null);
+      setReplayLlmPreview(tape.filter((e) => e.kind === "llm"));
     } catch (err) {
       setError(String(err));
+      setReplayLlmPreview([]);
     } finally {
       setReplayBusy(false);
     }
   }, [selectedTraceId]);
+
+  const confirmArmReplay = useCallback(
+    async (mode: ReplayMode, llmEnabledSpanIds: string[] | null) => {
+      if (!selectedTraceId) return;
+      setReplayBusy(true);
+      setError(null);
+      try {
+        const session = await invoke<ReplaySession>("start_replay_session", {
+          sourceTraceId: selectedTraceId,
+          mode,
+          llmEnabledSpanIds,
+        });
+        setReplaySession(session);
+        setReplayBanner(null);
+        setReplayArmOpen(false);
+        setReplayLlmPreview([]);
+      } catch (err) {
+        setError(String(err));
+      } finally {
+        setReplayBusy(false);
+      }
+    },
+    [selectedTraceId],
+  );
 
   const cancelReplay = useCallback(async () => {
     if (!replaySession) return;
@@ -1060,7 +1149,11 @@ function App() {
                         >
                           {replaySession.status === "armed"
                             ? "Replay armed · re-run agent"
-                            : `Replay running · ${replaySession.consumed}/${replaySession.tapeLen} tools`}
+                            : `Replay running · ${replaySession.consumed}/${replaySession.tapeLen}`}
+                          {replaySession.mode === "with_llm" &&
+                          (replaySession.llmTotal ?? 0) > 0
+                            ? ` · LLM ${replaySession.llmPinned ?? 0}/${replaySession.llmTotal}`
+                            : ""}
                         </span>
                         <button
                           type="button"
@@ -1076,11 +1169,11 @@ function App() {
                       <button
                         type="button"
                         disabled={replayBusy || !selectedHasReplayTape}
-                        onClick={() => void startReplay()}
+                        onClick={() => setReplayArmOpen(true)}
                         className={softBtnMuted}
                         title={
                           selectedHasReplayTape
-                            ? "Replay this trace’s tool/MCP outputs into the next agent run"
+                            ? "Arm Deterministic Replay for the next agent run"
                             : "No recorded tool/MCP outputs on this trace"
                         }
                       >
@@ -1134,7 +1227,7 @@ function App() {
                           type="button"
                           onClick={() => {
                             const tid = replayBanner.resultTraceId;
-                            if (tid) selectTrace(tid);
+                            if (tid) void openResultRun(tid);
                             setReplayBanner(null);
                           }}
                           className={softBtnMuted}
@@ -1203,6 +1296,19 @@ function App() {
           </div>
         )}
       </div>
+      <ReplayArmModal
+        open={replayArmOpen}
+        hasLlmTape={selectedHasLlmTape}
+        advancedReplayEnabled={advancedReplayEnabled}
+        loading={replayBusy}
+        llmEntries={replayLlmPreview}
+        onClose={() => {
+          setReplayArmOpen(false);
+          setReplayLlmPreview([]);
+        }}
+        onConfirm={(mode, ids) => void confirmArmReplay(mode, ids)}
+        onLoadLlmPreview={loadLlmReplayPreview}
+      />
     </div>
   );
 }

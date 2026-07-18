@@ -328,9 +328,15 @@ export function TimeRangePicker({
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
   const rootRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
 
+  // Seed draft state only on open (false → true). Live mode updates
+  // viewFromNs/viewToNs every few seconds; re-syncing on those would snap the
+  // Custom tab back to Relative while the user is editing.
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     setTab(filters.timeRange === "custom" ? "custom" : "relative");
     const fromNs =
       filters.timeRange === "custom" && filters.customFromNs != null

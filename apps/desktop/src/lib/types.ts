@@ -21,10 +21,8 @@ export type SpanRow = {
   startTimeUnixNano: number;
   endTimeUnixNano: number;
   serviceName?: string | null;
-  /** True when the span result came from a Tool Mocker rule. */
-  mocked?: boolean;
-  /** True when the span result came from Deterministic Replay. */
-  replayed?: boolean;
+  /** `mock` | `replay` when the result was stubbed; omitted when live. */
+  stub?: "mock" | "replay" | null;
 }
 
 export type ReplayTapeEntry = {
@@ -33,6 +31,9 @@ export type ReplayTapeEntry = {
   server?: string | null;
   sequenceIndex: number;
   outputJson: string;
+  enabled?: boolean;
+  spanId?: string | null;
+  preview?: string | null;
 };
 
 export type ReplaySession = {
@@ -46,11 +47,15 @@ export type ReplaySession = {
   cursor: Record<string, number>;
   consumed: number;
   tapeLen: number;
+  llmPinned?: number;
+  llmTotal?: number;
   diffJson?: string | null;
   createdAt: string;
   updatedAt: string;
   completedAt?: string | null;
 };
+
+export type ReplayMode = "tools_only" | "with_llm";
 
 export type ReplayDiff = {
   summary?: string;
@@ -182,6 +187,8 @@ export type AppSettings = {
   truncateCharsPerMessage: number;
   /** Master Tool Mocker switch; per-rule enabled flags are preserved when false. */
   mocksEnabled?: boolean;
+  /** When false, Replay UI only offers tools_only (Mode A). */
+  advancedReplayEnabled?: boolean;
   otlpPort?: number;
   mcpPort?: number;
 };

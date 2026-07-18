@@ -8,17 +8,20 @@ Provider order when keys are set:
 
 On OpenRouter HTTP 402 (no credits for a paid model), falls back to Gemini if
 configured, else the stub, so the Observe demo still completes.
+
+Uses ``debrix.llm.complete`` so Deterministic Replay Mode B can stub responses.
 """
 
 from __future__ import annotations
 
 import os
 import warnings
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx
 
-from debrix import SpanKind, trace_span
+from debrix.llm import complete as debrix_complete
 
 DEFAULT_OPENROUTER_MODEL = os.environ.get("DEBRIX_DEMO_MODEL", "openrouter/free")
 DEFAULT_GEMINI_MODEL = os.environ.get(
@@ -38,17 +41,13 @@ DEFAULT_MODEL = DEFAULT_OPENROUTER_MODEL
 
 def complete(messages: list[dict[str, Any]], *, model: str | None = None) -> str:
     """Run one model call inside an ``llm`` span with opt-in payloads."""
-    with trace_span("complete", kind=SpanKind.LLM) as span:
-        span.record_messages(messages)
-        content, usage, used_model = _complete_with_provider(messages, model=model)
-        span.record_response(
-            {
-                "content": content,
-                "model": used_model,
-                "usage": usage,
-            }
-        )
-        return content
+
+    def _call(
+        msgs: Sequence[Mapping[str, Any]],
+    ) -> tuple[str, dict[str, int], str]:
+        return _complete_with_provider(list(msgs), model=model)
+
+    return debrix_complete(messages, name="complete", call=_call)
 
 
 def _complete_with_provider(

@@ -4,7 +4,7 @@
 1. Start Debrix desktop (OTLP on :17418).
 2. Run this script once — Observe the ``replay_agent`` trace with tool spans.
 3. In Debrix Observe: select that trace → **Replay** (session armed).
-4. Run this script again. Tool outputs come from the tape (``debrix.replayed``);
+4. Run this script again. Tool outputs come from the tape (``debrix.stub=replay``);
    the LLM stays live. The waterfall shows a **replayed** badge on tools.
 
 Without Replay, the second run's ``unstable_lookup("otlp")`` returns a different

@@ -44,6 +44,10 @@ fn default_mocks_enabled() -> bool {
     true
 }
 
+fn default_advanced_replay_enabled() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -60,6 +64,10 @@ pub struct AppSettings {
     /// passthrough; per-rule `enabled` flags are preserved.
     #[serde(default = "default_mocks_enabled")]
     pub mocks_enabled: bool,
+    /// Pro surface: allow Mode B (`with_llm`) Deterministic Replay.
+    /// Default true until Phase 7 paywall; when false UI only offers tools_only.
+    #[serde(default = "default_advanced_replay_enabled")]
+    pub advanced_replay_enabled: bool,
 }
 
 impl Default for AppSettings {
@@ -70,6 +78,7 @@ impl Default for AppSettings {
             otlp_port: default_otlp_port(),
             mcp_port: default_mcp_port(),
             mocks_enabled: true,
+            advanced_replay_enabled: true,
         }
     }
 }
