@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Check, Copy } from "lucide-react";
 import { formatDurationNs } from "../lib/time";
 import {
   STATUS_ERROR,
@@ -7,10 +8,19 @@ import {
   type SpanDetail as SpanDetailData,
 } from "../lib/types";
 
+export type AddMockFromSpan = {
+  kind: "tool" | "mcp";
+  name: string;
+  server?: string;
+  matchArgsText?: string;
+  resultText?: string;
+};
+
 type Props = {
   detail: SpanDetailData | null;
   loading: boolean;
   onClose: () => void;
+  onAddMock?: (prefill: AddMockFromSpan) => void;
 };
 
 const PRETTY_KEYS = new Set([
@@ -59,17 +69,51 @@ function Pill({
   value: string;
   mono?: boolean;
 }) {
+  const [hovering, setHovering] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    };
+  }, []);
+
   return (
     <button
       type="button"
-      title={`Copy ${label}`}
-      onClick={() => void copyText(value)}
-      className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-border-hover hover:text-fg"
+      title={copied ? "Copied" : `Copy ${label}`}
+      onMouseEnter={() => setHovering(true)}
+      onMouseLeave={() => {
+        setHovering(false);
+        setCopied(false);
+        if (copiedTimer.current) {
+          clearTimeout(copiedTimer.current);
+          copiedTimer.current = null;
+        }
+      }}
+      onClick={() => {
+        void copyText(value);
+        setCopied(true);
+        if (copiedTimer.current) clearTimeout(copiedTimer.current);
+        copiedTimer.current = setTimeout(() => setCopied(false), 1500);
+      }}
+      className="relative inline-flex max-w-full items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-border-hover hover:text-fg"
     >
       <span className="shrink-0 opacity-70">{label}</span>
       <span className={`min-w-0 truncate ${mono ? "font-mono" : ""}`}>
         {value}
       </span>
+      {(hovering || copied) && (
+        <span className="absolute inset-0 flex items-center justify-center gap-1 rounded bg-surface/50 text-fg backdrop-blur-sm">
+          {copied ? (
+            <Check size={12} strokeWidth={2} className="shrink-0 text-accent" />
+          ) : (
+            <Copy size={12} strokeWidth={1.75} className="shrink-0" />
+          )}
+          <span className="shrink-0">{copied ? "copied" : "copy"}</span>
+        </span>
+      )}
     </button>
   );
 }
@@ -111,9 +155,7 @@ function PayloadSection({
 
   // Only fetch blob when we don't already have a full inline body (small payloads).
   const needsBlob =
-    Boolean(blobRef) &&
-    !full &&
-    (!legacy || truncated === "true");
+    Boolean(blobRef) && !full && (!legacy || truncated === "true");
 
   const loadFull = async () => {
     if (!blobRef) return;
@@ -181,13 +223,42 @@ function PayloadSection({
   );
 }
 
-export function SpanDetail({ detail, loading, onClose }: Props) {
+function buildAddMockPrefill(
+  span: SpanDetailData["span"],
+  attributes: { key: string; value: string }[],
+): AddMockFromSpan | null {
+  const kindRaw = span.debrixKind ?? attr(attributes, "debrix.span.kind");
+  if (kindRaw !== "tool" && kindRaw !== "mcp") return null;
+  const name =
+    attr(attributes, "debrix.tool.name") ||
+    attr(attributes, "debrix.mcp.tool") ||
+    span.name;
+  if (!name.trim()) return null;
+  const server = attr(attributes, "debrix.mcp.server");
+  const input = attr(attributes, "debrix.replay.input");
+  const output = attr(attributes, "debrix.replay.output");
+  let matchArgsText: string | undefined;
+  if (input) {
+    try {
+      matchArgsText = JSON.stringify(JSON.parse(input), null, 2);
+    } catch {
+      matchArgsText = input;
+    }
+  }
+  return {
+    kind: kindRaw,
+    name,
+    server: kindRaw === "mcp" ? server : undefined,
+    matchArgsText,
+    resultText: output,
+  };
+}
+
+export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
   const [tab, setTab] = useState<"details" | "raw">("details");
 
   if (loading) {
-    return (
-      <div className="px-4 py-6 text-sm text-muted">Loading…</div>
-    );
+    return <div className="px-4 py-6 text-sm text-muted">Loading…</div>;
   }
 
   if (!detail) {
@@ -214,6 +285,7 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
   const { span, attributes, events } = detail;
   const duration = span.endTimeUnixNano - span.startTimeUnixNano;
   const errorSummary = attributes.find((a) => a.key === "debrix.error.summary");
+  const mockPrefill = buildAddMockPrefill(span, attributes);
 
   const messageKeys = new Set([
     "debrix.messages",
@@ -240,15 +312,29 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-medium text-fg">
-            {span.name}
-          </h2>
+          <h2 className="truncate text-sm font-medium text-fg">{span.name}</h2>
           <p className="mt-0.5 text-[10px] uppercase tracking-wider text-muted">
             {span.debrixKind ?? "span"} · {statusLabel(span.statusCode)} ·{" "}
             {formatDurationNs(duration)}
+            {span.mocked || attr(attributes, "debrix.mocked") === "true"
+              ? " · mocked"
+              : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {mockPrefill &&
+          onAddMock &&
+          !span.mocked &&
+          attr(attributes, "debrix.mocked") !== "true" ? (
+            <button
+              type="button"
+              onClick={() => onAddMock(mockPrefill)}
+              className="rounded border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] text-fg hover:bg-accent/20"
+              title="Create a Tool Mock from this span"
+            >
+              Add mock
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => void copyText(span.spanId)}
@@ -268,9 +354,21 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
         </div>
       </div>
 
+      {span.mocked || attr(attributes, "debrix.mocked") === "true" ? (
+        <div className="border-b border-accent/30 bg-accent/10 px-3 py-2 text-xs text-fg">
+          Result from a Tool Mocker rule (not the real implementation).
+          {attr(attributes, "debrix.replay.output") ? (
+            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted">
+              {attr(attributes, "debrix.replay.output")}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap gap-1.5 border-b border-border px-3 py-2">
-        {span.debrixKind ? (
-          <Pill label="kind" value={span.debrixKind} />
+        {span.debrixKind ? <Pill label="kind" value={span.debrixKind} /> : null}
+        {span.mocked || attr(attributes, "debrix.mocked") === "true" ? (
+          <Pill label="mocked" value="true" />
         ) : null}
         {span.serviceName ? (
           <Pill label="service" value={span.serviceName} />
@@ -309,10 +407,14 @@ export function SpanDetail({ detail, loading, onClose }: Props) {
         ) : (
           <>
             {span.statusMessage ? (
-              <p className="mb-3 text-sm text-danger-fg/90">{span.statusMessage}</p>
+              <p className="mb-3 text-sm text-danger-fg/90">
+                {span.statusMessage}
+              </p>
             ) : null}
             {errorSummary ? (
-              <p className="mb-3 text-sm text-danger-fg">{errorSummary.value}</p>
+              <p className="mb-3 text-sm text-danger-fg">
+                {errorSummary.value}
+              </p>
             ) : null}
 
             <PayloadSection

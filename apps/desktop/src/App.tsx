@@ -16,6 +16,12 @@ import { SpanDetail } from "./components/SpanDetail";
 import { ActivityRail } from "./components/ActivityRail";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { IdeConnectionPanel } from "./components/IdeConnectionPanel";
+import {
+  ToolMocksPanel,
+  type MockRule,
+  type MockRulePrefill,
+} from "./components/ToolMocksPanel";
+import type { AddMockFromSpan } from "./components/SpanDetail";
 import { parseDebrixDeepLink } from "./lib/deepLink";
 import type { PortsStatus } from "./lib/ports";
 import {
@@ -36,6 +42,7 @@ import {
   timeRangeToWindowMs,
 } from "./lib/time";
 import {
+  type AppSettings,
   type HealthSnapshot,
   type SpanDetail as SpanDetailData,
   type SpanRow,
@@ -43,6 +50,15 @@ import {
   type TraceFilters,
   type TraceRow,
 } from "./lib/types";
+
+function mocksBadgeFrom(
+  mocksEnabled: boolean,
+  rules: { enabled: boolean }[],
+): string {
+  const enabledCount = rules.filter((r) => r.enabled).length;
+  if (!mocksEnabled || enabledCount === 0) return "OFF";
+  return String(enabledCount);
+}
 
 const DEFAULT_FILTERS: TraceFilters = {
   agentName: "",
@@ -64,7 +80,11 @@ function boundedViewWindow(range: Exclude<TraceFilters["timeRange"], "all">): {
 }
 
 function App() {
-  const [view, setView] = useState<"observe" | "memory" | "ide">("observe");
+  const [view, setView] = useState<"observe" | "memory" | "ide" | "mocks">(
+    "observe",
+  );
+  const [mockPrefill, setMockPrefill] = useState<MockRulePrefill | null>(null);
+  const [mocksBadge, setMocksBadge] = useState("OFF");
   const [filters, setFilters] = useState<TraceFilters>(DEFAULT_FILTERS);
   const [traces, setTraces] = useState<TraceRow[]>([]);
   const [spans, setSpans] = useState<SpanRow[]>([]);
@@ -347,6 +367,20 @@ function App() {
     };
   }, [selectTrace]);
 
+  const refreshMocksBadge = useCallback(async () => {
+    try {
+      const [settings, rules] = await Promise.all([
+        invoke<AppSettings>("get_app_settings"),
+        invoke<MockRule[]>("list_mock_rules"),
+      ]);
+      setMocksBadge(
+        mocksBadgeFrom(settings.mocksEnabled ?? true, rules),
+      );
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   useEffect(() => {
     const tick = () => {
       void invoke<HealthSnapshot>("ingest_health")
@@ -355,11 +389,12 @@ function App() {
       void invoke<PortsStatus>("ports_status")
         .then(setPorts)
         .catch(() => undefined);
+      void refreshMocksBadge();
     };
     tick();
     const id = window.setInterval(tick, 3000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [refreshMocksBadge]);
 
   // Live: slide overview to "now" for 15m/1h; for `all` just re-query unbound.
   useEffect(() => {
@@ -420,10 +455,18 @@ function App() {
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&
-        (e.key === "1" || e.key === "2" || e.key === "3")
+        (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4")
       ) {
         e.preventDefault();
-        setView(e.key === "1" ? "observe" : e.key === "2" ? "memory" : "ide");
+        setView(
+          e.key === "1"
+            ? "observe"
+            : e.key === "2"
+              ? "memory"
+              : e.key === "3"
+                ? "ide"
+                : "mocks",
+        );
         return;
       }
       if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -451,6 +494,7 @@ function App() {
         view={view}
         onViewChange={setView}
         payloadsBytes={health?.payloadsBytes ?? 0}
+        mocksBadge={mocksBadge}
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -464,7 +508,9 @@ function App() {
                   ? "Observe"
                   : view === "memory"
                     ? "Memory"
-                    : "IDE"}
+                    : view === "ide"
+                      ? "IDE"
+                      : "Tool Mocks"}
               </span>
             </h1>
           </div>
@@ -622,6 +668,19 @@ function App() {
             className="min-h-0 flex-1"
           >
             <IdeConnectionPanel highlightPorts={highlightPorts} />
+          </div>
+        ) : view === "mocks" ? (
+          <div
+            id="panel-mocks"
+            role="tabpanel"
+            aria-labelledby="tab-mocks"
+            className="min-h-0 flex-1"
+          >
+            <ToolMocksPanel
+              prefill={mockPrefill}
+              onPrefillConsumed={() => setMockPrefill(null)}
+              onMocksChanged={refreshMocksBadge}
+            />
           </div>
         ) : (
           <div
@@ -824,6 +883,18 @@ function App() {
                       onClose={() =>
                         persistLayout({ ...layout, rightCollapsed: true })
                       }
+                      onAddMock={(from: AddMockFromSpan) => {
+                        setMockPrefill({
+                          kind: from.kind,
+                          name: from.name,
+                          server: from.server,
+                          matchArgsText: from.matchArgsText,
+                          mode: "fixed",
+                          resultText: from.resultText ?? '""',
+                          startDirty: true,
+                        });
+                        setView("mocks");
+                      }}
                     />
                   </section>
                 </>

@@ -40,6 +40,10 @@ impl CaptureMessages {
     }
 }
 
+fn default_mocks_enabled() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -52,6 +56,10 @@ pub struct AppSettings {
     /// MCP listen port (defaults from `packages/ports.json`).
     #[serde(default = "default_mcp_port")]
     pub mcp_port: u16,
+    /// Master switch for Tool Mocker. When false, `/mocks/resolve` always
+    /// passthrough; per-rule `enabled` flags are preserved.
+    #[serde(default = "default_mocks_enabled")]
+    pub mocks_enabled: bool,
 }
 
 impl Default for AppSettings {
@@ -61,6 +69,7 @@ impl Default for AppSettings {
             truncate_chars_per_message: 512,
             otlp_port: default_otlp_port(),
             mcp_port: default_mcp_port(),
+            mocks_enabled: true,
         }
     }
 }

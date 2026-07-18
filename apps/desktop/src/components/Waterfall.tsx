@@ -105,6 +105,11 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
                       in flight
                     </span>
                   ) : null}
+                  {span.mocked ? (
+                    <span className="shrink-0 rounded bg-accent/20 px-1 py-0.5 text-[9px] uppercase tracking-wide text-accent">
+                      mocked
+                    </span>
+                  ) : null}
                 </div>
                 <div className="relative h-3 rounded bg-surface-hover">
                   <div

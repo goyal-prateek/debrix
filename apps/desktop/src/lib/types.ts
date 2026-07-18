@@ -21,6 +21,8 @@ export type SpanRow = {
   startTimeUnixNano: number;
   endTimeUnixNano: number;
   serviceName?: string | null;
+  /** True when the span result came from a Tool Mocker rule. */
+  mocked?: boolean;
 };
 
 export type AttributeRow = {
@@ -117,6 +119,10 @@ export type CaptureMessages = "full" | "preview" | "off";
 export type AppSettings = {
   captureMessages: CaptureMessages;
   truncateCharsPerMessage: number;
+  /** Master Tool Mocker switch; per-rule enabled flags are preserved when false. */
+  mocksEnabled?: boolean;
+  otlpPort?: number;
+  mcpPort?: number;
 };
 
 export function formatBytes(n: number): string {

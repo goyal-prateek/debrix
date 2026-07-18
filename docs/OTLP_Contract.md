@@ -18,6 +18,7 @@
 | Protocol | OTLP/HTTP |
 | Traces path | `POST /v1/traces` |
 | Payloads path | `POST /v1/payloads` |
+| Tool Mocker path | `POST /mocks/resolve` (same port; see [Tool Mocker Design](./Tool_Mocker_Design.md) §9) |
 | Full traces URL | `http://127.0.0.1:17418/v1/traces` |
 | Full payloads URL | `http://127.0.0.1:17418/v1/payloads` |
 

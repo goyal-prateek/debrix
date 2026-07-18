@@ -288,7 +288,7 @@ Free: last N traces readable via MCP + basic filters. Future Pro: longer retenti
 
 # Phase 3 — Tool Mocker (Local + MCP) (Week 8–11)
 
-**Status:** ⬜ Not started
+**Status:** ✅ Complete
 
 **Goal:** Safely simulate local-tool and MCP edge cases from the desktop UI without hitting real implementations or live servers.
 
@@ -299,15 +299,17 @@ Per [Architecture §2.2](./Architecture_Agent_Observability_v2.md) and [Tool Moc
 1. **Define interception model** (unified rule engine)
   - Local tools (codebase functions via `@trace_tool`) and MCP tools (via Debrix-aware client)
   - Mock rules: fixed response, delay, error/timeout, partial failure
+  - Optional **argument subset matchers** (most-specific wins; `{}` = wildcard)
 2. **SDK / runtime hooks**
   - **Local first:** mock check inside `@trace_tool` (decorator is the interceptor)
   - **MCP:** `MockableClient` (or equivalent) in SDK + example; full transparent proxy can wait
 3. **Desktop UI** (“Tool Mocks” panel)
   - Per-tool mock toggle (local + MCP)
-  - Edit mock payload / error type
+  - Edit mock payload / error type / match args
   - See which calls were mocked on the waterfall (badge on span)
 4. **Demo**
   - Mock local tool or MCP/DB timeout → agent retry/fallback visible in waterfall → IDE can explain behavior
+  - Scripts: `examples/basic-agent/mock_chaos_run.py`, `examples/mcp-mock-demo/`
 
 **Exit criteria**
 
@@ -470,7 +472,7 @@ Use this as the executive view:
 | M0 Foundation      | ✅      | Tauri + SQLite + OTLP ingest         | “Span in DB”                 |
 | M1 Observe         | ✅      | SDK + waterfall + example            | “See the agent tree”         |
 | M2 IDE MCP         | ✅      | MCP + Cursor/Claude/Codex plugins    | “IDE fixes from the trace”   |
-| M3 Tool Mocker     | ⬜      | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
+| M3 Tool Mocker     | ✅      | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
 | M4 Replay          | ⬜      | Tool-sequence replay                 | “Reproduce the bug”          |
 | M5 Failure-to-Eval | ⬜      | Eval export + smoke runner           | “Never regress this failure” |
 | M6 Early access    | ⬜      | PyPI SDK + macOS binary + docs       | “Developers can try it”      |

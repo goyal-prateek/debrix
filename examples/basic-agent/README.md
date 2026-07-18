@@ -64,6 +64,17 @@ uv run python fail_run.py
 
 In Debrix, enable **Failed only** to filter to this run.
 
+## Tool Mocker chaos (Phase 3)
+
+1. In Debrix → **Tool Mocks** (⌘4): mock `lookup` with match args `{"topic":"otlp"}`, mode **Timeout**
+2. Run:
+
+```bash
+uv run python mock_chaos_run.py
+```
+
+Waterfall shows a mocked ERROR on `lookup(otlp)`, then a live fallback `lookup(debrix)`. Ask Cursor (Debrix MCP) to explain the recovery.
+
 ## Briefing agent (live LLM)
 
 Needs `GEMINI_API_KEY` or `OPENROUTER_API_KEY`. Useful for Cursor + Debrix MCP
@@ -83,4 +94,4 @@ uv run python briefing_run.py
 | `src/basic_agent/agent.py` | Happy-path `@trace_agent` |
 | `src/basic_agent/failing.py` | Intentional tool-crash agent |
 | `src/basic_agent/briefing.py` | Product briefing agent (live LLM) |
-| `run.py` / `fail_run.py` / `briefing_run.py` | CLI entrypoints |
+| `run.py` / `fail_run.py` / `briefing_run.py` / `mock_chaos_run.py` | CLI entrypoints |

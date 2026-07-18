@@ -1,12 +1,14 @@
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { formatBytes } from "../lib/types";
 
-export type AppView = "observe" | "memory" | "ide";
+export type AppView = "observe" | "memory" | "ide" | "mocks";
 
 type Props = {
   view: AppView;
   onViewChange: (view: AppView) => void;
   payloadsBytes: number;
+  /** "OFF" when master paused / no enabled rules; else enabled-rule count. */
+  mocksBadge?: string;
 };
 
 function compactBytes(n: number): string {
@@ -97,7 +99,32 @@ function IdeIcon() {
   );
 }
 
-export function ActivityRail({ view, onViewChange, payloadsBytes }: Props) {
+function MocksIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M12 3l7 4v6c0 4-3 7-7 8-4-1-7-4-7-8V7l7-4z" />
+      <path d="M9.5 12h5" />
+      <path d="M12 9.5v5" />
+    </svg>
+  );
+}
+
+export function ActivityRail({
+  view,
+  onViewChange,
+  payloadsBytes,
+  mocksBadge = "OFF",
+}: Props) {
   const diskLabel = compactBytes(payloadsBytes);
 
   return (
@@ -183,6 +210,35 @@ export function ActivityRail({ view, onViewChange, payloadsBytes }: Props) {
           }
         >
           <IdeIcon />
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          id="tab-mocks"
+          aria-selected={view === "mocks"}
+          aria-controls="panel-mocks"
+          title={
+            mocksBadge === "OFF"
+              ? "Tool Mocks — paused or none enabled (⌘4)"
+              : `Tool Mocks — ${mocksBadge} enabled (⌘4)`
+          }
+          aria-label={
+            mocksBadge === "OFF"
+              ? "Tool Mocks, off"
+              : `Tool Mocks, ${mocksBadge} enabled`
+          }
+          onClick={() => onViewChange("mocks")}
+          className={
+            view === "mocks"
+              ? "activity-rail-item activity-rail-item-active"
+              : "activity-rail-item"
+          }
+        >
+          <MocksIcon />
+          <span className="mt-0.5 max-w-[36px] truncate text-[9px] leading-none text-muted">
+            {mocksBadge}
+          </span>
         </button>
       </div>
 
