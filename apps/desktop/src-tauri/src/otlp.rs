@@ -2,6 +2,7 @@
 //!
 //! - `POST /v1/traces` — queue-then-ACK span metadata ingest
 //! - `POST /v1/payloads` — content-addressed conversation blobs
+//! - `POST /mocks/resolve` — Tool Mocker rule resolution for the SDK
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use axum::Router;
+use axum::{Json, Router};
 use opentelemetry_proto::tonic::collector::trace::v1::{
     ExportTraceServiceRequest, ExportTraceServiceResponse,
 };
@@ -22,6 +23,7 @@ use tokio::net::TcpListener;
 
 use crate::db::Db;
 use crate::health::Health;
+use crate::mocks::{resolve_response, select_rule, ResolveRequest, ResolveResponse};
 use crate::payloads::{gunzip, BlobStore, DEFAULT_MAX_PAYLOAD_BYTES};
 use crate::ports::{is_addr_in_use, socket_addr, PortsState, ServerHandles};
 
@@ -322,6 +324,45 @@ async fn export_payload(
     }
 }
 
+async fn resolve_mock(
+    State(state): State<IngestState>,
+    Json(req): Json<ResolveRequest>,
+) -> impl IntoResponse {
+    let kind = req.kind.trim();
+    let name = req.name.trim();
+    if kind.is_empty() || name.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ResolveResponse::Passthrough),
+        );
+    }
+    let settings = crate::settings::load_settings(&state.data_dir);
+    if !settings.mocks_enabled {
+        return (StatusCode::OK, Json(ResolveResponse::Passthrough));
+    }
+    let server = req
+        .server
+        .as_ref()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    match state
+        .db
+        .list_enabled_mock_rules(kind, name, server.as_deref())
+    {
+        Ok(rules) => {
+            let selected = select_rule(&rules, req.arguments.as_ref());
+            (StatusCode::OK, Json(resolve_response(selected)))
+        }
+        Err(err) => {
+            eprintln!("[debrix/mocks] resolve failed: {err}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ResolveResponse::Passthrough),
+            )
+        }
+    }
+}
+
 /// Build the OTLP/HTTP router.
 pub fn router(state: IngestState) -> Router {
     Router::new()
@@ -333,13 +374,16 @@ pub fn router(state: IngestState) -> Router {
             "/v1/payloads",
             post(export_payload).layer(DefaultBodyLimit::max(PAYLOADS_BODY_LIMIT)),
         )
+        .route("/mocks/resolve", post(resolve_mock))
         .with_state(state)
 }
 
 /// Bind and serve OTLP/HTTP until the future is dropped / process exits.
 pub async fn serve(addr: SocketAddr, state: IngestState) -> Result<(), std::io::Error> {
     let listener = TcpListener::bind(addr).await?;
-    println!("[debrix/otlp] listening on http://{addr}/v1/traces and /v1/payloads");
+    println!(
+        "[debrix/otlp] listening on http://{addr}/v1/traces, /v1/payloads, /mocks/resolve"
+    );
     axum::serve(listener, router(state)).await
 }
 
@@ -363,7 +407,9 @@ pub fn spawn_receiver(
         match TcpListener::bind(addr).await {
             Ok(listener) => {
                 ports.set_otlp(gen, port, true, false, None);
-                println!("[debrix/otlp] listening on http://{addr}/v1/traces and /v1/payloads");
+                println!(
+                    "[debrix/otlp] listening on http://{addr}/v1/traces, /v1/payloads, /mocks/resolve"
+                );
                 if let Err(err) = axum::serve(listener, router(state)).await {
                     // Aborted tasks often surface as errors — ignore if superseded.
                     if gen == ports.otlp_gen() {

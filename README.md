@@ -84,9 +84,9 @@ PyPI releases: tag `v*` on [debrix-sdk](https://github.com/goyal-prateek/debrix-
 
 ## Status
 
-Phase 0 — Foundation ✅ · Phase 1 — Observe ✅ · Phase 2 — IDE MCP + IDE plugins ✅
+Phase 0 — Foundation ✅ · Phase 1 — Observe ✅ · Phase 2 — IDE MCP + IDE plugins ✅ · Phase 3 — Tool Mocker ✅
 
-Next up: Phase 3 — Tool Mocker.
+Next up: Phase 4 — Deterministic Replay.
 
 ### OTLP → SQLite smoke test (receiver only)
 

@@ -1,6 +1,6 @@
 # Tool Mocker Design (Local Tools + MCP)
 
-**Status:** Design for Phase 3 (roadmap). Product UI may still say “MCP Mocker”; the system is a unified **Tool Mocker**.
+**Status:** Implemented (Phase 3). Product UI: **Tool Mocks**. Unified rule engine for local `@trace_tool` + `MockableClient`.
 
 > **Doc map**
 >
@@ -126,15 +126,19 @@ Stored in the desktop app (SQLite or equivalent); resolved over a small localhos
 | Mode | Behavior |
 | ---- | -------- |
 | **Fixed response** | Return canned string/JSON as the tool result |
-| **Delay** | Sleep N ms, then fixed response or real call |
 | **Error / timeout** | Raise or return tool/MCP error (`timeout`, failure, malformed) |
 | **Partial failure** | Success-shaped body that is truncated, wrong, or incomplete |
 
-**Matching (v1, keep simple)**
+Optional **`delay_ms`** applies to any mode (sleep before return/raise). There is no separate “delay” mode — legacy `mode=delay` rows migrate to `fixed`.
+
+**Master switch:** app setting `mocks_enabled` (default on). When off, `/mocks/resolve` always passthrough; per-rule `enabled` flags are unchanged.
+
+**Matching (v1)**
 
 - Primary key: tool name (local) or `server + tool` (MCP).
-- Optional: argument matchers later (exact / subset); not required for the portfolio demo.
-- Toggle per tool: enabled / disabled without deleting the rule.
+- Optional `match_args` JSON object: **subset equality** (every matcher key must equal the call arg; extra call args ignored). Empty/`{}` = wildcard.
+- Resolution: most-specific subset match wins; else wildcard; else passthrough. Multiple rules per tool allowed.
+- Toggle per rule: enabled / disabled without deleting.
 
 **UX helpers**
 
@@ -172,29 +176,32 @@ Do not build a second stub system for replay. Record tool/MCP I/O on spans in Ph
 
 ------------------------------------------------------------------------
 
-# 9. App ↔ SDK Contract (sketch)
+# 9. App ↔ SDK Contract
 
-Exact ports/paths can land with Phase 3 implementation; conceptual contract:
+Resolve shares the OTLP HTTP port (`:17418` by default):
 
 ```text
-SDK  →  GET/POST  Debrix localhost  /mocks/resolve
+SDK  →  POST  http://127.0.0.1:17418/mocks/resolve
         body: { kind: "tool"|"mcp", name, server?, arguments }
-        ←  { action: "passthrough" }
-           | { action: "mock", delay_ms?, result? | error? }
+        ←  { "action": "passthrough" }
+           | { "action": "mock", rule_id?, delay_ms?, result?, error?: { kind, message } }
 ```
 
-- If Debrix is down or times out resolving: **passthrough** (never block the agent on the debugger).
+- If Debrix is down or times out resolving (~200ms): **passthrough** (never block the agent on the debugger).
 - Emit OTLP spans regardless of mock vs live (OTLP to `:17418` unchanged).
+- CRUD for rules is via Tauri commands (`list_mock_rules`, `upsert_mock_rule`, …), not this HTTP surface.
 
 ------------------------------------------------------------------------
 
 # 10. Phase 3 Build Order (aligned with roadmap)
 
-1. Rule store + resolve API in the Tauri app.
-2. `@trace_tool` mock check (local tools first — highest demo leverage).
-3. `MockableClient` for MCP in SDK + example.
+**Shipped:**
+
+1. Rule store + `POST /mocks/resolve` in the Tauri app (OTLP port).
+2. `@trace_tool` mock check (local tools).
+3. `MockableClient` for MCP in SDK + `examples/mcp-mock-demo`.
 4. Tool Mocks UI + waterfall `mocked` badge.
-5. Demo: mock local tool timeout / MCP DB timeout → retry/fallback in waterfall → IDE explains via Phase 2 MCP.
+5. Demo: `examples/basic-agent/mock_chaos_run.py` (arg-specific timeout → fallback).
 
 **Exit criteria**
 

@@ -21,6 +21,8 @@ export type SpanRow = {
   startTimeUnixNano: number;
   endTimeUnixNano: number;
   serviceName?: string | null;
+  /** True when the span result came from a Tool Mocker rule. */
+  mocked?: boolean;
 };
 
 export type AttributeRow = {
@@ -47,12 +49,28 @@ export type TimelineBucket = {
   errorCount: number;
 };
 
-export type TimeRange = "all" | "15m" | "1h";
+export type RelativeTimeRange =
+  | "5m"
+  | "15m"
+  | "30m"
+  | "1h"
+  | "6h"
+  | "12h"
+  | "1d"
+  | "2d"
+  | "7d"
+  | "14d"
+  | "30d";
+
+export type TimeRange = RelativeTimeRange | "all" | "custom";
 
 export type TraceFilters = {
   agentName: string;
   timeRange: TimeRange;
   failedOnly: boolean;
+  /** Absolute bounds when `timeRange === "custom"`. */
+  customFromNs: number | null;
+  customToNs: number | null;
 };
 
 export type WaterfallNode = {
@@ -117,6 +135,10 @@ export type CaptureMessages = "full" | "preview" | "off";
 export type AppSettings = {
   captureMessages: CaptureMessages;
   truncateCharsPerMessage: number;
+  /** Master Tool Mocker switch; per-rule enabled flags are preserved when false. */
+  mocksEnabled?: boolean;
+  otlpPort?: number;
+  mcpPort?: number;
 };
 
 export function formatBytes(n: number): string {

@@ -26,6 +26,7 @@ type Props = {
   selToNs: number | null;
   onSelectionChange: (fromNs: number | null, toNs: number | null) => void;
   liveEnabled: boolean;
+  onClearSelection?: () => void;
 };
 
 type DragMode = "move" | "resize-start" | "resize-end" | "create";
@@ -57,9 +58,11 @@ function clamp(n: number, min: number, max: number): number {
 function axisTicks(fromNs: number, toNs: number): number[] {
   const span = Math.max(toNs - fromNs, 1);
   const spanMs = span / 1_000_000;
+  const day = 24 * 60 * 60 * 1000;
   const niceMs = [
     1_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000,
-    1_800_000, 3_600_000,
+    1_800_000, 3_600_000, 3 * 3_600_000, 6 * 3_600_000, 12 * 3_600_000, day,
+    2 * day, 7 * day, 14 * day, 30 * day,
   ];
   let stepMs = niceMs[0];
   for (const candidate of niceMs) {
@@ -74,6 +77,7 @@ function axisTicks(fromNs: number, toNs: number): number[] {
   const ticks: number[] = [];
   for (let t = first; t < toNs; t += stepNs) {
     ticks.push(t);
+    if (ticks.length > 12) break;
   }
   return ticks;
 }
@@ -92,6 +96,7 @@ export function TimelineHistogram({
   selToNs,
   onSelectionChange,
   liveEnabled,
+  onClearSelection,
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -153,11 +158,9 @@ export function TimelineHistogram({
   };
 
   const zoomView = (factor: number, aroundNs: number) => {
-    const newSpan = clamp(
-      viewSpan * factor,
-      5_000_000_000,
-      24 * 60 * 60 * 1_000_000_000,
-    );
+    // Allow multi-day All windows (old hard cap at 24h caused snap/flicker).
+    const maxSpan = 90 * 24 * 60 * 60 * 1_000_000_000;
+    const newSpan = clamp(viewSpan * factor, 5_000_000_000, maxSpan);
     const ratio = (aroundNs - viewFromNs) / viewSpan;
     const nextFrom = aroundNs - ratio * newSpan;
     const nextTo = nextFrom + newSpan;
@@ -353,20 +356,31 @@ export function TimelineHistogram({
         <button
           type="button"
           onClick={onToggleCollapsed}
-          className="text-[11px] text-muted hover:text-fg"
+          className="cursor-pointer text-[11px] text-muted transition-colors duration-150 hover:text-fg"
         >
-          {collapsed ? "Show timeline" : "Collapse"}
+          {collapsed ? "Timeline" : "Hide timeline"}
         </button>
-        <span className="font-mono text-[10px] text-muted">
-          {formatClockNs(viewFromNs)} – {formatClockNs(viewToNs)}
-          <span className="mx-1.5 opacity-40">·</span>
-          {viewDurationLabel}
+        <div className="flex items-center gap-2 font-mono text-[10px] text-muted">
+          <span>
+            {formatClockNs(viewFromNs)} – {formatClockNs(viewToNs)}
+            <span className="mx-1.5 opacity-40">·</span>
+            {viewDurationLabel}
+          </span>
           {showNow ? (
-            <span className="ml-2 rounded bg-kind-llm px-1.5 py-0.5 text-[10px] text-kind-llm-fg">
+            <span className="rounded bg-kind-llm px-1.5 py-0.5 text-[10px] text-kind-llm-fg">
               Now
             </span>
           ) : null}
-        </span>
+          {hasSelection && onClearSelection ? (
+            <button
+              type="button"
+              onClick={onClearSelection}
+              className="cursor-pointer rounded border border-border px-1.5 py-0.5 text-[10px] text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg"
+            >
+              Clear range
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {collapsed ? null : (

@@ -1,6 +1,7 @@
 pub mod db;
 pub mod health;
 pub mod mcp;
+pub mod mocks;
 pub mod otlp;
 pub mod payloads;
 pub mod ports;
@@ -8,8 +9,8 @@ mod semconv;
 pub mod settings;
 
 use db::{
-    Db, MemoryConversation, MemorySummary, PayloadMeta, SpanDetail, SpanRow, TimelineBucket,
-    TraceListFilter, TraceRow,
+    Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
+    SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
 };
 use health::{Health, HealthSnapshot};
 use mcp::{McpState, McpStatus};
@@ -108,6 +109,47 @@ fn get_span_detail(
     state
         .db
         .get_span_detail(&span_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_mock_rules(state: tauri::State<'_, IngestState>) -> Result<Vec<MockRule>, String> {
+    state.db.list_mock_rules().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn upsert_mock_rule(
+    state: tauri::State<'_, IngestState>,
+    rule: MockRuleUpsert,
+) -> Result<MockRule, String> {
+    state.db.upsert_mock_rule(rule)
+}
+
+#[tauri::command]
+fn delete_mock_rule(state: tauri::State<'_, IngestState>, id: String) -> Result<bool, String> {
+    state.db.delete_mock_rule(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_mock_rule_enabled(
+    state: tauri::State<'_, IngestState>,
+    id: String,
+    enabled: bool,
+) -> Result<bool, String> {
+    state
+        .db
+        .set_mock_rule_enabled(&id, enabled)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn discover_tools_from_spans(
+    state: tauri::State<'_, IngestState>,
+    limit: Option<i64>,
+) -> Result<Vec<DiscoveredTool>, String> {
+    state
+        .db
+        .discover_tools_from_spans(limit.unwrap_or(50))
         .map_err(|e| e.to_string())
 }
 
@@ -458,6 +500,18 @@ fn set_capture_messages(
 }
 
 #[tauri::command]
+fn set_mocks_enabled(
+    state: tauri::State<'_, IngestState>,
+    enabled: bool,
+) -> Result<AppSettings, String> {
+    let mut settings = load_settings(&state.data_dir);
+    settings.mocks_enabled = enabled;
+    save_settings(&state.data_dir, &settings)?;
+    println!("[debrix/mocks] master switch mocks_enabled={enabled}");
+    Ok(settings)
+}
+
+#[tauri::command]
 fn mcp_status(state: tauri::State<'_, McpState>) -> McpStatus {
     state.snapshot()
 }
@@ -637,6 +691,11 @@ pub fn run() {
             list_traces,
             list_spans_for_trace,
             get_span_detail,
+            list_mock_rules,
+            upsert_mock_rule,
+            delete_mock_rule,
+            set_mock_rule_enabled,
+            discover_tools_from_spans,
             db_span_count,
             query_records_where,
             timeline_buckets,
@@ -652,6 +711,7 @@ pub fn run() {
             truncate_agent,
             get_app_settings,
             set_capture_messages,
+            set_mocks_enabled,
             mcp_status,
             ports_status,
             set_ports,

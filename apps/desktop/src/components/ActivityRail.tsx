@@ -1,12 +1,16 @@
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { formatBytes } from "../lib/types";
 
-export type AppView = "observe" | "memory" | "ide";
+export type AppView = "observe" | "memory" | "ide" | "mocks";
 
 type Props = {
   view: AppView;
   onViewChange: (view: AppView) => void;
   payloadsBytes: number;
+  /** "OFF" when master paused / no enabled rules; else enabled-rule count. */
+  mocksBadge?: string;
+  /** When true, show a compact MCP-down badge under the IDE icon. */
+  ideMcpDown?: boolean;
 };
 
 function compactBytes(n: number): string {
@@ -97,7 +101,34 @@ function IdeIcon() {
   );
 }
 
-export function ActivityRail({ view, onViewChange, payloadsBytes }: Props) {
+function MocksIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M12 3l7 4v6c0 4-3 7-7 8-4-1-7-4-7-8V7l7-4z" />
+      <path d="M9.5 12h5" />
+      <path d="M12 9.5v5" />
+    </svg>
+  );
+}
+
+/** Inner-loop order: Observe → IDE → Mocks → Memory (utility last). */
+export function ActivityRail({
+  view,
+  onViewChange,
+  payloadsBytes,
+  mocksBadge = "OFF",
+  ideMcpDown = false,
+}: Props) {
   const diskLabel = compactBytes(payloadsBytes);
 
   return (
@@ -139,13 +170,73 @@ export function ActivityRail({ view, onViewChange, payloadsBytes }: Props) {
         <button
           type="button"
           role="tab"
+          id="tab-ide"
+          aria-selected={view === "ide"}
+          aria-controls="panel-ide"
+          title={
+            ideMcpDown
+              ? "IDE connection — MCP not listening (⌘2)"
+              : "IDE connection (⌘2)"
+          }
+          aria-label={
+            ideMcpDown
+              ? "IDE connection, MCP not listening"
+              : "IDE connection"
+          }
+          onClick={() => onViewChange("ide")}
+          className={
+            view === "ide"
+              ? "activity-rail-item activity-rail-item-active"
+              : "activity-rail-item"
+          }
+        >
+          <IdeIcon />
+          {ideMcpDown ? (
+            <span className="mt-0.5 max-w-[36px] truncate text-[9px] leading-none text-danger-fg">
+              !
+            </span>
+          ) : null}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          id="tab-mocks"
+          aria-selected={view === "mocks"}
+          aria-controls="panel-mocks"
+          title={
+            mocksBadge === "OFF"
+              ? "Tool Mocks — paused or none enabled (⌘3)"
+              : `Tool Mocks — ${mocksBadge} enabled (⌘3)`
+          }
+          aria-label={
+            mocksBadge === "OFF"
+              ? "Tool Mocks, off"
+              : `Tool Mocks, ${mocksBadge} enabled`
+          }
+          onClick={() => onViewChange("mocks")}
+          className={
+            view === "mocks"
+              ? "activity-rail-item activity-rail-item-active"
+              : "activity-rail-item"
+          }
+        >
+          <MocksIcon />
+          <span className="mt-0.5 max-w-[36px] truncate text-[9px] leading-none text-muted">
+            {mocksBadge}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           id="tab-memory"
           aria-selected={view === "memory"}
           aria-controls="panel-memory"
           title={
             diskLabel
-              ? `Memory — ${formatBytes(payloadsBytes)} on disk (⌘2)`
-              : "Memory (⌘2)"
+              ? `Memory — ${formatBytes(payloadsBytes)} on disk (⌘4)`
+              : "Memory (⌘4)"
           }
           aria-label={
             diskLabel
@@ -165,24 +256,6 @@ export function ActivityRail({ view, onViewChange, payloadsBytes }: Props) {
               {diskLabel}
             </span>
           ) : null}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          id="tab-ide"
-          aria-selected={view === "ide"}
-          aria-controls="panel-ide"
-          title="IDE connection (⌘3)"
-          aria-label="IDE connection"
-          onClick={() => onViewChange("ide")}
-          className={
-            view === "ide"
-              ? "activity-rail-item activity-rail-item-active"
-              : "activity-rail-item"
-          }
-        >
-          <IdeIcon />
         </button>
       </div>
 

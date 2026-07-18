@@ -4,12 +4,13 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::any_value::Value as AnyValueKind;
 use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::semconv;
 
@@ -94,6 +95,27 @@ const MIGRATION_V5: &str = r#"
 ALTER TABLE traces ADD COLUMN manual_failed INTEGER NOT NULL DEFAULT 0;
 "#;
 
+const MIGRATION_V6: &str = r#"
+CREATE TABLE IF NOT EXISTS mock_rules (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  server TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  match_args_json TEXT,
+  mode TEXT NOT NULL,
+  delay_ms INTEGER,
+  result_json TEXT,
+  error_kind TEXT,
+  error_message TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_mock_rules_lookup
+  ON mock_rules(kind, name, enabled);
+"#;
+
 /// Per-trace links to content-addressed blobs so identical payloads across runs
 /// still appear as separate Memory conversations.
 const MIGRATION_V4: &str = r#"
@@ -161,6 +183,9 @@ pub struct SpanRow {
     pub start_time_unix_nano: i64,
     pub end_time_unix_nano: i64,
     pub service_name: Option<String>,
+    /// True when ``debrix.mocked`` was set on the span (Tool Mocker).
+    #[serde(default)]
+    pub mocked: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -293,6 +318,57 @@ pub struct MemorySummary {
     pub payloads_disk_bytes: i64,
     pub db_bytes: i64,
     pub agents: Vec<MemoryAgent>,
+}
+
+/// Tool Mocker rule stored in SQLite.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockRule {
+    pub id: String,
+    /// `"tool"` (local) or `"mcp"`.
+    pub kind: String,
+    pub name: String,
+    pub server: Option<String>,
+    pub enabled: bool,
+    /// JSON object for subset match; null/empty/`{}` = wildcard.
+    pub match_args_json: Option<String>,
+    /// `fixed` | `error` | `timeout` | `partial` (`delay` migrated to `fixed`)
+    pub mode: String,
+    pub delay_ms: Option<i64>,
+    pub result_json: Option<String>,
+    pub error_kind: Option<String>,
+    pub error_message: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Upsert payload from the UI (id optional → generate).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockRuleUpsert {
+    pub id: Option<String>,
+    pub kind: String,
+    pub name: String,
+    pub server: Option<String>,
+    pub enabled: Option<bool>,
+    pub match_args_json: Option<String>,
+    pub mode: String,
+    pub delay_ms: Option<i64>,
+    pub result_json: Option<String>,
+    pub error_kind: Option<String>,
+    pub error_message: Option<String>,
+}
+
+/// Tool discovered from recent spans for the Tool Mocks picker.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredTool {
+    pub kind: String,
+    pub name: String,
+    pub server: Option<String>,
+    pub last_input_json: Option<String>,
+    pub last_output_json: Option<String>,
+    pub last_seen_ns: i64,
 }
 
 fn rusqlite_value_to_json(row: &rusqlite::Row<'_>, idx: usize) -> Result<serde_json::Value, String> {
@@ -490,8 +566,19 @@ impl Db {
             conn.execute_batch(MIGRATION_V5)?;
             conn.execute("INSERT INTO schema_migrations (version) VALUES (5)", [])?;
         }
+        let applied_v6: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 6",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v6.is_none() {
+            conn.execute_batch(MIGRATION_V6)?;
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (6)", [])?;
+        }
         conn.execute_batch(RECORDS_VIEW)?;
-        println!("[debrix/db] migrations ok (v1–v5 + records view)");
+        println!("[debrix/db] migrations ok (v1–v6 + records view)");
         Ok(())
     }
 
@@ -628,10 +715,16 @@ impl Db {
         let conn = self.conn.lock().expect("db lock");
         let mut stmt = conn.prepare(
             r#"
-            SELECT span_id, trace_id, parent_span_id, name, debrix_kind, status_code,
-                   status_message, start_time_unix_nano, end_time_unix_nano, service_name
-            FROM spans
-            ORDER BY start_time_unix_nano DESC
+            SELECT s.span_id, s.trace_id, s.parent_span_id, s.name, s.debrix_kind, s.status_code,
+                   s.status_message, s.start_time_unix_nano, s.end_time_unix_nano, s.service_name,
+                   EXISTS (
+                     SELECT 1 FROM attributes a
+                     WHERE a.span_id = s.span_id
+                       AND a.key = 'debrix.mocked'
+                       AND lower(a.value) IN ('true', '1')
+                   ) AS mocked
+            FROM spans s
+            ORDER BY s.start_time_unix_nano DESC
             LIMIT ?1
             "#,
         )?;
@@ -834,11 +927,17 @@ impl Db {
         let conn = self.conn.lock().expect("db lock");
         let mut stmt = conn.prepare(
             r#"
-            SELECT span_id, trace_id, parent_span_id, name, debrix_kind, status_code,
-                   status_message, start_time_unix_nano, end_time_unix_nano, service_name
-            FROM spans
-            WHERE trace_id = ?1
-            ORDER BY start_time_unix_nano ASC
+            SELECT s.span_id, s.trace_id, s.parent_span_id, s.name, s.debrix_kind, s.status_code,
+                   s.status_message, s.start_time_unix_nano, s.end_time_unix_nano, s.service_name,
+                   EXISTS (
+                     SELECT 1 FROM attributes a
+                     WHERE a.span_id = s.span_id
+                       AND a.key = 'debrix.mocked'
+                       AND lower(a.value) IN ('true', '1')
+                   ) AS mocked
+            FROM spans s
+            WHERE s.trace_id = ?1
+            ORDER BY s.start_time_unix_nano ASC
             "#,
         )?;
         let rows = stmt.query_map(params![trace_id], map_span_row)?;
@@ -850,10 +949,16 @@ impl Db {
         let span = conn
             .query_row(
                 r#"
-                SELECT span_id, trace_id, parent_span_id, name, debrix_kind, status_code,
-                       status_message, start_time_unix_nano, end_time_unix_nano, service_name
-                FROM spans
-                WHERE span_id = ?1
+                SELECT s.span_id, s.trace_id, s.parent_span_id, s.name, s.debrix_kind, s.status_code,
+                       s.status_message, s.start_time_unix_nano, s.end_time_unix_nano, s.service_name,
+                       EXISTS (
+                         SELECT 1 FROM attributes a
+                         WHERE a.span_id = s.span_id
+                           AND a.key = 'debrix.mocked'
+                           AND lower(a.value) IN ('true', '1')
+                       ) AS mocked
+                FROM spans s
+                WHERE s.span_id = ?1
                 "#,
                 params![span_id],
                 map_span_row,
@@ -1605,6 +1710,253 @@ impl Db {
         }
         Ok(())
     }
+
+    // --- Tool Mocker -------------------------------------------------------
+
+    pub fn list_mock_rules(&self) -> Result<Vec<MockRule>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, kind, name, server, enabled, match_args_json, mode, delay_ms,
+                   result_json, error_kind, error_message, created_at, updated_at
+            FROM mock_rules
+            ORDER BY kind ASC, name ASC,
+                     CASE WHEN match_args_json IS NULL OR match_args_json IN ('', '{}', 'null')
+                          THEN 1 ELSE 0 END ASC,
+                     updated_at DESC
+            "#,
+        )?;
+        let rows = stmt.query_map([], map_mock_rule)?;
+        rows.collect()
+    }
+
+    pub fn list_enabled_mock_rules(
+        &self,
+        kind: &str,
+        name: &str,
+        server: Option<&str>,
+    ) -> Result<Vec<MockRule>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let server_key = server.unwrap_or("");
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, kind, name, server, enabled, match_args_json, mode, delay_ms,
+                   result_json, error_kind, error_message, created_at, updated_at
+            FROM mock_rules
+            WHERE enabled = 1
+              AND kind = ?1
+              AND name = ?2
+              AND IFNULL(server, '') = ?3
+            ORDER BY updated_at DESC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![kind, name, server_key], map_mock_rule)?;
+        rows.collect()
+    }
+
+    pub fn upsert_mock_rule(&self, input: MockRuleUpsert) -> Result<MockRule, String> {
+        let kind = input.kind.trim().to_string();
+        if kind != "tool" && kind != "mcp" {
+            return Err(format!("invalid mock kind: {kind}"));
+        }
+        let name = input.name.trim().to_string();
+        if name.is_empty() {
+            return Err("mock name must not be empty".into());
+        }
+        let mode = match input.mode.trim() {
+            "delay" => "fixed".to_string(), // legacy: delay is now optional delay_ms on fixed
+            m @ ("fixed" | "error" | "timeout" | "partial") => m.to_string(),
+            other => return Err(format!("invalid mock mode: {other}")),
+        };
+        if let Some(ref raw) = input.match_args_json {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && trimmed != "null" {
+                let v: serde_json::Value = serde_json::from_str(trimmed)
+                    .map_err(|e| format!("match_args_json is not valid JSON: {e}"))?;
+                if !v.is_object() && !v.is_null() {
+                    return Err("match_args_json must be a JSON object".into());
+                }
+            }
+        }
+
+        let id = input
+            .id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(new_mock_id);
+        let enabled = input.enabled.unwrap_or(true);
+        let server = input
+            .server
+            .as_ref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let conn = self.conn.lock().expect("db lock");
+        conn.execute(
+            r#"
+            INSERT INTO mock_rules (
+              id, kind, name, server, enabled, match_args_json, mode, delay_ms,
+              result_json, error_kind, error_message, created_at, updated_at
+            ) VALUES (
+              ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
+              datetime('now'), datetime('now')
+            )
+            ON CONFLICT(id) DO UPDATE SET
+              kind = excluded.kind,
+              name = excluded.name,
+              server = excluded.server,
+              enabled = excluded.enabled,
+              match_args_json = excluded.match_args_json,
+              mode = excluded.mode,
+              delay_ms = excluded.delay_ms,
+              result_json = excluded.result_json,
+              error_kind = excluded.error_kind,
+              error_message = excluded.error_message,
+              updated_at = datetime('now')
+            "#,
+            params![
+                id,
+                kind,
+                name,
+                server,
+                if enabled { 1 } else { 0 },
+                input.match_args_json,
+                mode,
+                input.delay_ms,
+                input.result_json,
+                input.error_kind,
+                input.error_message,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        conn.query_row(
+            r#"
+            SELECT id, kind, name, server, enabled, match_args_json, mode, delay_ms,
+                   result_json, error_kind, error_message, created_at, updated_at
+            FROM mock_rules WHERE id = ?1
+            "#,
+            params![id],
+            map_mock_rule,
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn delete_mock_rule(&self, id: &str) -> Result<bool, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let n = conn.execute("DELETE FROM mock_rules WHERE id = ?1", params![id])?;
+        Ok(n > 0)
+    }
+
+    pub fn set_mock_rule_enabled(&self, id: &str, enabled: bool) -> Result<bool, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let n = conn.execute(
+            r#"
+            UPDATE mock_rules
+            SET enabled = ?1, updated_at = datetime('now')
+            WHERE id = ?2
+            "#,
+            params![if enabled { 1 } else { 0 }, id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Distinct tools/MCP calls from recent spans (for the Tool Mocks picker).
+    pub fn discover_tools_from_spans(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<DiscoveredTool>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        let lim = limit.clamp(1, 500);
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT
+              s.debrix_kind AS kind,
+              COALESCE(
+                (SELECT a.value FROM attributes a
+                 WHERE a.span_id = s.span_id AND a.key = 'debrix.tool.name' LIMIT 1),
+                (SELECT a.value FROM attributes a
+                 WHERE a.span_id = s.span_id AND a.key = 'debrix.mcp.tool' LIMIT 1),
+                s.name
+              ) AS tool_name,
+              (SELECT a.value FROM attributes a
+               WHERE a.span_id = s.span_id AND a.key = 'debrix.mcp.server' LIMIT 1) AS server,
+              (SELECT a.value FROM attributes a
+               WHERE a.span_id = s.span_id AND a.key = 'debrix.replay.input' LIMIT 1) AS last_input,
+              (SELECT a.value FROM attributes a
+               WHERE a.span_id = s.span_id AND a.key = 'debrix.replay.output' LIMIT 1) AS last_output,
+              s.start_time_unix_nano AS seen_ns
+            FROM spans s
+            WHERE s.debrix_kind IN ('tool', 'mcp')
+            ORDER BY s.start_time_unix_nano DESC
+            LIMIT ?1
+            "#,
+        )?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let rows = stmt.query_map(params![lim * 4], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, i64>(5)?,
+            ))
+        })?;
+        for row in rows {
+            let (kind_opt, name, server, last_input, last_output, seen_ns) = row?;
+            let kind = match kind_opt.as_deref() {
+                Some("mcp") => "mcp".to_string(),
+                _ => "tool".to_string(),
+            };
+            let key = format!("{kind}\0{name}\0{}", server.as_deref().unwrap_or(""));
+            if !seen.insert(key) {
+                continue;
+            }
+            out.push(DiscoveredTool {
+                kind,
+                name,
+                server,
+                last_input_json: last_input,
+                last_output_json: last_output,
+                last_seen_ns: seen_ns,
+            });
+            if out.len() as i64 >= lim {
+                break;
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn new_mock_id() -> String {
+    let ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("mock_{ns}")
+}
+
+fn map_mock_rule(row: &rusqlite::Row<'_>) -> Result<MockRule, rusqlite::Error> {
+    let mut mode: String = row.get(6)?;
+    if mode == "delay" {
+        mode = "fixed".into();
+    }
+    Ok(MockRule {
+        id: row.get(0)?,
+        kind: row.get(1)?,
+        name: row.get(2)?,
+        server: row.get(3)?,
+        enabled: row.get::<_, i64>(4)? != 0,
+        match_args_json: row.get(5)?,
+        mode,
+        delay_ms: row.get(7)?,
+        result_json: row.get(8)?,
+        error_kind: row.get(9)?,
+        error_message: row.get(10)?,
+        created_at: row.get(11)?,
+        updated_at: row.get(12)?,
+    })
 }
 
 fn map_span_row(row: &rusqlite::Row<'_>) -> Result<SpanRow, rusqlite::Error> {
@@ -1619,6 +1971,7 @@ fn map_span_row(row: &rusqlite::Row<'_>) -> Result<SpanRow, rusqlite::Error> {
         start_time_unix_nano: row.get(7)?,
         end_time_unix_nano: row.get(8)?,
         service_name: row.get(9)?,
+        mocked: row.get::<_, i64>(10)? != 0,
     })
 }
 
