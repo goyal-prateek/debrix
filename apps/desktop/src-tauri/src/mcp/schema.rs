@@ -34,6 +34,18 @@ WHERE has_error = 1 AND agent_name LIKE '%research%'
 ORDER BY start_time_unix_nano DESC
 ```
 
+## Stub source (`debrix.stub`)
+- Attribute on stubbed spans: `mock` (Tool Mocker) or `replay` (Deterministic Replay)
+- Prefer `get_trace` (span.stub / attributes) over inventing filters
+- Example join:
+```sql
+SELECT s.span_id, s.name, a.value AS stub
+FROM spans s
+JOIN attributes a ON a.span_id = s.span_id AND a.key = 'debrix.stub'
+WHERE a.value IN ('mock', 'replay')
+LIMIT 50
+```
+
 ## Rules
 - SELECT only — no INSERT/UPDATE/DELETE/DDL
 - Single statement — no semicolons / comments

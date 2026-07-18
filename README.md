@@ -81,12 +81,13 @@ PyPI releases: tag `v*` on [debrix-sdk](https://github.com/goyal-prateek/debrix-
 | [Product Vision Evolution](./docs/Product_Vision_Evolution.md) | DevTools positioning and moats |
 | [Python SDK Integration Strategy](./docs/Python_SDK_Integration_Strategy.md) | Instrumentation layers |
 | [Tool Mocker Design](./docs/Tool_Mocker_Design.md) | Local + MCP tool interception |
+| [Replay Design](./docs/Replay_Design.md) | Deterministic Replay (Mode A tool tape) |
 
 ## Status
 
-Phase 0 — Foundation ✅ · Phase 1 — Observe ✅ · Phase 2 — IDE MCP + IDE plugins ✅ · Phase 3 — Tool Mocker ✅
+Phase 0 — Foundation ✅ · Phase 1 — Observe ✅ · Phase 2 — IDE MCP + IDE plugins ✅ · Phase 3 — Tool Mocker ✅ · Phase 4 — Deterministic Replay (Mode A + Mode B) ✅
 
-Next up: Phase 4 — Deterministic Replay.
+Next up: Phase 5 — Failure-to-Eval.
 
 ### OTLP → SQLite smoke test (receiver only)
 

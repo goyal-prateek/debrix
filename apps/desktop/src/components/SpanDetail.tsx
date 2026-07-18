@@ -60,6 +60,16 @@ function attr(
   return attributes.find((a) => a.key === key)?.value;
 }
 
+function resolveStub(
+  span: { stub?: "mock" | "replay" | null },
+  attributes: { key: string; value: string }[],
+): "mock" | "replay" | null {
+  if (span.stub === "mock" || span.stub === "replay") return span.stub;
+  const v = attr(attributes, "debrix.stub")?.toLowerCase();
+  if (v === "mock" || v === "replay") return v;
+  return null;
+}
+
 function Pill({
   label,
   value,
@@ -294,6 +304,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
 
   const { span, attributes, events } = detail;
   const duration = span.endTimeUnixNano - span.startTimeUnixNano;
+  const stub = resolveStub(span, attributes);
   const errorSummary = attributes.find((a) => a.key === "debrix.error.summary");
   const mockPrefill = buildAddMockPrefill(span, attributes);
 
@@ -326,16 +337,12 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
           <p className="mt-0.5 text-[10px] uppercase tracking-wider text-muted">
             {span.debrixKind ?? "span"} · {statusLabel(span.statusCode)} ·{" "}
             {formatDurationNs(duration)}
-            {span.mocked || attr(attributes, "debrix.mocked") === "true"
-              ? " · mocked"
-              : ""}
+            {stub === "mock" ? " · mocked" : ""}
+            {stub === "replay" ? " · replayed" : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {mockPrefill &&
-          onAddMock &&
-          !span.mocked &&
-          attr(attributes, "debrix.mocked") !== "true" ? (
+          {mockPrefill && onAddMock && stub == null ? (
             <button
               type="button"
               onClick={() => onAddMock(mockPrefill)}
@@ -364,7 +371,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
         </div>
       </div>
 
-      {span.mocked || attr(attributes, "debrix.mocked") === "true" ? (
+      {stub === "mock" ? (
         <div className="border-b border-accent/30 bg-accent/10 px-3 py-2 text-xs text-fg">
           Result from a Tool Mocker rule (not the real implementation).
           {attr(attributes, "debrix.replay.output") ? (
@@ -375,11 +382,21 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
         </div>
       ) : null}
 
+      {stub === "replay" ? (
+        <div className="border-b border-kind-tool/40 bg-kind-tool/10 px-3 py-2 text-xs text-fg">
+          Result from Deterministic Replay (recorded tool tape, not the live
+          implementation).
+          {attr(attributes, "debrix.replay.output") ? (
+            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted">
+              {attr(attributes, "debrix.replay.output")}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap gap-1.5 border-b border-border px-3 py-2">
         {span.debrixKind ? <Pill label="kind" value={span.debrixKind} /> : null}
-        {span.mocked || attr(attributes, "debrix.mocked") === "true" ? (
-          <Pill label="mocked" value="true" />
-        ) : null}
+        {stub ? <Pill label="stub" value={stub} /> : null}
         {span.serviceName ? (
           <Pill label="service" value={span.serviceName} />
         ) : null}

@@ -47,8 +47,9 @@ pub mod attr {
     // Status / errors
     pub const ERROR_SUMMARY: &str = "debrix.error.summary";
 
-    // Mock / replay / eval
-    pub const MOCKED: &str = "debrix.mocked";
+    // Stub source / replay / eval
+    /// Values: [`stub::MOCK`] | [`stub::REPLAY`] (omit when live).
+    pub const STUB: &str = "debrix.stub";
     pub const REPLAY_INPUT: &str = "debrix.replay.input";
     pub const REPLAY_OUTPUT: &str = "debrix.replay.output";
     pub const REPLAY_SEQUENCE_INDEX: &str = "debrix.replay.sequence_index";
@@ -57,6 +58,12 @@ pub mod attr {
     // Payload ready event attrs
     pub const PAYLOAD_KIND: &str = "debrix.payload.kind";
     pub const PAYLOAD_BLOB_REF: &str = "debrix.payload.blob_ref";
+}
+
+/// Allowed values for `debrix.stub`.
+pub mod stub {
+    pub const MOCK: &str = "mock";
+    pub const REPLAY: &str = "replay";
 }
 
 pub mod event {
@@ -102,8 +109,11 @@ mod tests {
             attr::MESSAGES_BLOB_REF,
             attr::RESPONSE_BLOB_REF,
             attr::ERROR_SUMMARY,
+            attr::STUB,
             attr::REPLAY_INPUT,
         ];
+        assert_eq!(stub::MOCK, "mock");
+        assert_eq!(stub::REPLAY, "replay");
         for key in keys {
             assert!(key.starts_with("debrix."), "bad key: {key}");
         }

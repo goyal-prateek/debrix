@@ -5,7 +5,7 @@
 > - [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) — where these spans land (OTel receiver, SQLite, MCP)
 > - [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md) — SDK layering that emits these attributes
 > - [Product Roadmap](./Product_Roadmap.md) — Phase 0 step 2 defines this contract
-> - [Tool Mocker Design](./Tool_Mocker_Design.md) — uses `debrix.mocked` and replay keys
+> - [Tool Mocker Design](./Tool_Mocker_Design.md) — uses `debrix.stub` and replay keys
 > - **This doc** — the one vocabulary shared by the SDK (emitter) and desktop app (consumer)
 
 This is the single source of truth for Debrix span kinds and attribute keys. The Python SDK (`debrix.semconv`) and the desktop Rust crate (`semconv.rs`) mirror these strings exactly. Change them here first, then update both implementations.
@@ -49,7 +49,7 @@ All Debrix-owned keys use the `debrix.` prefix. Standard OpenTelemetry keys (spa
 
 ### Messages / response (opt-in payloads)
 
-Payload capture is opt-in per the SDK strategy. Conversation bodies are used for **Observe**, **IDE MCP** (`get_span_messages`), and **Failure-to-Eval**. They are **not** required for Deterministic Replay (Phase 4), which uses tool/MCP `debrix.replay.*` I/O only.
+Payload capture is opt-in per the SDK strategy. Conversation bodies are used for **Observe**, **IDE MCP** (`get_span_messages`), **Failure-to-Eval**, and **Replay Mode B** (LLM stub from `debrix.response` / blobs / `debrix.replay.output` on LLM spans). Mode A tool-tape replay uses tool/MCP `debrix.replay.*` I/O only.
 
 **Storage model:** full message/response JSON lives in a local content-addressed **blob store** (see [OTLP Contract](./OTLP_Contract.md) `POST /v1/payloads`). OTLP spans carry only preview + stats + blob refs so export stays small and non-blocking.
 
@@ -91,7 +91,7 @@ These keys are consumed in later phases (Tool Mocker = Phase 3, Replay = Phase 4
 
 | Key | Type | Meaning |
 | --- | ---- | ------- |
-| `debrix.mocked` | bool | `true` when the span's result came from a Tool Mocker rule instead of the real implementation. |
+| `debrix.stub` | enum string | Present when the span result was stubbed: `mock` (Tool Mocker) or `replay` (Deterministic Replay). Omit when the call was live. Mutually exclusive values. |
 | `debrix.replay.input` | string (JSON) | Recorded tool/MCP input captured for deterministic replay. |
 | `debrix.replay.output` | string (JSON) | Recorded tool/MCP output to feed back during replay. |
 | `debrix.replay.sequence_index` | int | Position of this span in the recorded tool sequence. |

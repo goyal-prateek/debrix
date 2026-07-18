@@ -54,7 +54,7 @@ Debrix tool hook  (@trace_tool  or  MockableClient)
         ├─ resolve mock rules from Debrix desktop (localhost)
         │
         ├─ MATCH? → fixed / delay / error / timeout / partial
-        │            emit span with debrix.mocked=true
+        │            emit span with debrix.stub=mock
         │
         └─ NO MATCH? → run real local fn or live MCP server
                          emit normal tool / mcp span
@@ -87,7 +87,7 @@ def search_docs(query: str) -> str:
 
 1. Start a `tool` span (name, args, parent agent context).
 2. Ask Debrix: any active mock for this tool?
-3. If yes → apply rule (delay / error / fixed return); finish span with `debrix.mocked=true`.
+3. If yes → apply rule (delay / error / fixed return); finish span with `debrix.stub=mock`.
 4. If no → call the real function; record input/output as usual.
 
 Any stack that ends up invoking these functions when the model calls a tool (Anthropic/OpenAI tool use, LangChain tools, custom runners, etc.) is mockable **as long as** execution goes through the decorated function (or a Debrix tool runner that applies the same check).
@@ -110,7 +110,7 @@ result = await client.call_tool("search", {"q": "..."})
 **Client flow**
 
 1. On `call_tool(server/tool, args)`, resolve mocks from Debrix.
-2. Match → return canned MCP result or surface the configured error/timeout; emit `mcp` (or `tool`) span with `debrix.mocked=true`.
+2. Match → return canned MCP result or surface the configured error/timeout; emit `mcp` (or `tool`) span with `debrix.stub=mock`.
 3. No match → forward to the real MCP client / server.
 
 **v1 scope:** document the wrapper pattern in `examples/`; do not require MITM of arbitrary MCP transports.
@@ -157,14 +157,14 @@ Optional **`delay_ms`** applies to any mode (sleep before return/raise). There i
 
 **Waterfall**
 
-- Badge or attribute on mocked spans: `debrix.mocked=true`.
+- Badge or attribute on mocked spans: `debrix.stub=mock`.
 - Same detail panel as normal tools (args + returned mock body or error).
 
 ------------------------------------------------------------------------
 
 # 8. Shared Hook with Deterministic Replay
 
-Phase 4 Replay should reuse the same interception points:
+Phase 4 Replay (Mode A) reuses the same interception points — see [Replay Design](./Replay_Design.md).
 
 | Mode | What the hook returns |
 | ---- | --------------------- |
@@ -172,7 +172,7 @@ Phase 4 Replay should reuse the same interception points:
 | Mock | UI-defined rule |
 | Replay | Recorded output from a historical trace (tool sequence) |
 
-Do not build a second stub system for replay. Record tool/MCP I/O on spans in Phase 1–3 so Phase 4 is “resolve from trace” instead of “resolve from mock rules.”
+When a replay session is active, replay beats mock rules for matching tools. Response may be `{ "action": "replay", result?, error? }` in addition to mock / passthrough.
 
 ------------------------------------------------------------------------
 
@@ -182,9 +182,10 @@ Resolve shares the OTLP HTTP port (`:17418` by default):
 
 ```text
 SDK  →  POST  http://127.0.0.1:17418/mocks/resolve
-        body: { kind: "tool"|"mcp", name, server?, arguments }
+        body: { kind: "tool"|"mcp"|"llm", name, server?, arguments }
         ←  { "action": "passthrough" }
            | { "action": "mock", rule_id?, delay_ms?, result?, error?: { kind, message } }
+           | { "action": "replay", result?, error?: { kind, message } }
 ```
 
 - If Debrix is down or times out resolving (~200ms): **passthrough** (never block the agent on the debugger).
