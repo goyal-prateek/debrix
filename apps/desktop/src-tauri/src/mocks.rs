@@ -33,6 +33,54 @@ pub enum ResolveResponse {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<MockErrorBody>,
     },
+    /// Deterministic Replay (Mode A): recorded tool/MCP output from a tape.
+    Replay {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        result: Option<Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<MockErrorBody>,
+    },
+}
+
+/// Build a resolve response from a recorded replay tape entry's output JSON.
+pub fn replay_response_from_output(output_json: &str) -> ResolveResponse {
+    let parsed: Value = serde_json::from_str(output_json).unwrap_or(Value::Null);
+    if let Some(err) = replay_error_from_value(&parsed) {
+        return ResolveResponse::Replay {
+            result: None,
+            error: Some(err),
+        };
+    }
+    ResolveResponse::Replay {
+        result: Some(parsed),
+        error: None,
+    }
+}
+
+/// Detect error-shaped replay outputs: `{"error": "...", "message": "..."}`.
+fn replay_error_from_value(value: &Value) -> Option<MockErrorBody> {
+    let obj = value.as_object()?;
+    let err = obj.get("error")?;
+    let kind = err.as_str()?;
+    // Only treat as error envelope when `error` is a string kind (SDK MockToolError shape).
+    if obj.len() > 3 {
+        return None;
+    }
+    let message = obj
+        .get("message")
+        .and_then(|m| m.as_str())
+        .map(|s| s.to_string());
+    // Require either only `error` or `error`+`message` (+ optional extras we ignore if small).
+    if !obj.contains_key("error") {
+        return None;
+    }
+    if obj.keys().any(|k| k != "error" && k != "message") {
+        return None;
+    }
+    Some(MockErrorBody {
+        kind: kind.to_string(),
+        message,
+    })
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -261,6 +309,31 @@ mod tests {
                 ..
             } => {
                 assert_eq!(e.kind, "timeout");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn replay_response_fixed_result() {
+        match replay_response_from_output(r#""recorded""#) {
+            ResolveResponse::Replay {
+                result: Some(Value::String(s)),
+                error: None,
+            } => assert_eq!(s, "recorded"),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn replay_response_error_envelope() {
+        match replay_response_from_output(r#"{"error":"timeout","message":"boom"}"#) {
+            ResolveResponse::Replay {
+                result: None,
+                error: Some(e),
+            } => {
+                assert_eq!(e.kind, "timeout");
+                assert_eq!(e.message.as_deref(), Some("boom"));
             }
             other => panic!("unexpected: {other:?}"),
         }

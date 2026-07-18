@@ -23,7 +23,9 @@ use tokio::net::TcpListener;
 
 use crate::db::Db;
 use crate::health::Health;
-use crate::mocks::{resolve_response, select_rule, ResolveRequest, ResolveResponse};
+use crate::mocks::{
+    replay_response_from_output, resolve_response, select_rule, ResolveRequest, ResolveResponse,
+};
 use crate::payloads::{gunzip, BlobStore, DEFAULT_MAX_PAYLOAD_BYTES};
 use crate::ports::{is_addr_in_use, socket_addr, PortsState, ServerHandles};
 
@@ -336,15 +338,34 @@ async fn resolve_mock(
             Json(ResolveResponse::Passthrough),
         );
     }
-    let settings = crate::settings::load_settings(&state.data_dir);
-    if !settings.mocks_enabled {
-        return (StatusCode::OK, Json(ResolveResponse::Passthrough));
-    }
     let server = req
         .server
         .as_ref()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+
+    // Deterministic Replay (Mode A) takes priority over mock rules when a
+    // session is armed/running.
+    match state
+        .db
+        .try_consume_replay(kind, name, server.as_deref())
+    {
+        Ok(Some(output_json)) => {
+            return (
+                StatusCode::OK,
+                Json(replay_response_from_output(&output_json)),
+            );
+        }
+        Ok(None) => {}
+        Err(err) => {
+            eprintln!("[debrix/replay] resolve failed: {err}");
+        }
+    }
+
+    let settings = crate::settings::load_settings(&state.data_dir);
+    if !settings.mocks_enabled {
+        return (StatusCode::OK, Json(ResolveResponse::Passthrough));
+    }
     match state
         .db
         .list_enabled_mock_rules(kind, name, server.as_deref())

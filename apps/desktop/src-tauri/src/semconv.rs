@@ -49,6 +49,7 @@ pub mod attr {
 
     // Mock / replay / eval
     pub const MOCKED: &str = "debrix.mocked";
+    pub const REPLAYED: &str = "debrix.replayed";
     pub const REPLAY_INPUT: &str = "debrix.replay.input";
     pub const REPLAY_OUTPUT: &str = "debrix.replay.output";
     pub const REPLAY_SEQUENCE_INDEX: &str = "debrix.replay.sequence_index";

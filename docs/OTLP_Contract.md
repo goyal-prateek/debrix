@@ -72,7 +72,7 @@ Behavior:
 
 Spans reference blobs via `debrix.messages.blob_ref` / `debrix.response.blob_ref` (`sha256:<hex>`). See [Semantic Model](./Semantic_Model.md).
 
-**Replay note:** Deterministic Replay (Phase 4) uses `debrix.replay.input` / `debrix.replay.output` on tool/MCP spans. Conversation blobs are not required for tool-tape replay.
+**Replay note:** Deterministic Replay (Phase 4 Mode A) uses `debrix.replay.input` / `debrix.replay.output` / `debrix.replay.sequence_index` on tool/MCP spans, and may respond to `POST /mocks/resolve` with `action: "replay"`. Conversation blobs are not required for tool-tape replay. See [Replay Design](./Replay_Design.md).
 
 ------------------------------------------------------------------------
 

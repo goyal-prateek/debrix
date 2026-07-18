@@ -92,6 +92,7 @@ These keys are consumed in later phases (Tool Mocker = Phase 3, Replay = Phase 4
 | Key | Type | Meaning |
 | --- | ---- | ------- |
 | `debrix.mocked` | bool | `true` when the span's result came from a Tool Mocker rule instead of the real implementation. |
+| `debrix.replayed` | bool | `true` when the span's result came from Deterministic Replay (Mode A tape), not the live tool/MCP. |
 | `debrix.replay.input` | string (JSON) | Recorded tool/MCP input captured for deterministic replay. |
 | `debrix.replay.output` | string (JSON) | Recorded tool/MCP output to feed back during replay. |
 | `debrix.replay.sequence_index` | int | Position of this span in the recorded tool sequence. |

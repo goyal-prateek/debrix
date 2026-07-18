@@ -23,6 +23,51 @@ export type SpanRow = {
   serviceName?: string | null;
   /** True when the span result came from a Tool Mocker rule. */
   mocked?: boolean;
+  /** True when the span result came from Deterministic Replay. */
+  replayed?: boolean;
+}
+
+export type ReplayTapeEntry = {
+  kind: string;
+  name: string;
+  server?: string | null;
+  sequenceIndex: number;
+  outputJson: string;
+};
+
+export type ReplaySession = {
+  id: string;
+  sourceTraceId: string;
+  mode: string;
+  status: string;
+  resultTraceId?: string | null;
+  agentName?: string | null;
+  tape: ReplayTapeEntry[];
+  cursor: Record<string, number>;
+  consumed: number;
+  tapeLen: number;
+  diffJson?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+};
+
+export type ReplayDiff = {
+  summary?: string;
+  sourceStatus?: string;
+  resultStatus?: string | null;
+  sourceErrorSummary?: string | null;
+  resultErrorSummary?: string | null;
+};
+
+export function parseReplayDiff(raw: string | null | undefined): ReplayDiff | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as ReplayDiff;
+    return v && typeof v === "object" ? v : null;
+  } catch {
+    return null;
+  }
 };
 
 export type AttributeRow = {

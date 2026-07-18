@@ -44,9 +44,11 @@ import {
   timeRangeToWindowMs,
 } from "./lib/time";
 import {
+  parseReplayDiff,
   type AppSettings,
   type HealthSnapshot,
   type RelativeTimeRange,
+  type ReplaySession,
   type SpanDetail as SpanDetailData,
   type SpanRow,
   type TimelineBucket,
@@ -93,6 +95,12 @@ function App() {
   );
   const [mockPrefill, setMockPrefill] = useState<MockRulePrefill | null>(null);
   const [mocksBadge, setMocksBadge] = useState("OFF");
+  const [replaySession, setReplaySession] = useState<ReplaySession | null>(
+    null,
+  );
+  const [replayBanner, setReplayBanner] = useState<ReplaySession | null>(null);
+  const [selectedHasReplayTape, setSelectedHasReplayTape] = useState(false);
+  const [replayBusy, setReplayBusy] = useState(false);
   const [filters, setFilters] = useState<TraceFilters>(DEFAULT_FILTERS);
   const [traces, setTraces] = useState<TraceRow[]>([]);
   const [spans, setSpans] = useState<SpanRow[]>([]);
@@ -472,6 +480,114 @@ function App() {
     const id = window.setInterval(tick, 3000);
     return () => window.clearInterval(id);
   }, [refreshMocksBadge]);
+
+  const replaySessionRef = useRef<ReplaySession | null>(null);
+  replaySessionRef.current = replaySession;
+
+  const refreshReplaySession = useCallback(async () => {
+    try {
+      const active = await invoke<ReplaySession | null>(
+        "get_active_replay_session",
+      );
+      if (active) {
+        setReplaySession(active);
+        return;
+      }
+      const prev = replaySessionRef.current;
+      if (prev && (prev.status === "armed" || prev.status === "running")) {
+        let done = await invoke<ReplaySession | null>("get_replay_session", {
+          id: prev.id,
+        });
+        if (done?.status === "completed") {
+          if (!done.resultTraceId) {
+            done =
+              (await invoke<ReplaySession | null>(
+                "refresh_replay_session_result",
+                { id: done.id },
+              )) ?? done;
+          }
+          setReplayBanner(done);
+          void refreshTraces();
+        }
+      }
+      setReplaySession(null);
+    } catch {
+      /* ignore */
+    }
+  }, [refreshTraces]);
+
+  useEffect(() => {
+    void refreshReplaySession();
+    const id = window.setInterval(() => {
+      void refreshReplaySession();
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [refreshReplaySession]);
+
+  // Result traces may land after the tape is exhausted — refresh the banner link.
+  useEffect(() => {
+    if (!replayBanner || replayBanner.resultTraceId) return;
+    const id = window.setInterval(() => {
+      void invoke<ReplaySession | null>("refresh_replay_session_result", {
+        id: replayBanner.id,
+      })
+        .then((s) => {
+          if (s?.resultTraceId) setReplayBanner(s);
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [replayBanner]);
+
+  useEffect(() => {
+    if (!selectedTraceId) {
+      setSelectedHasReplayTape(false);
+      return;
+    }
+    let cancelled = false;
+    void invoke<boolean>("trace_has_replay_tape", {
+      traceId: selectedTraceId,
+    })
+      .then((ok) => {
+        if (!cancelled) setSelectedHasReplayTape(ok);
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedHasReplayTape(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTraceId, spans]);
+
+  const startReplay = useCallback(async () => {
+    if (!selectedTraceId) return;
+    setReplayBusy(true);
+    setError(null);
+    try {
+      const session = await invoke<ReplaySession>("start_replay_session", {
+        sourceTraceId: selectedTraceId,
+      });
+      setReplaySession(session);
+      setReplayBanner(null);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setReplayBusy(false);
+    }
+  }, [selectedTraceId]);
+
+  const cancelReplay = useCallback(async () => {
+    if (!replaySession) return;
+    setReplayBusy(true);
+    try {
+      await invoke("cancel_replay_session", { id: replaySession.id });
+      setReplaySession(null);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setReplayBusy(false);
+    }
+  }, [replaySession]);
 
   // Live: slide overview to "now" for relative presets; all/custom just re-query.
   useEffect(() => {
@@ -936,6 +1052,41 @@ function App() {
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
+                    {replaySession ? (
+                      <>
+                        <span
+                          className="max-w-[220px] truncate rounded border border-kind-tool/40 bg-kind-tool/10 px-2 py-0.5 text-[11px] text-fg"
+                          title="Deterministic Replay session"
+                        >
+                          {replaySession.status === "armed"
+                            ? "Replay armed · re-run agent"
+                            : `Replay running · ${replaySession.consumed}/${replaySession.tapeLen} tools`}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={replayBusy}
+                          onClick={() => void cancelReplay()}
+                          className={softBtnMuted}
+                          title="Cancel active replay session"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : selectedTraceId ? (
+                      <button
+                        type="button"
+                        disabled={replayBusy || !selectedHasReplayTape}
+                        onClick={() => void startReplay()}
+                        className={softBtnMuted}
+                        title={
+                          selectedHasReplayTape
+                            ? "Replay this trace’s tool/MCP outputs into the next agent run"
+                            : "No recorded tool/MCP outputs on this trace"
+                        }
+                      >
+                        Replay
+                      </button>
+                    ) : null}
                     {selectedTraceId ? (
                       <button
                         type="button"
@@ -969,6 +1120,38 @@ function App() {
                     ) : null}
                   </div>
                 </div>
+                {replayBanner ? (
+                  <div className="flex items-center justify-between gap-2 border-b border-kind-tool/30 bg-kind-tool/10 px-3 py-1.5 text-xs text-fg">
+                    <span className="min-w-0 truncate">
+                      Replay complete
+                      {parseReplayDiff(replayBanner.diffJson)?.summary
+                        ? ` · ${parseReplayDiff(replayBanner.diffJson)?.summary}`
+                        : ""}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {replayBanner.resultTraceId ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const tid = replayBanner.resultTraceId;
+                            if (tid) selectTrace(tid);
+                            setReplayBanner(null);
+                          }}
+                          className={softBtnMuted}
+                        >
+                          Open result run
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setReplayBanner(null)}
+                        className={softBtnMuted}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="min-h-0 flex-1">
                   <Waterfall
                     spans={spans}

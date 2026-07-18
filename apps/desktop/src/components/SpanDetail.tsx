@@ -329,13 +329,18 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
             {span.mocked || attr(attributes, "debrix.mocked") === "true"
               ? " · mocked"
               : ""}
+            {span.replayed || attr(attributes, "debrix.replayed") === "true"
+              ? " · replayed"
+              : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {mockPrefill &&
           onAddMock &&
           !span.mocked &&
-          attr(attributes, "debrix.mocked") !== "true" ? (
+          attr(attributes, "debrix.mocked") !== "true" &&
+          !span.replayed &&
+          attr(attributes, "debrix.replayed") !== "true" ? (
             <button
               type="button"
               onClick={() => onAddMock(mockPrefill)}
@@ -375,10 +380,25 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
         </div>
       ) : null}
 
+      {span.replayed || attr(attributes, "debrix.replayed") === "true" ? (
+        <div className="border-b border-kind-tool/40 bg-kind-tool/10 px-3 py-2 text-xs text-fg">
+          Result from Deterministic Replay (recorded tool tape, not the live
+          implementation).
+          {attr(attributes, "debrix.replay.output") ? (
+            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted">
+              {attr(attributes, "debrix.replay.output")}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap gap-1.5 border-b border-border px-3 py-2">
         {span.debrixKind ? <Pill label="kind" value={span.debrixKind} /> : null}
         {span.mocked || attr(attributes, "debrix.mocked") === "true" ? (
           <Pill label="mocked" value="true" />
+        ) : null}
+        {span.replayed || attr(attributes, "debrix.replayed") === "true" ? (
+          <Pill label="replayed" value="true" />
         ) : null}
         {span.serviceName ? (
           <Pill label="service" value={span.serviceName} />

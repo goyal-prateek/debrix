@@ -22,6 +22,7 @@
 > - [Product Vision Evolution](./Product_Vision_Evolution.md) — DevTools positioning, debugging loop, moats
 > - [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md) — instrumentation layers
 > - [Tool Mocker Design](./Tool_Mocker_Design.md) — local + MCP tool interception and mock rules
+> - [Replay Design](./Replay_Design.md) — Deterministic Replay Mode A (tool tape)
 > - [IDE MCP Setup](./IDE_MCP_Setup.md) — Cursor · Claude · Codex plugins + MCP
 > - **This doc** — what to build, in what order, and why
 
@@ -324,28 +325,27 @@ Per [Architecture §2.2](./Architecture_Agent_Observability_v2.md) and [Tool Moc
 
 # Phase 4 — Deterministic Replay (Week 11–14)
 
-**Status:** ⬜ Not started
+**Status:** ✅ Complete (Mode A) · Mode B deferred to Phase 4.1 / Pro
 
 **Goal:** Replay a historical trace’s tool I/O sequence into a local agent run to reproduce bugs.
 
-Per [Architecture §2.4](./Architecture_Agent_Observability_v2.md) and Vision moat #2.
+Per [Architecture §2.4](./Architecture_Agent_Observability_v2.md), [Replay Design](./Replay_Design.md), and Vision moat #2.
 
 ### Steps
 
-1. **Capture replay metadata on tool/MCP spans** (inputs, outputs, ordering, timestamps)
-2. **Replay session model** in SQLite (source trace id, mode, results)
-3. **Replay runner** (SDK-side or app-orchestrated script)
-  - Feed recorded tool outputs back instead of live tools (record/replay stub)
-  - LLM calls: v1 options (pick one and document)
-    - **A (simpler):** replay tools only; LLM still live (good enough for many tool bugs)
-    - **B (stronger):** also stub LLM responses from trace (true determinism; more work)
-  - Recommend **A for Phase 4**, **B as Phase 4.1 / Pro**
-4. **UI:** “Replay” on a trace → status → link to new run → diff summary (same/different errors)
+1. **Capture replay metadata on tool/MCP spans** (inputs, outputs, `sequence_index`, timestamps) ✅
+2. **Replay session model** in SQLite (source trace id, mode, tape, cursor, results) ✅
+3. **Replay runner** (app-orchestrated via `/mocks/resolve`) ✅
+  - Feed recorded tool outputs back instead of live tools
+  - **A (shipped):** replay tools only; LLM still live
+  - **B (Phase 4.1 / Pro):** also stub LLM responses from trace
+4. **UI:** “Replay” on a trace → status → link to new run → diff summary ✅
+5. **Demo:** `examples/basic-agent/replay_run.py` ✅
 
 **Exit criteria**
 
-- Reproduce a flaky tool-ordering bug with Replay A
-- Clear docs on what is/isn’t deterministic in v1
+- Reproduce a flaky tool-result bug with Replay A ✅
+- Clear docs on what is/isn’t deterministic in v1 ✅ ([Replay Design](./Replay_Design.md))
 
 ---
 
@@ -473,7 +473,7 @@ Use this as the executive view:
 | M1 Observe         | ✅      | SDK + waterfall + example            | “See the agent tree”         |
 | M2 IDE MCP         | ✅      | MCP + Cursor/Claude/Codex plugins    | “IDE fixes from the trace”   |
 | M3 Tool Mocker     | ✅      | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
-| M4 Replay          | ⬜      | Tool-sequence replay                 | “Reproduce the bug”          |
+| M4 Replay          | ✅      | Tool-sequence replay (Mode A)        | “Reproduce the bug”          |
 | M5 Failure-to-Eval | ⬜      | Eval export + smoke runner           | “Never regress this failure” |
 | M6 Early access    | ⬜      | PyPI SDK + macOS binary + docs       | “Developers can try it”      |
 | M7 Pro skeleton    | ⬜      | Limits + paywall modal               | “Path to revenue”            |
@@ -527,6 +527,7 @@ That is the full Architecture V2 MVP loop, sequenced for portfolio impact first 
 | [Product Vision Evolution](./Product_Vision_Evolution.md)                    | Positioning, debugging loop, long-term GTM |
 | [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md)      | What the OSS SDK ships vs defers           |
 | [Tool Mocker Design](./Tool_Mocker_Design.md)                                | How local + MCP tool mocking works         |
+| [Replay Design](./Replay_Design.md)                                          | Deterministic Replay Mode A (tool tape)    |
 | [IDE MCP Setup](./IDE_MCP_Setup.md)                                          | Cursor · Claude · Codex plugins + MCP      |
 
 

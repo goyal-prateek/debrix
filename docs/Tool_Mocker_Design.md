@@ -164,7 +164,7 @@ Optional **`delay_ms`** applies to any mode (sleep before return/raise). There i
 
 # 8. Shared Hook with Deterministic Replay
 
-Phase 4 Replay should reuse the same interception points:
+Phase 4 Replay (Mode A) reuses the same interception points — see [Replay Design](./Replay_Design.md).
 
 | Mode | What the hook returns |
 | ---- | --------------------- |
@@ -172,7 +172,7 @@ Phase 4 Replay should reuse the same interception points:
 | Mock | UI-defined rule |
 | Replay | Recorded output from a historical trace (tool sequence) |
 
-Do not build a second stub system for replay. Record tool/MCP I/O on spans in Phase 1–3 so Phase 4 is “resolve from trace” instead of “resolve from mock rules.”
+When a replay session is active, replay beats mock rules for matching tools. Response may be `{ "action": "replay", result?, error? }` in addition to mock / passthrough.
 
 ------------------------------------------------------------------------
 
@@ -185,6 +185,7 @@ SDK  →  POST  http://127.0.0.1:17418/mocks/resolve
         body: { kind: "tool"|"mcp", name, server?, arguments }
         ←  { "action": "passthrough" }
            | { "action": "mock", rule_id?, delay_ms?, result?, error?: { kind, message } }
+           | { "action": "replay", result?, error?: { kind, message } }
 ```
 
 - If Debrix is down or times out resolving (~200ms): **passthrough** (never block the agent on the debugger).

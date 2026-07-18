@@ -10,7 +10,7 @@ pub mod settings;
 
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
-    SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
+    ReplaySession, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
 };
 use health::{Health, HealthSnapshot};
 use mcp::{McpState, McpStatus};
@@ -151,6 +151,61 @@ fn discover_tools_from_spans(
         .db
         .discover_tools_from_spans(limit.unwrap_or(50))
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn start_replay_session(
+    state: tauri::State<'_, IngestState>,
+    source_trace_id: String,
+) -> Result<ReplaySession, String> {
+    state.db.start_replay_session(&source_trace_id)
+}
+
+#[tauri::command]
+fn get_active_replay_session(
+    state: tauri::State<'_, IngestState>,
+) -> Result<Option<ReplaySession>, String> {
+    state.db.get_active_replay_session()
+}
+
+#[tauri::command]
+fn cancel_replay_session(
+    state: tauri::State<'_, IngestState>,
+    id: String,
+) -> Result<Option<ReplaySession>, String> {
+    state.db.cancel_replay_session(&id)
+}
+
+#[tauri::command]
+fn list_replay_sessions(
+    state: tauri::State<'_, IngestState>,
+    limit: Option<i64>,
+) -> Result<Vec<ReplaySession>, String> {
+    state.db.list_replay_sessions(limit.unwrap_or(20))
+}
+
+#[tauri::command]
+fn trace_has_replay_tape(
+    state: tauri::State<'_, IngestState>,
+    trace_id: String,
+) -> Result<bool, String> {
+    state.db.trace_has_replay_tape(&trace_id)
+}
+
+#[tauri::command]
+fn refresh_replay_session_result(
+    state: tauri::State<'_, IngestState>,
+    id: String,
+) -> Result<Option<ReplaySession>, String> {
+    state.db.refresh_replay_session_result(&id)
+}
+
+#[tauri::command]
+fn get_replay_session(
+    state: tauri::State<'_, IngestState>,
+    id: String,
+) -> Result<Option<ReplaySession>, String> {
+    state.db.get_replay_session(&id)
 }
 
 /// Total spans persisted in SQLite.
@@ -696,6 +751,13 @@ pub fn run() {
             delete_mock_rule,
             set_mock_rule_enabled,
             discover_tools_from_spans,
+            start_replay_session,
+            get_active_replay_session,
+            cancel_replay_session,
+            list_replay_sessions,
+            trace_has_replay_tape,
+            refresh_replay_session_result,
+            get_replay_session,
             db_span_count,
             query_records_where,
             timeline_buckets,
