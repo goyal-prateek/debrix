@@ -6,6 +6,7 @@ pub mod otlp;
 pub mod payloads;
 pub mod ports;
 mod semconv;
+pub mod services;
 pub mod settings;
 
 use db::{
@@ -20,7 +21,8 @@ use payloads::{
 };
 use ports::{pick_free_ports, validate_ports, PortsState, PortsStatus, ServerHandles};
 use serde::Serialize;
-use settings::{load_settings, save_settings, AppSettings, CaptureMessages};
+use services::status::AppStatus;
+use settings::{load_settings, save_settings, AppSettings};
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -114,7 +116,7 @@ fn get_span_detail(
 
 #[tauri::command]
 fn list_mock_rules(state: tauri::State<'_, IngestState>) -> Result<Vec<MockRule>, String> {
-    state.db.list_mock_rules().map_err(|e| e.to_string())
+    Ok(services::mocks::list(&state.db, &state.data_dir)?.rules)
 }
 
 #[tauri::command]
@@ -122,12 +124,12 @@ fn upsert_mock_rule(
     state: tauri::State<'_, IngestState>,
     rule: MockRuleUpsert,
 ) -> Result<MockRule, String> {
-    state.db.upsert_mock_rule(rule)
+    services::mocks::upsert(&state.db, rule)
 }
 
 #[tauri::command]
 fn delete_mock_rule(state: tauri::State<'_, IngestState>, id: String) -> Result<bool, String> {
-    state.db.delete_mock_rule(&id).map_err(|e| e.to_string())
+    services::mocks::delete(&state.db, &id)
 }
 
 #[tauri::command]
@@ -136,10 +138,7 @@ fn set_mock_rule_enabled(
     id: String,
     enabled: bool,
 ) -> Result<bool, String> {
-    state
-        .db
-        .set_mock_rule_enabled(&id, enabled)
-        .map_err(|e| e.to_string())
+    services::mocks::set_enabled(&state.db, &id, enabled)
 }
 
 #[tauri::command]
@@ -147,22 +146,7 @@ fn discover_tools_from_spans(
     state: tauri::State<'_, IngestState>,
     limit: Option<i64>,
 ) -> Result<Vec<DiscoveredTool>, String> {
-    state
-        .db
-        .discover_tools_from_spans(limit.unwrap_or(50))
-        .map_err(|e| e.to_string())
-}
-
-fn blob_reader<'a>(
-    state: &'a IngestState,
-) -> impl Fn(&str) -> Option<String> + 'a {
-    move |sha_hex: &str| {
-        state
-            .blobs
-            .read_uncompressed(sha_hex)
-            .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
-    }
+    services::mocks::discover(&state.db, limit.unwrap_or(50))
 }
 
 #[tauri::command]
@@ -171,17 +155,13 @@ fn preview_replay_tape(
     source_trace_id: String,
     mode: Option<String>,
 ) -> Result<Vec<ReplayTapeEntry>, String> {
-    let mode = mode.as_deref().unwrap_or("tools_only");
-    if mode == "with_llm" {
-        let settings = load_settings(&state.data_dir);
-        if !settings.advanced_replay_enabled {
-            return Err("advanced replay (Tools + LLM) is disabled".into());
-        }
-    }
-    let reader = blob_reader(&state);
-    state
-        .db
-        .preview_replay_tape(&source_trace_id, mode, Some(&reader))
+    services::replay::preview(
+        &state.db,
+        &state.blobs,
+        &state.data_dir,
+        &source_trace_id,
+        mode.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -191,19 +171,13 @@ fn start_replay_session(
     mode: Option<String>,
     llm_enabled_span_ids: Option<Vec<String>>,
 ) -> Result<ReplaySession, String> {
-    let mode = mode.as_deref().unwrap_or("tools_only");
-    if mode == "with_llm" {
-        let settings = load_settings(&state.data_dir);
-        if !settings.advanced_replay_enabled {
-            return Err("advanced replay (Tools + LLM) is disabled".into());
-        }
-    }
-    let reader = blob_reader(&state);
-    state.db.start_replay_session(
+    services::replay::start(
+        &state.db,
+        &state.blobs,
+        &state.data_dir,
         &source_trace_id,
-        mode,
+        mode.as_deref(),
         llm_enabled_span_ids,
-        Some(&reader),
     )
 }
 
@@ -211,7 +185,7 @@ fn start_replay_session(
 fn get_active_replay_session(
     state: tauri::State<'_, IngestState>,
 ) -> Result<Option<ReplaySession>, String> {
-    state.db.get_active_replay_session()
+    services::replay::get_active(&state.db)
 }
 
 #[tauri::command]
@@ -219,7 +193,7 @@ fn cancel_replay_session(
     state: tauri::State<'_, IngestState>,
     id: String,
 ) -> Result<Option<ReplaySession>, String> {
-    state.db.cancel_replay_session(&id)
+    services::replay::cancel(&state.db, &id)
 }
 
 #[tauri::command]
@@ -227,7 +201,7 @@ fn list_replay_sessions(
     state: tauri::State<'_, IngestState>,
     limit: Option<i64>,
 ) -> Result<Vec<ReplaySession>, String> {
-    state.db.list_replay_sessions(limit.unwrap_or(20))
+    services::replay::list(&state.db, limit.unwrap_or(20))
 }
 
 #[tauri::command]
@@ -235,7 +209,7 @@ fn trace_has_replay_tape(
     state: tauri::State<'_, IngestState>,
     trace_id: String,
 ) -> Result<bool, String> {
-    state.db.trace_has_replay_tape(&trace_id)
+    services::replay::trace_has_tape(&state.db, &trace_id)
 }
 
 #[tauri::command]
@@ -243,10 +217,7 @@ fn trace_has_llm_replay_tape(
     state: tauri::State<'_, IngestState>,
     trace_id: String,
 ) -> Result<bool, String> {
-    let reader = blob_reader(&state);
-    state
-        .db
-        .trace_has_llm_replay_tape(&trace_id, Some(&reader))
+    services::replay::trace_has_llm_tape(&state.db, &state.blobs, &trace_id)
 }
 
 #[tauri::command]
@@ -254,7 +225,7 @@ fn refresh_replay_session_result(
     state: tauri::State<'_, IngestState>,
     id: String,
 ) -> Result<Option<ReplaySession>, String> {
-    state.db.refresh_replay_session_result(&id)
+    services::replay::refresh_result(&state.db, &id)
 }
 
 #[tauri::command]
@@ -262,7 +233,7 @@ fn get_replay_session(
     state: tauri::State<'_, IngestState>,
     id: String,
 ) -> Result<Option<ReplaySession>, String> {
-    state.db.get_replay_session(&id)
+    services::replay::get(&state.db, &id)
 }
 
 /// Total spans persisted in SQLite.
@@ -334,12 +305,7 @@ fn get_payload_text(
 
 #[tauri::command]
 fn memory_summary(state: tauri::State<'_, IngestState>) -> Result<MemorySummary, String> {
-    state.refresh_disk_stats();
-    let snap = state.health.snapshot();
-    state
-        .db
-        .memory_summary(snap.payloads_bytes as i64, snap.db_bytes as i64)
-        .map_err(|e| e.to_string())
+    services::memory::summary(&state.db, &state.blobs, &state.data_dir, &state.health)
 }
 
 #[tauri::command]
@@ -594,7 +560,7 @@ fn truncate_agent(
 
 #[tauri::command]
 fn get_app_settings(state: tauri::State<'_, IngestState>) -> AppSettings {
-    load_settings(&state.data_dir)
+    services::settings::get(&state.data_dir)
 }
 
 #[tauri::command]
@@ -602,13 +568,7 @@ fn set_capture_messages(
     state: tauri::State<'_, IngestState>,
     mode: String,
 ) -> Result<AppSettings, String> {
-    let capture = CaptureMessages::parse(&mode).ok_or_else(|| {
-        format!("invalid capture mode '{mode}' (expected full|preview|off)")
-    })?;
-    let mut settings = load_settings(&state.data_dir);
-    settings.capture_messages = capture;
-    save_settings(&state.data_dir, &settings)?;
-    Ok(settings)
+    services::settings::set_capture_policy(&state.data_dir, &mode)
 }
 
 #[tauri::command]
@@ -616,11 +576,21 @@ fn set_mocks_enabled(
     state: tauri::State<'_, IngestState>,
     enabled: bool,
 ) -> Result<AppSettings, String> {
-    let mut settings = load_settings(&state.data_dir);
-    settings.mocks_enabled = enabled;
-    save_settings(&state.data_dir, &settings)?;
-    println!("[debrix/mocks] master switch mocks_enabled={enabled}");
-    Ok(settings)
+    services::mocks::set_master_enabled(&state.data_dir, enabled)
+}
+
+#[tauri::command]
+fn get_app_status(
+    ingest: tauri::State<'_, IngestState>,
+    ports: tauri::State<'_, PortsState>,
+) -> Result<AppStatus, String> {
+    services::status::snapshot(
+        &ingest.db,
+        &ingest.blobs,
+        &ingest.data_dir,
+        &ingest.health,
+        &ports,
+    )
 }
 
 #[tauri::command]
@@ -722,10 +692,7 @@ fn set_trace_manual_failed(
     trace_id: String,
     failed: bool,
 ) -> Result<bool, String> {
-    state
-        .db
-        .set_manual_failed(&trace_id, failed)
-        .map_err(|e| e.to_string())
+    services::traces::set_manual_failed(&state.db, &trace_id, failed)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -783,6 +750,8 @@ pub fn run() {
             let mcp = McpState {
                 db,
                 blobs,
+                health: ingest.health.clone(),
+                data_dir: data_dir.clone(),
                 app: app.handle().clone(),
                 ports: ports.clone(),
             };
@@ -833,6 +802,7 @@ pub fn run() {
             get_app_settings,
             set_capture_messages,
             set_mocks_enabled,
+            get_app_status,
             mcp_status,
             ports_status,
             set_ports,

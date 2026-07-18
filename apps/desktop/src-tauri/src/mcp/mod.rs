@@ -21,7 +21,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::net::TcpListener;
 
+use std::path::PathBuf;
+
 use crate::db::Db;
+use crate::health::Health;
 use crate::payloads::BlobStore;
 use crate::ports::{
     default_mcp_port, is_addr_in_use, mcp_addr, mcp_url, socket_addr, PortsState, ServerHandles,
@@ -79,6 +82,8 @@ impl McpStatus {
 pub struct McpState {
     pub db: Db,
     pub blobs: BlobStore,
+    pub health: Health,
+    pub data_dir: PathBuf,
     pub app: AppHandle,
     pub ports: PortsState,
 }
@@ -200,26 +205,47 @@ fn handle_notification(req: &JsonRpcRequest) -> Result<(), String> {
     }
 }
 
+fn negotiate_protocol_version(params: Option<&serde_json::Value>) -> &'static str {
+    // Echo a version Cursor/clients commonly send; fall back to our baseline.
+    match params
+        .and_then(|p| p.get("protocolVersion"))
+        .and_then(|v| v.as_str())
+    {
+        Some("2025-06-18") | Some("2025-03-26") => "2025-03-26",
+        Some("2024-11-05") | None => "2024-11-05",
+        // Unknown → stay on the widely supported baseline.
+        Some(_) => "2024-11-05",
+    }
+}
+
 async fn handle_request(
     state: &McpState,
     req: &JsonRpcRequest,
 ) -> Result<serde_json::Value, JsonRpcError> {
     match req.method.as_str() {
         "initialize" => Ok(serde_json::json!({
-            "protocolVersion": "2024-11-05",
+            "protocolVersion": negotiate_protocol_version(req.params.as_ref()),
             "capabilities": {
-                "tools": {}
+                // Advertise empty resources/prompts so clients finish discovery
+                // without -32601 retries (Cursor always listOfferings these).
+                "tools": {},
+                "resources": {},
+                "prompts": {}
             },
             "serverInfo": {
                 "name": "debrix",
                 "version": env!("CARGO_PKG_VERSION")
             },
-            "instructions": "Debrix local AI agent debugger. Prefer get_latest_failed_trace or list_traces, then get_trace, then get_span_messages. Call query_schema before query."
+            "instructions": "Debrix local AI agent debugger. Observe: get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Control: get_status, get_settings, set_capture_policy, mark_trace_failed, list_mocks/upsert_mock, preview_replay/start_replay/cancel_replay."
         })),
         "ping" => Ok(serde_json::json!({})),
         "tools/list" => Ok(serde_json::json!({
-            "tools": tools::tool_defs()
+            "tools": tools::cached_tool_defs()
         })),
+        // Cursor calls these during listOfferings even when empty.
+        "resources/list" => Ok(serde_json::json!({ "resources": [] })),
+        "resources/templates/list" => Ok(serde_json::json!({ "resourceTemplates": [] })),
+        "prompts/list" => Ok(serde_json::json!({ "prompts": [] })),
         "tools/call" => {
             let name = req
                 .params

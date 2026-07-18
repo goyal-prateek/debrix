@@ -1093,6 +1093,11 @@ function App() {
                         traces={traces}
                         selectedTraceId={selectedTraceId}
                         virgin={dbCount === 0}
+                        hasActiveFilters={
+                          filters.agentName.trim() !== "" ||
+                          filters.failedOnly ||
+                          activeSqlWhere != null
+                        }
                         otlpPort={ports?.otlp.port}
                         busy={refreshing}
                         onOpenIde={() => setView("ide")}

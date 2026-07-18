@@ -1,15 +1,28 @@
 //! MCP tool definitions and handlers.
+//!
+//! Observe tools talk to the DB with MCP-specific limits. Write/control tools
+//! call `crate::services::*` so behavior matches Tauri.
+
+use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 
-use crate::db::{FindSpansFilter, TraceListFilter};
+use crate::db::{FindSpansFilter, MockRuleUpsert, TraceListFilter};
 use crate::semconv;
+use crate::services;
+use crate::services::status::AppSettingsPublic;
 
 use super::schema;
 use super::time_util::{resolve_time_window, now_ns};
 use super::{
     McpState, MCP_DEFAULT_LOOKBACK_SECS, MCP_FIND_SPANS_LIMIT, MCP_MAX_TRACES, MCP_QUERY_LIMIT,
 };
+
+/// Cached `tools/list` payload — rebuilt only once per process.
+pub fn cached_tool_defs() -> &'static Vec<Value> {
+    static DEFS: OnceLock<Vec<Value>> = OnceLock::new();
+    DEFS.get_or_init(tool_defs)
+}
 
 pub struct ToolContext<'a> {
     pub state: &'a McpState,
@@ -113,6 +126,170 @@ pub fn tool_defs() -> Vec<Value> {
                 "required": ["sql"]
             }),
         ),
+        // --- Write / control (shared services) ---
+        tool(
+            "get_status",
+            "Debrix connectivity + health: ports, ingest/payload errors, disk usage, mocks master switch, active replay.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "get_settings",
+            "Read capture policy, mocks master switch, and listen ports. Capture applies to next agent runs (DEBRIX_CAPTURE_MESSAGES env overrides).",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "set_capture_policy",
+            "Set message capture for next runs: full | preview | off. Does not rewrite existing payloads.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "mode": { "type": "string", "enum": ["full", "preview", "off"] }
+                },
+                "required": ["mode"]
+            }),
+        ),
+        tool(
+            "mark_trace_failed",
+            "Mark or clear a trace as manually failed (IDE convenience when OTel status is OK but the outcome is wrong).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "trace_id": { "type": "string" },
+                    "failed": { "type": "boolean", "description": "true to mark failed, false to clear" }
+                },
+                "required": ["trace_id", "failed"]
+            }),
+        ),
+        tool(
+            "list_mocks",
+            "List Tool Mocker rules and the master mocks_enabled switch.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "upsert_mock",
+            "Create or update a Tool Mocker rule (local tool or MCP tool).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Omit to create" },
+                    "kind": { "type": "string", "enum": ["tool", "mcp"], "description": "Default tool" },
+                    "name": { "type": "string", "description": "Tool name" },
+                    "server": { "type": "string", "description": "MCP server id when kind=mcp" },
+                    "enabled": { "type": "boolean" },
+                    "match_args": {
+                        "description": "JSON object for subset match; {} or omit = wildcard",
+                        "type": ["object", "string"]
+                    },
+                    "mode": { "type": "string", "enum": ["fixed", "error", "timeout", "partial"] },
+                    "delay_ms": { "type": "integer" },
+                    "result": { "description": "Fixed/partial result (object or JSON string)" },
+                    "error_kind": { "type": "string" },
+                    "error_message": { "type": "string" }
+                },
+                "required": ["name", "mode"]
+            }),
+        ),
+        tool(
+            "set_mock_enabled",
+            "Enable or disable a single mock rule by id.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "enabled": { "type": "boolean" }
+                },
+                "required": ["id", "enabled"]
+            }),
+        ),
+        tool(
+            "delete_mock",
+            "Delete a mock rule by id.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"]
+            }),
+        ),
+        tool(
+            "set_mocks_enabled",
+            "Master Tool Mocker switch. When false, all mocks passthrough; per-rule flags are preserved.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "enabled": { "type": "boolean" }
+                },
+                "required": ["enabled"]
+            }),
+        ),
+        tool(
+            "discover_tools",
+            "Discover tool/MCP names from recent spans (for writing mocks).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer" }
+                }
+            }),
+        ),
+        tool(
+            "preview_replay",
+            "Preview the Deterministic Replay tape for a source trace (tools only, or tools + LLM stubs).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "trace_id": { "type": "string" },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["tools", "tools_only", "tools_and_llm", "with_llm"],
+                        "description": "Default tools_only"
+                    }
+                },
+                "required": ["trace_id"]
+            }),
+        ),
+        tool(
+            "start_replay",
+            "Arm a Deterministic Replay session from a source trace. Re-run the agent locally; replay beats mocks for matching tools.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "trace_id": { "type": "string" },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["tools", "tools_only", "tools_and_llm", "with_llm"],
+                        "description": "Default tools_only"
+                    },
+                    "pinned_llm_span_ids": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "LLM span ids to stub when mode is tools_and_llm; omit to pin all"
+                    }
+                },
+                "required": ["trace_id"]
+            }),
+        ),
+        tool(
+            "cancel_replay",
+            "Cancel a replay session by id, or the active session if id is omitted.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                }
+            }),
+        ),
+        tool(
+            "get_replay_status",
+            "Active replay session (if any), including result_trace_id when the replay run completed.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "memory_summary",
+            "Disk / payload usage summary by agent (read-only).",
+            json!({ "type": "object", "properties": {} }),
+        ),
     ]
 }
 
@@ -134,6 +311,21 @@ pub fn call_tool(ctx: &ToolContext<'_>, name: &str, args: &Value) -> Result<Valu
         "get_trace_link" => get_trace_link(ctx, args),
         "query_schema" => Ok(json!({ "handbook": schema::handbook() })),
         "query" => query(ctx, args),
+        "get_status" => get_status(ctx),
+        "get_settings" => get_settings(ctx),
+        "set_capture_policy" => set_capture_policy(ctx, args),
+        "mark_trace_failed" => mark_trace_failed(ctx, args),
+        "list_mocks" => list_mocks(ctx),
+        "upsert_mock" => upsert_mock(ctx, args),
+        "set_mock_enabled" => set_mock_enabled(ctx, args),
+        "delete_mock" => delete_mock(ctx, args),
+        "set_mocks_enabled" => set_mocks_enabled(ctx, args),
+        "discover_tools" => discover_tools(ctx, args),
+        "preview_replay" => preview_replay(ctx, args),
+        "start_replay" => start_replay(ctx, args),
+        "cancel_replay" => cancel_replay(ctx, args),
+        "get_replay_status" => get_replay_status(ctx),
+        "memory_summary" => memory_summary(ctx),
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -457,4 +649,191 @@ fn query(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
         "limit": limit,
         "window": { "from_ns": from_ns, "to_ns": to_ns }
     }))
+}
+
+fn get_status(ctx: &ToolContext<'_>) -> Result<Value, String> {
+    let status = services::status::snapshot(
+        &ctx.state.db,
+        &ctx.state.blobs,
+        &ctx.state.data_dir,
+        &ctx.state.health,
+        &ctx.state.ports,
+    )?;
+    Ok(json!(status))
+}
+
+fn get_settings(ctx: &ToolContext<'_>) -> Result<Value, String> {
+    let settings = services::settings::get(&ctx.state.data_dir);
+    Ok(json!(AppSettingsPublic::from(&settings)))
+}
+
+fn set_capture_policy(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let mode = arg_str(args, "mode").ok_or("mode is required")?;
+    let settings = services::settings::set_capture_policy(&ctx.state.data_dir, mode)?;
+    Ok(json!({
+        "settings": AppSettingsPublic::from(&settings),
+        "note": "Applies to next agent runs. DEBRIX_CAPTURE_MESSAGES env overrides when set."
+    }))
+}
+
+fn mark_trace_failed(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let trace_id = arg_str(args, "trace_id").ok_or("trace_id is required")?;
+    let failed = arg_bool(args, "failed").ok_or("failed is required")?;
+    let updated = services::traces::set_manual_failed(&ctx.state.db, trace_id, failed)?;
+    if !updated {
+        return Err(format!("trace not found: {trace_id}"));
+    }
+    Ok(json!({ "trace_id": trace_id, "failed": failed, "updated": true }))
+}
+
+fn list_mocks(ctx: &ToolContext<'_>) -> Result<Value, String> {
+    let result = services::mocks::list(&ctx.state.db, &ctx.state.data_dir)?;
+    Ok(json!(result))
+}
+
+fn upsert_mock(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let input = parse_mock_upsert(args)?;
+    let rule = services::mocks::upsert(&ctx.state.db, input)?;
+    Ok(json!({ "rule": rule }))
+}
+
+fn set_mock_enabled(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let id = arg_str(args, "id").ok_or("id is required")?;
+    let enabled = arg_bool(args, "enabled").ok_or("enabled is required")?;
+    let updated = services::mocks::set_enabled(&ctx.state.db, id, enabled)?;
+    if !updated {
+        return Err(format!("mock not found: {id}"));
+    }
+    Ok(json!({ "id": id, "enabled": enabled, "updated": true }))
+}
+
+fn delete_mock(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let id = arg_str(args, "id").ok_or("id is required")?;
+    let deleted = services::mocks::delete(&ctx.state.db, id)?;
+    if !deleted {
+        return Err(format!("mock not found: {id}"));
+    }
+    Ok(json!({ "id": id, "deleted": true }))
+}
+
+fn set_mocks_enabled(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let enabled = arg_bool(args, "enabled").ok_or("enabled is required")?;
+    let settings = services::mocks::set_master_enabled(&ctx.state.data_dir, enabled)?;
+    Ok(json!({
+        "mocks_enabled": settings.mocks_enabled,
+        "settings": AppSettingsPublic::from(&settings)
+    }))
+}
+
+fn discover_tools(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let limit = arg_i64(args, "limit").unwrap_or(50).clamp(1, 200);
+    let tools = services::mocks::discover(&ctx.state.db, limit)?;
+    Ok(json!({ "tools": tools, "count": tools.len() }))
+}
+
+fn preview_replay(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let trace_id = arg_str(args, "trace_id").ok_or("trace_id is required")?;
+    let mode = arg_str(args, "mode");
+    let mode_norm = services::replay::normalize_mode(mode)?;
+    let tape = services::replay::preview(
+        &ctx.state.db,
+        &ctx.state.blobs,
+        &ctx.state.data_dir,
+        trace_id,
+        mode,
+    )?;
+    let count = tape.len();
+    Ok(json!({
+        "trace_id": trace_id,
+        "mode": mode_norm,
+        "tape": tape,
+        "count": count
+    }))
+}
+
+fn start_replay(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let trace_id = arg_str(args, "trace_id").ok_or("trace_id is required")?;
+    let mode = arg_str(args, "mode");
+    let pinned = args.get("pinned_llm_span_ids").and_then(|v| {
+        v.as_array().map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                .collect::<Vec<_>>()
+        })
+    });
+    let session = services::replay::start(
+        &ctx.state.db,
+        &ctx.state.blobs,
+        &ctx.state.data_dir,
+        trace_id,
+        mode,
+        pinned,
+    )?;
+    Ok(json!({
+        "session": session,
+        "hint": "Re-run the instrumented agent locally. Matching tool calls replay recorded outputs. Use get_replay_status for the result trace."
+    }))
+}
+
+fn cancel_replay(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
+    let id = arg_str(args, "id");
+    let session = services::replay::cancel_active_or_id(&ctx.state.db, id)?;
+    Ok(json!({
+        "cancelled": session.is_some(),
+        "session": session
+    }))
+}
+
+fn get_replay_status(ctx: &ToolContext<'_>) -> Result<Value, String> {
+    let session = services::replay::status(&ctx.state.db)?;
+    Ok(json!({ "session": session }))
+}
+
+fn memory_summary(ctx: &ToolContext<'_>) -> Result<Value, String> {
+    let summary = services::memory::summary(
+        &ctx.state.db,
+        &ctx.state.blobs,
+        &ctx.state.data_dir,
+        &ctx.state.health,
+    )?;
+    Ok(json!(summary))
+}
+
+fn parse_mock_upsert(args: &Value) -> Result<MockRuleUpsert, String> {
+    let name = arg_str(args, "name").ok_or("name is required")?.to_string();
+    let mode = arg_str(args, "mode").ok_or("mode is required")?.to_string();
+    let kind = arg_str(args, "kind").unwrap_or("tool").to_string();
+    let match_args_json = json_field_to_string(args, "match_args")
+        .or_else(|| arg_str(args, "match_args_json").map(|s| s.to_string()));
+    let result_json = json_field_to_string(args, "result")
+        .or_else(|| arg_str(args, "result_json").map(|s| s.to_string()));
+    Ok(MockRuleUpsert {
+        id: arg_str(args, "id").map(|s| s.to_string()),
+        kind,
+        name,
+        server: arg_str(args, "server").map(|s| s.to_string()),
+        enabled: arg_bool(args, "enabled"),
+        match_args_json,
+        mode,
+        delay_ms: arg_i64(args, "delay_ms"),
+        result_json,
+        error_kind: arg_str(args, "error_kind").map(|s| s.to_string()),
+        error_message: arg_str(args, "error_message").map(|s| s.to_string()),
+    })
+}
+
+fn json_field_to_string(args: &Value, key: &str) -> Option<String> {
+    let v = args.get(key)?;
+    if v.is_null() {
+        return None;
+    }
+    if let Some(s) = v.as_str() {
+        let t = s.trim();
+        return if t.is_empty() {
+            None
+        } else {
+            Some(t.to_string())
+        };
+    }
+    Some(v.to_string())
 }

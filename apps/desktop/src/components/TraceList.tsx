@@ -7,6 +7,8 @@ type Props = {
   onSelect: (traceId: string) => void;
   /** True when the DB has no spans at all. */
   virgin?: boolean;
+  /** True when agent / failed / SQL filters are narrowing the list. */
+  hasActiveFilters?: boolean;
   otlpPort?: number | null;
   onOpenIde?: () => void;
   onClearFilters?: () => void;
@@ -19,6 +21,7 @@ export function TraceList({
   selectedTraceId,
   onSelect,
   virgin = false,
+  hasActiveFilters = false,
   otlpPort,
   onOpenIde,
   onClearFilters,
@@ -45,18 +48,28 @@ export function TraceList({
         </div>
       );
     }
+    if (hasActiveFilters) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-2 px-3 py-8 text-center">
+          <p className="text-sm text-muted">No traces match filters.</p>
+          {onClearFilters ? (
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="mt-1 cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-accent"
+            >
+              Clear filters
+            </button>
+          ) : null}
+        </div>
+      );
+    }
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-3 py-8 text-center">
-        <p className="text-sm text-muted">No traces match filters.</p>
-        {onClearFilters ? (
-          <button
-            type="button"
-            onClick={onClearFilters}
-            className="mt-1 cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-accent"
-          >
-            Clear filters
-          </button>
-        ) : null}
+        <p className="text-sm text-muted">No traces in this time window.</p>
+        <p className="max-w-[220px] text-xs text-muted">
+          Try a wider range, or wait for new runs.
+        </p>
       </div>
     );
   }
