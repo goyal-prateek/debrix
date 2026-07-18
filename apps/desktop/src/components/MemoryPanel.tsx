@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { formatConversationWhen } from "../lib/time";
 import {
   formatBytes,
@@ -25,10 +26,6 @@ type Pending =
       traceId: string;
       deleteTrace: boolean;
     };
-
-type Props = {
-  onClose?: () => void;
-};
 
 const CAPTURE_MODES: {
   mode: CaptureMessages;
@@ -59,6 +56,13 @@ const CAPTURE_MODES: {
   },
 ];
 
+const softBtnMuted =
+  "cursor-pointer rounded border border-border px-2.5 py-1.5 text-sm text-muted transition-colors duration-150 hover:border-border-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
+const dangerBtnSm =
+  "cursor-pointer rounded border border-danger-border px-2 py-1 text-xs text-danger-fg transition-colors duration-150 hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-50";
+const warningBtnSm =
+  "cursor-pointer rounded border border-warning-border px-2 py-1 text-xs text-warning-fg transition-colors duration-150 hover:bg-warning-bg disabled:cursor-not-allowed disabled:opacity-50";
+
 function formatOpResult(op: string, r: MemoryOpResult): string {
   if (op.startsWith("truncate") && r.changed === 0) {
     return `${op}: nothing to shorten (${r.processed} payload(s) already within limit)`;
@@ -73,7 +77,7 @@ function formatOpResult(op: string, r: MemoryOpResult): string {
   return `${op}: ${r.changed}/${r.processed} payload(s)${saved}`;
 }
 
-export function MemoryPanel({ onClose }: Props) {
+export function MemoryPanel() {
   const [summary, setSummary] = useState<MemorySummary | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
@@ -83,6 +87,7 @@ export function MemoryPanel({ onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
+  const [howOpen, setHowOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -275,51 +280,79 @@ export function MemoryPanel({ onClose }: Props) {
   const activeCapture =
     CAPTURE_MODES.find((m) => m.mode === settings?.captureMessages) ??
     CAPTURE_MODES[0];
+  const captureOff = settings?.captureMessages === "off";
+  const agentCount = summary?.agents.length ?? 0;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
-        <p className="max-w-xl text-xs text-muted">
-          Conversation payloads for Observe / IDE / Failure-to-Eval. Replay uses
-          tool I/O separately and is not managed here.
-        </p>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void refresh()}
-            className="rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-accent disabled:opacity-50"
-          >
-            Refresh
-          </button>
-          {onClose ? (
+      <div className="border-b border-border px-4 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-muted">
+              Manage conversation payloads stored for Observe, IDE diagnosis,
+              and Failure-to-Eval.
+            </p>
             <button
               type="button"
-              onClick={onClose}
-              className="cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-muted transition-colors duration-150 hover:text-fg"
+              onClick={() => setHowOpen((o) => !o)}
+              className="mt-1.5 flex items-center gap-1 text-[11px] text-muted transition-colors duration-150 hover:text-fg"
+              aria-expanded={howOpen}
             >
-              Close
+              {howOpen ? (
+                <ChevronDown size={12} strokeWidth={1.75} />
+              ) : (
+                <ChevronRight size={12} strokeWidth={1.75} />
+              )}
+              How Memory works
             </button>
-          ) : null}
+            {howOpen ? (
+              <p className="mt-1.5 max-w-xl text-[11px] leading-relaxed text-muted">
+                Conversation message/response blobs live here. Spans, status,
+                and tool I/O are recorded separately; Replay is not managed on
+                this page. Capture policy applies to the next agent runs only
+                and does not rewrite existing data. Env{" "}
+                <code className="text-fg">DEBRIX_CAPTURE_MESSAGES</code>{" "}
+                overrides the UI when set.
+              </p>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            <span
+              className={
+                captureOff
+                  ? "rounded-full bg-danger-bg px-2.5 py-1 text-xs text-danger-fg"
+                  : "rounded-full bg-accent/20 px-2.5 py-1 text-xs text-fg"
+              }
+            >
+              Capture: {activeCapture.label}
+            </span>
+          </div>
         </div>
       </div>
 
       {error ? (
-        <p className="border-b border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger-fg">
+        <p
+          role="alert"
+          className="border-b border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger-fg"
+        >
           {error}
         </p>
       ) : null}
       {status ? (
-        <p className="border-b border-border bg-surface-hover px-4 py-2 text-sm text-fg">
+        <p
+          aria-live="polite"
+          className="border-b border-border bg-surface-hover px-4 py-2 text-sm text-fg"
+        >
           {status}
         </p>
       ) : null}
 
       {pendingCopy ? (
-        <div className="border-b border-warning-border bg-warning-bg px-4 py-3">
-          <p className="text-sm font-medium text-fg">
-            {pendingCopy.title}
-          </p>
+        <div
+          role="status"
+          className="border-b border-warning-border bg-warning-bg px-4 py-3"
+        >
+          <p className="text-sm font-medium text-fg">{pendingCopy.title}</p>
           <p className="mt-1 text-xs text-muted">{pendingCopy.body}</p>
           {pendingCopy.toggleTrace &&
           pending?.kind === "delete-conversation" ? (
@@ -344,8 +377,8 @@ export function MemoryPanel({ onClose }: Props) {
               onClick={confirmPending}
               className={
                 pendingCopy.danger
-                  ? "rounded border border-danger-border bg-danger-bg px-2.5 py-1 text-xs text-danger-fg"
-                  : "rounded border border-warning-border bg-warning-bg px-2.5 py-1 text-xs text-warning-fg"
+                  ? "cursor-pointer rounded border border-danger-border bg-danger-bg px-2.5 py-1 text-xs text-danger-fg transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50"
+                  : "cursor-pointer rounded border border-warning-border bg-warning-bg px-2.5 py-1 text-xs text-warning-fg transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50"
               }
             >
               {pendingCopy.confirm}
@@ -354,7 +387,7 @@ export function MemoryPanel({ onClose }: Props) {
               type="button"
               disabled={busy}
               onClick={() => setPending(null)}
-              className="rounded border border-border-strong px-2.5 py-1 text-xs text-muted"
+              className="cursor-pointer rounded border border-border-strong px-2.5 py-1 text-xs text-muted transition-colors duration-150 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancel
             </button>
@@ -362,17 +395,14 @@ export function MemoryPanel({ onClose }: Props) {
         </div>
       ) : null}
 
-      <div className="border-b border-border px-4 py-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
+      <div className="border-b border-border px-4 py-2.5">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-wider text-muted">
               Capture policy
             </p>
             <p className="mt-0.5 text-xs text-muted">
-              What new runs store as conversation payloads. Does not rewrite
-              existing data. Env{" "}
-              <code className="text-fg">DEBRIX_CAPTURE_MESSAGES</code>{" "}
-              overrides this when set.
+              What new runs store as conversation payloads.
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -384,8 +414,8 @@ export function MemoryPanel({ onClose }: Props) {
                 onClick={() => void setCapture(m.mode)}
                 className={
                   settings?.captureMessages === m.mode
-                    ? "rounded border border-accent bg-accent/15 px-3 py-1.5 text-left text-sm text-fg"
-                    : "rounded border border-border-strong px-3 py-1.5 text-left text-sm text-muted hover:border-border-hover hover:text-fg"
+                    ? "cursor-pointer rounded border border-accent bg-accent/15 px-2.5 py-1.5 text-left text-sm text-fg transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50"
+                    : "cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-left text-sm text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
                 }
               >
                 <span className="block font-medium">{m.label}</span>
@@ -396,17 +426,17 @@ export function MemoryPanel({ onClose }: Props) {
             ))}
           </div>
         </div>
-        <div className="mt-3 rounded border border-border bg-inset px-3 py-2.5">
+        <div className="mt-2 rounded border border-border bg-inset px-3 py-2">
           <p className="text-[10px] uppercase tracking-wider text-muted">
             Selected — {activeCapture.label}
           </p>
-          <p className="mt-1 text-sm leading-relaxed text-fg">
+          <p className="mt-1 text-xs leading-relaxed text-fg">
             {activeCapture.detail}
           </p>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2">
         <span className="text-xs text-muted">
           On disk{" "}
           <strong className="text-fg">
@@ -436,31 +466,42 @@ export function MemoryPanel({ onClose }: Props) {
           type="button"
           disabled={busy}
           onClick={() => setDeleteAllOpen(true)}
-          className="ml-auto rounded border border-danger-border px-2 py-0.5 text-xs text-danger-fg hover:bg-danger-bg"
+          className="ml-auto cursor-pointer rounded border border-danger-border px-2 py-0.5 text-xs text-danger-fg transition-colors duration-150 hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-50"
         >
           Delete everything
         </button>
       </div>
 
-      <div
-        className="flex min-h-0 flex-1"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "280px minmax(0,1fr)",
-        }}
-      >
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)]">
         <aside className="flex min-h-0 min-w-0 flex-col border-r border-border bg-panel">
           <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
             <h3 className="text-[10px] uppercase tracking-wider text-muted">
               Agents
             </h3>
-            <span className="text-[10px] text-muted">
-              {summary?.agents.length ?? 0}
-            </span>
+            <span className="text-[10px] text-muted">{agentCount}</span>
           </div>
-          {(summary?.agents.length ?? 0) === 0 ? (
-            <div className="px-3 py-8 text-center text-sm text-muted">
-              No payload data yet.
+          {agentCount === 0 ? (
+            <div className="px-3 py-8 text-center">
+              {captureOff ? (
+                <>
+                  <p className="text-sm text-muted">
+                    Capture is Off — new runs won’t store conversation payloads.
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    Spans, status, and tool I/O are still recorded. Switch
+                    Capture to Full or Preview above to collect payloads.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-muted">
+                    No payload data yet — run an instrumented agent.
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    New runs with Capture {activeCapture.label} will appear here.
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <ul className="min-h-0 flex-1 overflow-auto">
@@ -471,10 +512,11 @@ export function MemoryPanel({ onClose }: Props) {
                     <button
                       type="button"
                       onClick={() => setSelectedAgent(a.agentName)}
+                      aria-current={selected ? "true" : undefined}
                       className={
                         selected
-                          ? "w-full border-l-2 border-accent bg-surface-active px-3 py-2.5 text-left"
-                          : "w-full border-l-2 border-transparent px-3 py-2.5 text-left hover:bg-surface-hover"
+                          ? "w-full cursor-pointer border-l-2 border-accent bg-surface-active px-3 py-2.5 text-left transition-colors duration-150"
+                          : "w-full cursor-pointer border-l-2 border-transparent px-3 py-2.5 text-left transition-colors duration-150 hover:bg-surface-hover"
                       }
                     >
                       <span className="block truncate text-sm font-medium text-fg">
@@ -498,7 +540,7 @@ export function MemoryPanel({ onClose }: Props) {
               <p className="text-sm text-muted">
                 Select an agent to view conversations
               </p>
-              <p className="max-w-sm text-xs text-muted/70">
+              <p className="max-w-sm text-xs text-muted">
                 Truncate or delete payloads per agent or conversation from this
                 panel.
               </p>
@@ -510,9 +552,7 @@ export function MemoryPanel({ onClose }: Props) {
                   <h3 className="text-[10px] uppercase tracking-wider text-muted">
                     Conversations
                   </h3>
-                  <p className="truncate text-sm text-fg">
-                    {selectedAgent}
-                  </p>
+                  <p className="truncate text-sm text-fg">{selectedAgent}</p>
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <button
@@ -524,7 +564,7 @@ export function MemoryPanel({ onClose }: Props) {
                         agentName: selectedAgent,
                       })
                     }
-                    className="rounded border border-warning-border px-2 py-1 text-xs text-warning-fg"
+                    className={warningBtnSm}
                   >
                     Truncate agent
                   </button>
@@ -537,7 +577,7 @@ export function MemoryPanel({ onClose }: Props) {
                         agentName: selectedAgent,
                       })
                     }
-                    className="rounded border border-danger-border px-2 py-1 text-xs text-danger-fg"
+                    className={dangerBtnSm}
                   >
                     Delete agent
                   </button>
@@ -545,8 +585,13 @@ export function MemoryPanel({ onClose }: Props) {
               </div>
               <div className="min-h-0 flex-1 overflow-auto">
                 {conversations.length === 0 ? (
-                  <div className="px-3 py-8 text-center text-sm text-muted">
-                    No conversations with payloads.
+                  <div className="px-3 py-8 text-center">
+                    <p className="text-sm text-muted">
+                      No conversations with payloads for this agent
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      Payloads may have been removed, or were never captured.
+                    </p>
                   </div>
                 ) : (
                   <ul>
@@ -571,11 +616,15 @@ export function MemoryPanel({ onClose }: Props) {
                               <span className="text-fg/80">
                                 {formatConversationWhen(c.startedAtNs)}
                               </span>
-                              <span className="mx-1.5 text-border-strong">·</span>
+                              <span className="mx-1.5 text-border-strong">
+                                ·
+                              </span>
                               <span className="font-mono">
                                 {c.traceId.slice(0, 16)}…
                               </span>
-                              <span className="mx-1.5 text-border-strong">·</span>
+                              <span className="mx-1.5 text-border-strong">
+                                ·
+                              </span>
                               {formatBytes(c.payloadBytes)} · {c.payloadCount}{" "}
                               payload(s)
                             </p>
@@ -590,7 +639,7 @@ export function MemoryPanel({ onClose }: Props) {
                                   traceId: c.traceId,
                                 })
                               }
-                              className="rounded border border-warning-border px-2 py-1 text-[11px] text-warning-fg"
+                              className={warningBtnSm}
                             >
                               Truncate
                             </button>
@@ -604,7 +653,7 @@ export function MemoryPanel({ onClose }: Props) {
                                   deleteTrace: false,
                                 })
                               }
-                              className="rounded border border-danger-border px-2 py-1 text-[11px] text-danger-fg"
+                              className={dangerBtnSm}
                             >
                               Delete
                             </button>
@@ -652,7 +701,7 @@ export function MemoryPanel({ onClose }: Props) {
                 type="button"
                 disabled={busy}
                 onClick={() => setDeleteAllOpen(false)}
-                className="rounded border border-border-strong px-3 py-1.5 text-sm text-muted hover:text-fg"
+                className={softBtnMuted}
               >
                 Cancel
               </button>
@@ -660,7 +709,7 @@ export function MemoryPanel({ onClose }: Props) {
                 type="button"
                 disabled={busy}
                 onClick={confirmDeleteAll}
-                className="rounded border border-danger-border bg-danger-bg px-3 py-1.5 text-sm text-danger-fg hover:bg-danger-bg"
+                className="cursor-pointer rounded border border-danger-border bg-danger-bg px-3 py-1.5 text-sm text-danger-fg transition-colors duration-150 hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Delete everything
               </button>

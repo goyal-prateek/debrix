@@ -1,4 +1,4 @@
-import type { TimeRange } from "./types";
+import type { RelativeTimeRange, TimeRange } from "./types";
 
 export function formatDurationNs(ns: number | null | undefined): string {
   if (ns == null || Number.isNaN(ns) || ns < 0) return "—";
@@ -72,10 +72,45 @@ export function formatWindowLabel(ns: number): string {
   return rm === 0 ? `${h}h` : `${h}h ${rm}m`;
 }
 
-/** Sliding overview window for 15m / 1h. `all` has no fixed window. */
+const RELATIVE_WINDOW_MS: Record<RelativeTimeRange, number> = {
+  "5m": 5 * 60 * 1000,
+  "15m": 15 * 60 * 1000,
+  "30m": 30 * 60 * 1000,
+  "1h": 60 * 60 * 1000,
+  "6h": 6 * 60 * 60 * 1000,
+  "12h": 12 * 60 * 60 * 1000,
+  "1d": 24 * 60 * 60 * 1000,
+  "2d": 2 * 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+  "14d": 14 * 24 * 60 * 60 * 1000,
+  "30d": 30 * 24 * 60 * 60 * 1000,
+};
+
+export const RELATIVE_TIME_PRESETS: {
+  id: RelativeTimeRange | "all";
+  label: string;
+}[] = [
+  { id: "5m", label: "Last 5 minutes" },
+  { id: "15m", label: "Last 15 minutes" },
+  { id: "30m", label: "Last 30 minutes" },
+  { id: "1h", label: "Last hour" },
+  { id: "6h", label: "Last 6 hours" },
+  { id: "12h", label: "Last 12 hours" },
+  { id: "1d", label: "Last day" },
+  { id: "2d", label: "Last 2 days" },
+  { id: "7d", label: "Last 7 days" },
+  { id: "14d", label: "Last 14 days" },
+  { id: "30d", label: "Last 30 days" },
+  { id: "all", label: "All time" },
+];
+
+export function isRelativeTimeRange(range: TimeRange): range is RelativeTimeRange {
+  return range !== "all" && range !== "custom";
+}
+
+/** Sliding overview window for relative presets. `all` / `custom` have no fixed window. */
 export function timeRangeToWindowMs(range: TimeRange): number | null {
-  if (range === "15m") return 15 * 60 * 1000;
-  if (range === "1h") return 60 * 60 * 1000;
+  if (isRelativeTimeRange(range)) return RELATIVE_WINDOW_MS[range];
   return null;
 }
 
@@ -95,13 +130,19 @@ export function nowNs(nowMs: number = Date.now()): number {
 /**
  * Initial histogram overview window for a preset.
  * For `all`, returns null bounds — callers must not invent a short window.
+ * For `custom`, pass absolute bounds via `customFromNs` / `customToNs`.
  */
 export function initialViewWindow(
   range: TimeRange,
   nowMs: number = Date.now(),
+  customFromNs: number | null = null,
+  customToNs: number | null = null,
 ): { from: number | null; to: number | null } {
   if (range === "all") {
     return { from: null, to: null };
+  }
+  if (range === "custom") {
+    return { from: customFromNs, to: customToNs };
   }
   const to = nowNs(nowMs);
   const from = timeRangeToFromNs(range, nowMs);
@@ -110,7 +151,7 @@ export function initialViewWindow(
 
 /**
  * Resolve from/to for `list_traces` / SQL search.
- * Brush selection wins; `all` with no brush is unbounded (null/null).
+ * Brush > custom absolute > all (unbound) > view window (relative).
  */
 export function resolveTraceTimeFilter(args: {
   timeRange: TimeRange;
@@ -118,10 +159,23 @@ export function resolveTraceTimeFilter(args: {
   viewToNs: number | null;
   selFromNs: number | null;
   selToNs: number | null;
+  customFromNs?: number | null;
+  customToNs?: number | null;
 }): { fromNs: number | null; toNs: number | null } {
-  const { timeRange, viewFromNs, viewToNs, selFromNs, selToNs } = args;
+  const {
+    timeRange,
+    viewFromNs,
+    viewToNs,
+    selFromNs,
+    selToNs,
+    customFromNs = null,
+    customToNs = null,
+  } = args;
   if (selFromNs != null && selToNs != null) {
     return { fromNs: selFromNs, toNs: selToNs };
+  }
+  if (timeRange === "custom") {
+    return { fromNs: customFromNs, toNs: customToNs };
   }
   if (timeRange === "all") {
     return { fromNs: null, toNs: null };
@@ -129,15 +183,44 @@ export function resolveTraceTimeFilter(args: {
   return { fromNs: viewFromNs, toNs: viewToNs };
 }
 
-/** Timeline query bounds: same rules as trace filter (brush > all > view). */
+/** Timeline query bounds: same rules as trace filter. */
 export function resolveTimelineBounds(args: {
   timeRange: TimeRange;
   viewFromNs: number | null;
   viewToNs: number | null;
   selFromNs: number | null;
   selToNs: number | null;
+  customFromNs?: number | null;
+  customToNs?: number | null;
 }): { fromNs: number | null; toNs: number | null } {
   return resolveTraceTimeFilter(args);
+}
+
+/** Label for the time-range trigger button. */
+export function formatTimeRangeLabel(
+  timeRange: TimeRange,
+  customFromNs: number | null = null,
+  customToNs: number | null = null,
+): string {
+  if (timeRange === "all") return "All time";
+  if (timeRange === "custom") {
+    if (customFromNs != null && customToNs != null) {
+      const from = new Date(customFromNs / 1_000_000);
+      const to = new Date(customToNs / 1_000_000);
+      const opts: Intl.DateTimeFormatOptions = {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      };
+      return `${from.toLocaleString(undefined, opts)} – ${to.toLocaleString(undefined, opts)}`;
+    }
+    return "Custom range";
+  }
+  return (
+    RELATIVE_TIME_PRESETS.find((p) => p.id === timeRange)?.label ??
+    "Last 15 minutes"
+  );
 }
 
 /** Offset / width percentages for a span bar inside a trace window. */
@@ -155,4 +238,20 @@ export function spanBarPercents(
   const rawWidth = ((Math.max(spanEnd, spanStart) - spanStart) / window) * 100;
   const width = Math.max(0.8, Math.min(100 - left, rawWidth));
   return { left, width };
+}
+
+/** Convert ns → value for `<input type="datetime-local">` (local TZ). */
+export function nsToDatetimeLocalValue(ns: number): string {
+  const d = new Date(ns / 1_000_000);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** Parse `<input type="datetime-local">` value → ns. */
+export function datetimeLocalValueToNs(value: string): number | null {
+  if (!value) return null;
+  const ms = new Date(value).getTime();
+  if (Number.isNaN(ms)) return null;
+  return ms * 1_000_000;
 }

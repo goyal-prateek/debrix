@@ -258,7 +258,18 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
   const [tab, setTab] = useState<"details" | "raw">("details");
 
   if (loading) {
-    return <div className="px-4 py-6 text-sm text-muted">Loading…</div>;
+    return (
+      <div className="flex h-full flex-col">
+        <div className="border-b border-border px-3 py-2 text-[10px] uppercase tracking-wider text-muted">
+          Detail
+        </div>
+        <div className="flex flex-col gap-2 px-4 py-4" aria-busy="true">
+          <div className="h-3 w-2/3 animate-pulse rounded bg-surface-hover" />
+          <div className="h-3 w-full animate-pulse rounded bg-surface-hover" />
+          <div className="h-3 w-4/5 animate-pulse rounded bg-surface-hover" />
+        </div>
+      </div>
+    );
   }
 
   if (!detail) {
@@ -268,15 +279,14 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded px-2 py-1 text-sm text-muted hover:bg-surface-hover hover:text-fg"
+            className="cursor-pointer rounded px-2 py-1 text-sm text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
             aria-label="Close detail panel"
           >
             ×
           </button>
         </div>
         <div className="px-4 py-6 text-sm text-muted">
-          Click a span in the waterfall to inspect attributes, messages, and
-          errors.
+          Select a span to inspect messages and attributes.
         </div>
       </div>
     );

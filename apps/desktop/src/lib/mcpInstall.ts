@@ -41,3 +41,16 @@ export function claudeMcpAddCommand(mcpUrl: string): string {
 export function codexMcpAddCommand(mcpUrl: string): string {
   return `codex mcp add debrix --url ${mcpUrl}`;
 }
+
+/** Optional skills plugin install snippets (from docs/IDE_MCP_Setup.md). */
+export const CURSOR_PLUGIN_INSTALL = `# from workspace root (sibling debrix-plugin)
+git clone https://github.com/goyal-prateek/debrix-plugin.git   # if needed
+mkdir -p ~/.cursor/plugins/local
+ln -sf "$(pwd)/debrix-plugin" ~/.cursor/plugins/local/debrix
+# Reload Window in Cursor`;
+
+export const CLAUDE_PLUGIN_INSTALL = `claude plugin marketplace add https://github.com/goyal-prateek/debrix-plugin
+claude plugin install debrix@debrix-plugins`;
+
+export const CODEX_PLUGIN_INSTALL = `codex plugin marketplace add https://github.com/goyal-prateek/debrix-plugin
+# Then Plugins → install Debrix`;

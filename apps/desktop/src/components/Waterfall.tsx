@@ -7,6 +7,8 @@ type Props = {
   spans: SpanRow[];
   selectedSpanId: string | null;
   onSelectSpan: (spanId: string) => void;
+  /** When a trace is selected but has no spans. */
+  hasSelectedTrace?: boolean;
 };
 
 function kindClass(kind: string | null | undefined): string {
@@ -24,7 +26,12 @@ function kindClass(kind: string | null | undefined): string {
   }
 }
 
-export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
+export function Waterfall({
+  spans,
+  selectedSpanId,
+  onSelectSpan,
+  hasSelectedTrace = false,
+}: Props) {
   const rows = useMemo(() => {
     const roots = buildWaterfallTree(spans);
     return flattenWaterfall(roots);
@@ -43,8 +50,10 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
 
   if (spans.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center px-6 text-sm text-muted">
-        Select a trace to inspect its waterfall.
+      <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted">
+        {hasSelectedTrace
+          ? "This trace has no spans."
+          : "Select a trace to inspect its waterfall."}
       </div>
     );
   }
@@ -76,10 +85,11 @@ export function Waterfall({ spans, selectedSpanId, onSelectSpan }: Props) {
               <button
                 type="button"
                 onClick={() => onSelectSpan(span.spanId)}
+                aria-current={selected ? "true" : undefined}
                 className={
                   selected
-                    ? "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 bg-accent/15 px-3 py-1.5 text-left"
-                    : "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 px-3 py-1.5 text-left hover:bg-surface-hover"
+                    ? "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 border-l-2 border-accent bg-accent/15 px-3 py-1.5 text-left transition-colors duration-150"
+                    : "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 border-l-2 border-transparent px-3 py-1.5 text-left transition-colors duration-150 hover:bg-surface-hover"
                 }
               >
                 <div
