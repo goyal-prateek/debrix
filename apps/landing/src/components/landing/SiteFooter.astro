@@ -1,0 +1,27 @@
+---
+import { siteConfig } from '@/config/site'
+---
+
+<footer class="border-t border-border">
+  <div class="mx-auto flex max-w-5xl flex-col gap-4 px-6 py-10 sm:flex-row sm:items-center sm:justify-between">
+    <p class="text-sm text-muted-foreground">
+      © {new Date().getFullYear()} {siteConfig.name}
+    </p>
+    <div class="flex gap-6">
+      <a
+        href={siteConfig.links.github}
+        class="text-sm text-muted-foreground transition-colors hover:text-foreground"
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        GitHub
+      </a>
+      <a
+        href="/about"
+        class="text-sm text-muted-foreground transition-colors hover:text-foreground"
+      >
+        About
+      </a>
+    </div>
+  </div>
+</footer>

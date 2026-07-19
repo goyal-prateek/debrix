@@ -1,0 +1,44 @@
+---
+interface Feature {
+  title: string
+  description: string
+}
+
+interface Props {
+  title?: string
+  description?: string
+  features: Feature[]
+}
+
+const {
+  title = 'Built for SEO from day one',
+  description = 'Static HTML by default, interactive Vue islands only where you need them.',
+  features,
+} = Astro.props
+---
+
+<section id="features" class="scroll-mt-20 border-b border-border">
+  <div class="mx-auto max-w-5xl px-6 py-20 sm:py-24">
+    <div class="max-w-2xl">
+      <h2 class="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+        {title}
+      </h2>
+      <p class="mt-4 text-muted-foreground text-pretty">
+        {description}
+      </p>
+    </div>
+
+    <ul class="mt-14 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+      {
+        features.map((feature) => (
+          <li>
+            <h3 class="text-base font-semibold tracking-tight">{feature.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {feature.description}
+            </p>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>

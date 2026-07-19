@@ -7,7 +7,7 @@ product/engineering decisions under **Decision log** so they stick across chats.
 
 | Repo | Visibility | Role |
 | ---- | ---------- | ---- |
-| `debrix-app` (this repo) | **Private** | Desktop app, OTLP/MCP servers, UI, docs, demos under `examples/` |
+| `debrix-app` (this repo) | **Private** | Desktop app, landing site, OTLP/MCP servers, UI, docs, demos under `examples/` |
 | `debrix-sdk` | Public | Python instrumentation (`pip install debrix`) |
 | `debrix-plugin` | Public | IDE plugins + third-party agent skills (`skills/`) |
 
@@ -48,11 +48,23 @@ artifacts, third-party agents only need:
 ## Working in this private repo
 
 - Prefer existing patterns in `apps/desktop` (Tauri + React).
+- Landing / marketing site lives in `apps/landing` (Astro + Vue).
+- This repo is a **pnpm workspace** — install from the root (`pnpm install`).
+  Root scripts: `dev:desktop`, `dev:landing`, `build:desktop`, `build:landing`.
 - Product/design docs live under `docs/` — do not mirror them wholesale into
   public plugin skills.
 - Demo agents under `examples/` are for local/dev; they are not a public API.
 
 ## Decision log
+
+### 2026-07-19 — pnpm workspace (no Turbo yet)
+
+**Context:** Added `apps/landing` beside `apps/desktop`; nested installs drifted
+(pnpm 9 vs 10).
+
+**Decision:** Root `pnpm-workspace.yaml` covers `apps/*` and `packages/*`.
+Single lockfile at repo root; `packageManager` is `pnpm@10.12.4`. Defer
+Turborepo until shared packages or CI caching justify it.
 
 ### 2026-07-19 — Public plugin skills must not leak app internals
 
@@ -83,3 +95,25 @@ are thin adapters. New dual-surface capabilities land in `services/` first.
 copy: “tools only” / “tools + LLM stubs” — not Mode A/B.
 
 **Deferred:** gated memory delete via MCP; `create_eval_from_trace` (Phase 5).
+
+### 2026-07-19 — Prod surface is failed-trace import, not monitoring
+
+**Context:** Tempting to capture production logs in Debrix; mock/replay would stay
+local-only.
+
+**Decision:** Do **not** build production log monitoring. North-star enabler is
+one-way **import / sync of failed production traces** into the local debug
+loop (Observe → IDE → Mock → Replay → Eval). Mock and replay remain local-only.
+Documented in `docs/Product_Roadmap.md` Phase 9 / milestone M9. Build only after
+the local loop (incl. interactive replay) is solid — not as a monitoring product.
+
+### 2026-07-19 — Locked positioning: interactive debugger for AI agents
+
+**Context:** Research vs Laminar/observability stack; need shared GTM language.
+
+**Decision:** Public and internal identity is **“Debrix is the interactive
+debugger for AI agents.”** North-star phrase: **“From production failure to
+verified fix in minutes.”** Do not lead with “AI observability platform.”
+Shareable docs: `docs/Positioning_and_Messaging.md`, `docs/Product_Overview.md`.
+Roadmap adds Phase 7 Interactive/span-level replay as the research-backed
+differentiator after Failure-to-Eval + early access.

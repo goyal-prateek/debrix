@@ -1,0 +1,76 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro'
+import Hero from '@/components/landing/Hero.astro'
+import Features from '@/components/landing/Features.astro'
+import Faq from '@/components/landing/Faq.astro'
+import Cta from '@/components/landing/Cta.astro'
+import {
+  faqJsonLd,
+  organizationJsonLd,
+  websiteJsonLd,
+} from '@/lib/seo'
+
+const features = [
+  {
+    title: 'Static-first HTML',
+    description:
+      'Astro ships zero JS by default so crawlers and Core Web Vitals stay happy.',
+  },
+  {
+    title: 'Vue islands',
+    description:
+      'Hydrate only interactive pieces — nav, FAQ, forms — with client:idle or client:visible.',
+  },
+  {
+    title: 'SEO head + JSON-LD',
+    description:
+      'Canonicals, Open Graph, Twitter cards, robots, and structured data live in one layout.',
+  },
+  {
+    title: 'Sitemap ready',
+    description:
+      'Set site in astro.config.mjs and @astrojs/sitemap generates XML at build time.',
+  },
+  {
+    title: 'Tailwind v4 tokens',
+    description:
+      'Neutral theme tokens and Geist Variable match the frontend-template look.',
+  },
+  {
+    title: 'pnpm + oxlint',
+    description:
+      'Same package manager and lint tooling conventions as the React starter.',
+  },
+]
+
+const faqItems = [
+  {
+    question: 'Why Astro for landing pages?',
+    answer:
+      'Astro renders static HTML at build time, which is ideal for SEO, performance, and marketing sites. You add Vue only where interactivity is required.',
+  },
+  {
+    question: 'When should I use Vue islands?',
+    answer:
+      'Use Vue for menus, forms, accordions, calculators, and other client interactions. Prefer client:visible or client:idle over client:load unless the component must hydrate immediately.',
+  },
+  {
+    question: 'How do I set production URLs?',
+    answer:
+      'Update site in astro.config.mjs and siteUrl in src/config/site.ts to your production domain. Sitemap and canonical tags depend on this.',
+  },
+]
+---
+
+<BaseLayout
+  description="Opinionated Astro + Vue starter for SEO-friendly marketing and landing pages."
+  jsonLd={[organizationJsonLd(), websiteJsonLd(), faqJsonLd(faqItems)]}
+>
+  <Hero
+    title="SEO-friendly landing pages with Astro and Vue"
+    description="An opinionated starter that ships static HTML, first-class metadata, sitemap generation, and selective Vue islands for interactivity."
+  />
+  <Features features={features} />
+  <Faq items={faqItems} />
+  <Cta />
+</BaseLayout>

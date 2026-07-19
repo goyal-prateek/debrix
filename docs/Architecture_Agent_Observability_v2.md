@@ -7,9 +7,10 @@
 > **Doc map**
 >
 > - **This doc** — MVP architecture, features, and tech stack for the local desktop platform
+> - [Positioning & Messaging](./Positioning_and_Messaging.md) / [Product Overview](./Product_Overview.md) — locked debugger positioning
 > - [Product Vision Evolution](./Product_Vision_Evolution.md) — strategic shift from “AI Observability” to “AI Agent DevTools”
 > - [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md) — how the developer SDK captures agent execution data
-> - [Product Roadmap](./Product_Roadmap.md) — phased build order (Observe → IDE MCP → Mocker → Replay → Eval → Pro)
+> - [Product Roadmap](./Product_Roadmap.md) — phased build order (Observe → IDE MCP → Mocker → Replay → Eval → Interactive Replay → Pro → Import)
 > - [Tool Mocker Design](./Tool_Mocker_Design.md) — local + MCP tool interception and mock rules
 
 ------------------------------------------------------------------------

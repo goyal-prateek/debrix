@@ -1,6 +1,8 @@
 # Debrix Product Roadmap
 
-**Positioning:** AI Agent DevTools / Debugger (local-first), not another observability dashboard.
+**Positioning (locked):** Debrix is the **interactive debugger for AI agents** — local-first DevTools, not another observability dashboard.
+
+**North-star outcome:** From production failure to verified fix in minutes.
 
 **Working decisions (locked for this roadmap):**
 
@@ -11,18 +13,22 @@
 | Monetization                        | Path to purchase / subscription (modal + Pro features later)      |
 | Desktop                             | Tauri (Rust) + React UI                                           |
 | Platforms                           | macOS only for v1                                                 |
-| Closed-loop priority (after traces) | IDE MCP → Tool Mocker → Deterministic Replay → Failure-to-Eval    |
+| Closed-loop priority (after traces) | IDE MCP → Tool Mocker → Deterministic Replay → Failure-to-Eval → Interactive Replay |
+| Production surface                  | **Import / sync failed traces into local debugger** — not prod log monitoring; mock/replay stay local-only |
 | Licensing                           | **SDK open source**; **desktop app proprietary** (or delayed OSS) |
 | Product name                        | Debrix                                                            |
+| Category claim                      | Debugger / DevTools — never lead with “AI observability platform” |
 
 
 > **Doc map** (all under `docs/`)
 >
+> - [Positioning & Messaging](./Positioning_and_Messaging.md) — GTM / social copy, what to say and not say
+> - [Product Overview](./Product_Overview.md) — full idea, workflow, and direction
 > - [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) — MVP feature definitions and system shape
 > - [Product Vision Evolution](./Product_Vision_Evolution.md) — DevTools positioning, debugging loop, moats
 > - [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md) — instrumentation layers
 > - [Tool Mocker Design](./Tool_Mocker_Design.md) — local + MCP tool interception and mock rules
-> - [Replay Design](./Replay_Design.md) — Deterministic Replay Mode A (tool tape)
+> - [Replay Design](./Replay_Design.md) — Deterministic Replay (tools + selective LLM stubs)
 > - [IDE MCP Setup](./IDE_MCP_Setup.md) — Cursor · Claude · Codex plugins + MCP
 > - **This doc** — what to build, in what order, and why
 
@@ -38,9 +44,13 @@ Debrix should answer more than “what happened?”:
 - Can my IDE read the failure and help patch it?
 - Can I safely mock MCP edge cases?
 - Can I replay the same tool sequence?
+- Can I **edit a span** and continue live downstream?
 - Can I turn a failure into a regression eval?
+- Can I pull a **production failure** into this same local loop?
 
-The **trace waterfall is table stakes**. Differentiation is the **inner-loop debugging workflow** (Observe → IDE assist → Mock → Replay → Eval), delivered as a macOS Tauri app + Python SDK.
+The **trace waterfall is table stakes**. Differentiation is the **inner-loop debugging workflow** (Observe → IDE assist → Mock → Replay → Eval), deepened by **interactive / span-level replay**, delivered as a macOS Tauri app + Python SDK. Production is an **input** to that loop (failed-trace import/sync), not a second product that monitors logs.
+
+See [Product Overview](./Product_Overview.md) for the full narrative and [Positioning & Messaging](./Positioning_and_Messaging.md) for public copy.
 
 ---
 
@@ -354,11 +364,11 @@ Per [Architecture §2.4](./Architecture_Agent_Observability_v2.md), [Replay Desi
 
 # Phase 5 — Failure-to-Eval (Week 14–16)
 
-**Status:** ⬜ Not started
+**Status:** ⬜ Not started · **next to build**
 
 **Goal:** One click from a failed trace → `agent_evals.json` (or workspace eval case) for regression.
 
-Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md).
+Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md). Closes the “prevent it” half of the debugger identity.
 
 ### Steps
 
@@ -380,7 +390,7 @@ Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md).
 
 **Status:** ⬜ Not started · early alpha SDK publish can pull forward after Phase 1
 
-**Goal:** Something you’d show publicly and let a small set of developers install.
+**Goal:** Something you’d show publicly and let a small set of developers install. Messaging must match [Positioning & Messaging](./Positioning_and_Messaging.md).
 
 ### Steps
 
@@ -395,24 +405,83 @@ Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md).
 4. **Distribution**
   - Signed macOS build if possible; otherwise documented unsigned/dev build path
 5. **OSS SDK publish** to PyPI (even as `0.x`)
-6. **Landing / README** positioned as **AI Agent Debugger**, not “observability platform”
+6. **Landing / README** positioned as **interactive debugger for AI agents**, not “observability platform”
 7. **Feedback channel** (GitHub Discussions on SDK repo, or form)
 
 **Exit criteria**
 
 - Public demo video + SDK on PyPI + waitlist or “request access” for desktop binary
+- Public copy never leads with “AI observability”
 
 ---
 
 
 
-# Phase 7 — Commercialization Skeleton (after early users)
+# Phase 7 — Interactive / Span-Level Replay ★ research-backed differentiator
+
+**Status:** ⬜ Not started · after Phase 5 local loop is credible (can overlap late Phase 6)
+
+**Goal:** Move from session-level replay (“tools only” / “tools + LLM stubs”) to **span-level replay policies** so developers can edit the graph and continue execution.
+
+Debrix does **not** own the user’s execution engine. It decides per span at the decorator / wrap boundary:
+
+- return **recorded** output  
+- return **edited** output  
+- execute **live**
+
+Per [Product Overview §5](./Product_Overview.md) and research direction.
+
+### 7A. Span policies & overrides
+
+1. **Policy model** on a source trace: per span (or span selector) → `replay` | `edited` | `live`
+2. **Overrides** (v1 subset first, expand later):
+  - tool / MCP output  
+  - prompt / messages (where recorded)  
+  - model id (live path)  
+  - later: variables, retrieved documents  
+3. **UI:** select span(s) → set policy / edit payload → arm session → developer re-runs agent
+4. **SDK:** extend resolve path so edited payloads win like replay tape entries; live = passthrough
+
+### 7B. Partial replay modes
+
+- Replay **until** selected span, then live  
+- Replay **selected** spans only  
+- Live execution after selected span  
+
+### 7C. Divergence
+
+If an edit changes control flow (historical Tool A→B, new path calls Tool C):
+
+- stop matching future recorded spans  
+- switch remaining work to **live**  
+- surface a clear “diverged” status in UI / MCP  
+
+Expected behaviour — document it; do not try to force the model onto the old path.
+
+### 7D. Docs & public copy
+
+- Update [Replay Design](./Replay_Design.md) when implementing  
+- Public language: “interactive replay” / “span overrides” — keep Mode A/B internal  
+
+**Exit criteria**
+
+- Demo: edit one tool output mid-graph → downstream spans run live → bug fixed or new path visible  
+- Divergence path is understandable in UI  
+- IDE can still inspect the resulting run via MCP  
+
+**Pro hook:** basic interactive override of one tool span on Free; multi-span policies / prompt overrides / LLM pin packs on Pro (tune with users).
+
+---
+
+
+
+# Phase 8 — Commercialization Skeleton (after early users)
 
 **Status:** ⬜ Not started
 
 Aligns with [Product Vision Evolution](./Product_Vision_Evolution.md) Phases 2–4, adjusted for **SDK OSS / app proprietary**.
 
-### 7A. Free vs Pro (desktop)
+### 8A. Free vs Pro (desktop)
 
 Suggested split (adjust with feedback):
 
@@ -421,14 +490,15 @@ Suggested split (adjust with feedback):
 | ------------------------ | -------------------------------------- |
 | Recent traces (capped)   | Unlimited / longer retention           |
 | Full MCP fetch tools (filtered list/find + SQL) with result/history caps | Higher MCP query limits / longer SQL lookback |
-| Tool-only replay         | Advanced replay (incl. LLM stub)       |
+| Tool-only replay         | Advanced replay (incl. LLM stubs)      |
+| Single-span interactive override | Multi-span policies, prompt/model overrides |
 | Manual failure-to-eval   | Batch evals, prompt diff, comparisons  |
 | Community support        | Priority / richer AI debugging assists |
 
 
 
 
-### 7B. Implementation order for monetization
+### 8B. Implementation order for monetization
 
 1. Entitlement checks + feature flags in Tauri (no payment yet)
 2. Purchase / subscription modal UI (StoreKit, Lemon Squeezy, Stripe checkout — pick one macOS-friendly path)
@@ -437,10 +507,60 @@ Suggested split (adjust with feedback):
 
 
 
-### 7C. Later (Team / Enterprise) — do not build now
+### 8C. Later (Team / Enterprise) — do not build now
 
 - Cloud sync, shared traces, org analytics, governance  
 - Only after Pro retention is proven
+
+---
+
+
+
+# Phase 9 — Failed Production Trace Import / Sync
+
+**Status:** ⬜ Deferred · **north-star enabler** (do not build before Phases 5–7 are solid)
+
+**Intent:** Bring a bad production agent run into Debrix so the existing local loop works on real failures — Observe → IDE → Mock → Replay / Interactive Replay → Eval. This is **not** production log monitoring or always-on observability.
+
+Pull forward earlier only if early users repeatedly ask for “prod → local debug” **and** the local closed loop (including interactive replay) is already solid.
+
+**In scope (when pulled forward)**
+
+1. One-way **import** of a failed agent trace (file / share link / pull from a remote store)
+2. Optional **sync** of failed (or sampled) traces into the developer’s local Debrix library
+3. Open imported traces in the same waterfall + MCP surface as local runs
+4. From there: mark failed, mock, replay, interactive override, failure-to-eval — all **local-only**
+
+**Explicitly out of scope for this track**
+
+- Always-on production log ingestion, search, or alerting
+- Mocking or replaying against production environments
+- Competing as an “AI observability / monitoring” dashboard
+
+**Exit criteria (when built)**
+
+- Developer imports one failed prod trace → debugs it locally with IDE MCP → saves an eval — without Debrix becoming their prod log sink
+
+---
+
+
+
+# Phase 10 — Debugger Depth (vision; pull selectively)
+
+**Status:** ⬜ Ideas only — not scheduled until Phases 5–9 prove retention
+
+Choose based on user pull; each must reinforce “interactive debugger,” not “bigger dashboard”:
+
+
+| Idea | Why it fits Debrix |
+| ---- | ------------------ |
+| Git-style **trace diffs** | Compare before/after a prompt or code fix |
+| **Root-cause / failure clustering** | Credit assignment assist across many fails |
+| **Trace patches** / export verified fix | Close the loop to a shippable change |
+| Stronger **AI-assisted debugging** in-app | Beyond “IDE reads MCP” |
+| Zero-config `debrix.instrument()` + `wrap()` | Lower instrumentation friction (SDK Level 1) |
+| Interactive **execution graph editing** UI | Visual twin of span-level policies |
+
 
 ---
 
@@ -455,7 +575,8 @@ Do **not** block Phases 1–5 on these. Pull forward only if early developers de
 | -------------------------------------------------------------------- | --------------------------------------------------------------- |
 | OpenInference “one-liner” helper docs + tested Anthropic/OpenAI path | After Phase 1, before public PyPI if easy                       |
 | First framework adapter (likely LangChain callbacks)                 | After Phase 6, if users ask                                     |
-| Provider wrapper SDKs                                                | Only if DX complaints dominate; treat as optional Pro SDK sugar |
+| Provider wrapper / `debrix.wrap(client)`                             | When interactive replay needs reliable LLM interception; optional Pro sugar |
+| Context-manager replay policy API                                    | With Phase 7 (session + span policies)                          |
 | Manual `record_llm_*` low-level API                                  | Thin aliases over `record_messages` — anytime as escape hatch   |
 
 
@@ -468,16 +589,19 @@ Do **not** block Phases 1–5 on these. Pull forward only if early developers de
 Use this as the executive view:
 
 
-| Milestone          | Status | Delivers                             | Demo line                    |
-| ------------------ | ------ | ------------------------------------ | ---------------------------- |
-| M0 Foundation      | ✅      | Tauri + SQLite + OTLP ingest         | “Span in DB”                 |
-| M1 Observe         | ✅      | SDK + waterfall + example            | “See the agent tree”         |
-| M2 IDE MCP         | ✅      | MCP + Cursor/Claude/Codex plugins    | “IDE fixes from the trace”   |
-| M3 Tool Mocker     | ✅      | Mock local + MCP tool failures in UI | “Chaos test tools locally”   |
-| M4 Replay          | ✅      | Tool + selective LLM replay          | “Reproduce the bug”          |
-| M5 Failure-to-Eval | ⬜      | Eval export + smoke runner           | “Never regress this failure” |
-| M6 Early access    | ⬜      | PyPI SDK + macOS binary + docs       | “Developers can try it”      |
-| M7 Pro skeleton    | ⬜      | Limits + paywall modal               | “Path to revenue”            |
+| Milestone | Status | Delivers | Demo line |
+| --------- | ------ | -------- | --------- |
+| M0 Foundation | ✅ | Tauri + SQLite + OTLP ingest | “Span in DB” |
+| M1 Observe | ✅ | SDK + waterfall + example | “See the agent tree” |
+| M2 IDE MCP | ✅ | MCP + Cursor/Claude/Codex plugins | “IDE fixes from the trace” |
+| M3 Tool Mocker | ✅ | Mock local + MCP tool failures in UI | “Chaos test tools locally” |
+| M4 Replay | ✅ | Tool + selective LLM replay | “Reproduce the bug” |
+| M5 Failure-to-Eval | ⬜ | Eval export + smoke runner | “Never regress this failure” |
+| M6 Early access | ⬜ | PyPI SDK + macOS binary + debugger messaging | “Developers can try it” |
+| M7 Interactive replay | ⬜ | Span policies, overrides, divergence | “Edit a span, continue live” |
+| M8 Pro skeleton | ⬜ | Limits + paywall modal | “Path to revenue” |
+| M9 Failed-trace import | ⬜ | Prod failure → local debug loop | “Debug the prod fail locally” |
+| M10 Debugger depth | ⬜ | Diffs / clustering / patches (selective) | “Debugger, not dashboard” |
 
 
 ---
@@ -489,10 +613,12 @@ Use this as the executive view:
 
 | Risk                             | Mitigation                                                                   |
 | -------------------------------- | ---------------------------------------------------------------------------- |
-| Replay over-scoped               | Ship tool-only replay first; LLM stub later                                  |
+| Replay over-scoped               | Session replay shipped; interactive replay is its own phase with a thin v1   |
+| Interactive replay = new engine  | Stay at decorator boundaries; policies + divergence, don’t own agent runtime |
 | Tool mocker needs invasive hooks | Local: `@trace_tool` hook; MCP: Debrix-aware client in examples; proxy later |
 | Tauri + OTLP + MCP complexity    | Vertical slices per phase; don’t parallelize all features                    |
-| Observability commodity trap     | Market every milestone as Debugger / DevTools, lead with IDE MCP             |
+| Observability commodity trap     | Market every milestone as Debugger / DevTools; use Positioning doc           |
+| Prod monitoring distraction      | Only import/sync **failed** traces into the local loop; no prod log platform |
 | OSS app pressure                 | Keep SDK generous; app is the product surface for Pro                        |
 | Message capture gaps             | Teach shared `complete()` + `record_messages`; OpenInference as upgrade      |
 
@@ -501,19 +627,30 @@ Use this as the executive view:
 
 
 
-# What “Done” Looks Like for the Final Product (v1)
+# What “Done” Looks Like
+
+### v1 (early developers)
 
 A macOS Debrix app + OSS Python SDK where a developer can:
 
-1. Instrument an agent with decorators and optional message recording
-2. Watch a nested waterfall locally (no Docker)
-3. Connect Cursor via MCP and debug failures in-editor
-4. Mock local and MCP tool failures from the UI
-5. Replay tool sequences to reproduce bugs
-6. Export failures to eval cases
-7. Hit a clear Free → Pro upgrade path when they outgrow limits
+1. Instrument an agent with decorators and optional message recording  
+2. Watch a nested waterfall locally (no Docker)  
+3. Connect Cursor via MCP and debug failures in-editor  
+4. Mock local and MCP tool failures from the UI  
+5. Replay tool sequences to reproduce bugs  
+6. Export failures to eval cases  
+7. Hit a clear Free → Pro upgrade path when they outgrow limits  
 
-That is the full Architecture V2 MVP loop, sequenced for portfolio impact first and developer adoption second, with commercialization prepared but not blocking the demo.
+### North-star (post–interactive replay + import)
+
+Same loop, plus:
+
+8. Edit a span / override an output and continue live downstream  
+9. Import or sync a **failed production trace** into that local loop  
+
+— without turning Debrix into a production monitoring product.
+
+That is Architecture V2 plus the research direction (interactive debugger), sequenced for portfolio impact first, developer adoption second, and commercialization prepared but not blocking the demo.
 
 ---
 
@@ -524,11 +661,13 @@ That is the full Architecture V2 MVP loop, sequenced for portfolio impact first 
 
 | Document                                                                     | Role                                       |
 | ---------------------------------------------------------------------------- | ------------------------------------------ |
+| [Positioning & Messaging](./Positioning_and_Messaging.md)                    | Public copy and category framing           |
+| [Product Overview](./Product_Overview.md)                                    | Full product idea and direction            |
 | [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) | Feature definitions this roadmap sequences |
 | [Product Vision Evolution](./Product_Vision_Evolution.md)                    | Positioning, debugging loop, long-term GTM |
 | [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md)      | What the OSS SDK ships vs defers           |
 | [Tool Mocker Design](./Tool_Mocker_Design.md)                                | How local + MCP tool mocking works         |
-| [Replay Design](./Replay_Design.md)                                          | Deterministic Replay Mode A (tool tape)    |
+| [Replay Design](./Replay_Design.md)                                          | Current session replay (tools + LLM stubs) |
 | [IDE MCP Setup](./IDE_MCP_Setup.md)                                          | Cursor · Claude · Codex plugins + MCP      |
 
 

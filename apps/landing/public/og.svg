@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#fafafa"/>
+  <rect x="48" y="48" width="1104" height="534" fill="none" stroke="#e5e5e5" stroke-width="2"/>
+  <text x="96" y="300" font-family="system-ui,sans-serif" font-size="56" font-weight="600" fill="#171717">Landing Page Template</text>
+  <text x="96" y="360" font-family="system-ui,sans-serif" font-size="28" fill="#737373">Astro + Vue · SEO-friendly starter</text>
+</svg>
