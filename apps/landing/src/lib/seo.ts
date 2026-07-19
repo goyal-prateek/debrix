@@ -8,7 +8,11 @@ export function organizationJsonLd() {
     '@type': 'Organization',
     name: siteConfig.name,
     url: siteConfig.siteUrl,
-    sameAs: [siteConfig.links.github, siteConfig.links.twitter].filter(Boolean),
+    sameAs: [
+      siteConfig.links.githubPlugin,
+      siteConfig.links.githubSdk,
+      siteConfig.links.twitter,
+    ].filter(Boolean),
   }
 }
 

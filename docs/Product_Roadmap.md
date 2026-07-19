@@ -388,7 +388,7 @@ Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md). Closes the �
 
 # Phase 6 — Portfolio Polish + Early Developer Access (Week 16–18)
 
-**Status:** ⬜ Not started · early alpha SDK publish can pull forward after Phase 1
+**Status:** 🚧 In progress · Python SDK is live on PyPI; desktop early access remains
 
 **Goal:** Something you’d show publicly and let a small set of developers install. Messaging must match [Positioning & Messaging](./Positioning_and_Messaging.md).
 
@@ -404,13 +404,14 @@ Per [Architecture §2.3](./Architecture_Agent_Observability_v2.md). Closes the �
   - Clear errors when app isn’t running / port busy
 4. **Distribution**
   - Signed macOS build if possible; otherwise documented unsigned/dev build path
-5. **OSS SDK publish** to PyPI (even as `0.x`)
+5. ✅ **OSS SDK published** to PyPI
 6. **Landing / README** positioned as **interactive debugger for AI agents**, not “observability platform”
 7. **Feedback channel** (GitHub Discussions on SDK repo, or form)
 
 **Exit criteria**
 
-- Public demo video + SDK on PyPI + waitlist or “request access” for desktop binary
+- ✅ SDK live on PyPI
+- ⬜ Public demo video + waitlist or “request access” for desktop binary
 - Public copy never leads with “AI observability”
 
 ---
@@ -597,7 +598,7 @@ Use this as the executive view:
 | M3 Tool Mocker | ✅ | Mock local + MCP tool failures in UI | “Chaos test tools locally” |
 | M4 Replay | ✅ | Tool + selective LLM replay | “Reproduce the bug” |
 | M5 Failure-to-Eval | ⬜ | Eval export + smoke runner | “Never regress this failure” |
-| M6 Early access | ⬜ | PyPI SDK + macOS binary + debugger messaging | “Developers can try it” |
+| M6 Early access | 🚧 | PyPI SDK live; macOS binary + debugger messaging remain | “Developers can try it” |
 | M7 Interactive replay | ⬜ | Span policies, overrides, divergence | “Edit a span, continue live” |
 | M8 Pro skeleton | ⬜ | Limits + paywall modal | “Path to revenue” |
 | M9 Failed-trace import | ⬜ | Prod failure → local debug loop | “Debug the prod fail locally” |

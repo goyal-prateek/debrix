@@ -19,7 +19,7 @@ function toggle(index: number) {
       <h3>
         <button
           type="button"
-          class="flex w-full items-center justify-between gap-4 py-5 text-left text-sm font-medium"
+          class="flex w-full cursor-pointer items-center justify-between gap-4 py-5 text-left text-sm font-medium transition-colors duration-200 hover:text-foreground"
           :aria-expanded="openIndex === index"
           :aria-controls="`faq-panel-${index}`"
           :id="`faq-trigger-${index}`"

@@ -1,0 +1,55 @@
+---
+import { siteConfig } from '@/config/site'
+---
+
+<section id="builders" class="scroll-mt-20 border-b border-border">
+  <div class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
+    <div class="max-w-2xl">
+      <h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+        For your coding agent
+      </h2>
+      <p class="mt-4 text-lg text-muted-foreground text-pretty">
+        Open-source SDK and IDE skills so your agent can instrument Debrix and
+        work the debug loop when you have access.
+      </p>
+    </div>
+
+    <ul class="mt-12 max-w-2xl space-y-8">
+      <li>
+        <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+          Python SDK
+        </p>
+        <p class="mt-2 text-base text-foreground/90">
+          <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-sm"
+            >pip install debrix</code
+          >
+        </p>
+        <a
+          href={siteConfig.links.githubSdk}
+          class="mt-2 inline-flex text-sm font-medium text-verify transition-opacity hover:opacity-80"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          github.com/goyal-prateek/debrix-sdk
+        </a>
+      </li>
+      <li>
+        <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+          IDE skills &amp; MCP
+        </p>
+        <p class="mt-2 text-base text-muted-foreground text-pretty">
+          Cursor, Claude Code, and Codex skills for instrumentation and
+          debugging via MCP.
+        </p>
+        <a
+          href={siteConfig.links.githubPlugin}
+          class="mt-2 inline-flex text-sm font-medium text-verify transition-opacity hover:opacity-80"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          github.com/goyal-prateek/debrix-plugin
+        </a>
+      </li>
+    </ul>
+  </div>
+</section>

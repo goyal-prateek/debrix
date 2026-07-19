@@ -3,6 +3,7 @@ import BaseHead from '@/components/seo/BaseHead.astro'
 import JsonLd from '@/components/seo/JsonLd.astro'
 import SiteHeader from '@/components/landing/SiteHeader.astro'
 import SiteFooter from '@/components/landing/SiteFooter.astro'
+import WaitlistDialog from '@/components/vue/WaitlistDialog.vue'
 import { organizationJsonLd, websiteJsonLd, type JsonLd as JsonLdType } from '@/lib/seo'
 import '@/styles/global.css'
 
@@ -14,6 +15,8 @@ interface Props {
   noindex?: boolean
   type?: 'website' | 'article'
   jsonLd?: JsonLdType
+  /** Home only: header appears after scrolling past the hero */
+  revealHeaderAfterHero?: boolean
 }
 
 const {
@@ -24,6 +27,7 @@ const {
   noindex,
   type,
   jsonLd = [organizationJsonLd(), websiteJsonLd()],
+  revealHeaderAfterHero = false,
 } = Astro.props
 ---
 
@@ -47,10 +51,14 @@ const {
     >
       Skip to content
     </a>
-    <SiteHeader />
-    <main id="main" class="flex-1">
+    <SiteHeader revealAfterHero={revealHeaderAfterHero} />
+    <main
+      id="main"
+      class:list={['flex-1', !revealHeaderAfterHero && 'pt-16']}
+    >
       <slot />
     </main>
     <SiteFooter />
+    <WaitlistDialog client:load />
   </body>
 </html>

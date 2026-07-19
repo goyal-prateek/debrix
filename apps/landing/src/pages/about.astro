@@ -1,23 +1,46 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro'
+import WaitlistOpenButton from '@/components/vue/WaitlistOpenButton.vue'
+import { messaging } from '@/config/messaging'
+import { siteConfig } from '@/config/site'
 ---
 
 <BaseLayout
   title="About"
-  description="About this Astro + Vue SEO landing page template."
+  description="Debrix is the interactive debugger for AI agents — from failure to verified fix."
 >
-  <article class="mx-auto max-w-3xl px-6 py-20 sm:py-24">
-    <h1 class="text-4xl font-semibold tracking-tight">About</h1>
-    <p class="mt-6 text-lg text-muted-foreground text-pretty">
-      This template is the marketing-site counterpart to the Vite + React
-      frontend template. Use Astro for crawlable content and Vue islands for
-      interactive UI.
+  <article class="mx-auto max-w-3xl px-6 py-20 sm:py-28">
+    <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+      About
     </p>
-    <p class="mt-4 text-muted-foreground text-pretty">
-      Replace this page with your product story, team bio, or company overview.
-      Every page should pass title and description into
-      <code class="rounded bg-muted px-1.5 py-0.5 text-sm">BaseLayout</code>
-      so metadata stays consistent.
+    <h1 class="mt-3 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+      {messaging.brand}
+    </h1>
+    <p class="mt-6 text-lg leading-relaxed text-muted-foreground text-pretty">
+      We built Debrix because a trace can show you where an agent failed, but it
+      rarely helps you reproduce the failure. Debrix brings that run onto your
+      laptop, where you can inspect it, mock the flaky tool, replay it, and
+      verify the fix with your coding agent.
     </p>
+    <p class="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">
+      It’s a debugger, not another monitoring dashboard. Our north star:
+      <span class="text-foreground"> from failure to verified fix in minutes.</span>
+    </p>
+    <p class="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">
+      Early access is invite-only. Selected builders get their first year free.
+      The Python SDK and IDE skills are already public while the desktop app is
+      in private early access.
+    </p>
+    <div class="mt-10 flex flex-wrap gap-4">
+      <WaitlistOpenButton client:visible label={messaging.ctaLabel} />
+      <a
+        href={siteConfig.links.githubSdk}
+        class="inline-flex h-11 cursor-pointer items-center rounded-md border border-border px-5 text-sm font-medium transition-colors hover:bg-muted"
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        Python SDK
+      </a>
+    </div>
   </article>
 </BaseLayout>
