@@ -1,0 +1,21 @@
+{
+  "name": "debrix-app",
+  "private": true,
+  "packageManager": "pnpm@10.12.4",
+  "scripts": {
+    "dev:desktop": "pnpm --filter debrix-desktop tauri dev",
+    "dev:landing": "pnpm --filter debrix-landing dev",
+    "build:desktop": "pnpm --filter debrix-desktop build",
+    "build:landing": "pnpm --filter debrix-landing build",
+    "build": "pnpm -r --filter \"./apps/**\" run build",
+    "test": "pnpm --filter debrix-desktop test",
+    "lint": "pnpm --filter debrix-landing lint",
+    "preview:landing": "pnpm --filter debrix-landing preview"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp"
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+---
+import FaqAccordion from '@/components/vue/FaqAccordion.vue'
+
+interface FaqItem {
+  question: string
+  answer: string
+}
+
+interface Props {
+  title?: string
+  description?: string
+  items: FaqItem[]
+}
+
+const {
+  title = 'Frequently asked questions',
+  description = 'Ship a crawlable FAQ with schema markup and a Vue accordion for interaction.',
+  items,
+} = Astro.props
+---
+
+<section id="faq" class="scroll-mt-20 border-b border-border">
+  <div class="mx-auto max-w-5xl px-6 py-20 sm:py-24">
+    <div class="max-w-2xl">
+      <h2 class="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+        {title}
+      </h2>
+      <p class="mt-4 text-muted-foreground text-pretty">
+        {description}
+      </p>
+    </div>
+
+    <div class="mt-12 max-w-3xl">
+      <FaqAccordion client:visible items={items} />
+    </div>
+  </div>
+</section>

@@ -15,19 +15,28 @@ This repo is the private app/docs/examples tree. In the multi-root workspace it 
 
 ```text
 apps/desktop/          Tauri + React desktop app (OTLP :17418, MCP :17419)
+apps/landing/          Marketing site (Astro + Vue)
 packages/ports.json    Canonical default listen ports (desktop source of truth)
 examples/basic-agent/  Demo agent (path-depends on sibling debrix-sdk)
 docs/                  Product specs and roadmap
 ```
 
+This repo is a **pnpm workspace**. Install once from the root.
+
 ## Quick start (5 minutes)
+
+### 0. Install workspace deps
+
+```bash
+# from debrix-app root (pnpm 10.12.4 via packageManager field)
+pnpm install
+```
 
 ### 1. Desktop
 
 ```bash
-cd apps/desktop
-pnpm install
-pnpm tauri dev
+pnpm dev:desktop
+# or: pnpm --filter debrix-desktop tauri dev
 ```
 
 OTLP ingest: `http://127.0.0.1:17418`  

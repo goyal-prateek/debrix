@@ -12,6 +12,7 @@ Thumbs.db
 # Node / frontend
 node_modules/
 dist/
+.astro/
 *.local
 npm-debug.log*
 yarn-debug.log*

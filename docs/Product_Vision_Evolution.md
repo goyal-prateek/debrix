@@ -2,11 +2,23 @@
 
 > **Doc map**
 >
+> - [Positioning & Messaging](./Positioning_and_Messaging.md) — locked one-liner and public copy
+> - [Product Overview](./Product_Overview.md) — full product idea and direction
 > - [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) — MVP features, architecture, and tech stack this evolution builds on
 > - **This doc** — positioning shift, debugging loop, moats, and commercialization
 > - [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md) — SDK approach that supports the DevTools vision
 > - [Product Roadmap](./Product_Roadmap.md) — execution plan (SDK OSS, macOS Tauri app, feature order, Pro path)
 > - [Tool Mocker Design](./Tool_Mocker_Design.md) — local + MCP tool chaos testing in the inner loop
+
+## Locked identity (2026-07)
+
+> **Debrix is the interactive debugger for AI agents.**
+
+North-star outcome: **From production failure to verified fix in minutes.**
+
+Analogy: Datadog → monitoring · Sentry → errors · Debrix → **debugging**.
+
+We do **not** compete as an AI observability / production monitoring platform. Production enters only as **failed-trace import** into the local debug loop. Details: [Product Overview](./Product_Overview.md), [Roadmap Phase 9](./Product_Roadmap.md).
 
 ## Background
 
@@ -38,15 +50,12 @@ advantage.
 
 ## Position as
 
-> AI Agent DevTools
+> **The interactive debugger for AI agents**
 
-or
+Supporting labels (secondary only):
 
-> AI Agent Debugger
-
-or
-
-> Local AI Agent Runtime & Debugging Platform
+> AI Agent DevTools  
+> Local AI Agent Debugging Platform
 
 The trace viewer becomes one capability inside a broader developer
 workflow.
@@ -60,11 +69,15 @@ Instead of stopping at "what happened", optimize for:
 ``` text
 Observe
     ↓
-Replay
+IDE assist (MCP)
+    ↓
+Mock
+    ↓
+Replay / Interactive span override
     ↓
 Generate Evaluation
     ↓
-Root Cause Analysis
+Root Cause Assist
     ↓
 AI-assisted Patch
     ↓
@@ -72,6 +85,8 @@ Developer Review
     ↓
 Regression Test
 ```
+
+Optional later entry: **Import failed production trace** → same loop.
 
 This creates a complete development loop instead of another
 observability dashboard.
@@ -95,15 +110,17 @@ platform.
 
 ------------------------------------------------------------------------
 
-## 2. Deterministic Replay
+## 2. Deterministic + Interactive Replay
 
-Replay historical executions locally using the same sequence of tool
-inputs.
+**Session replay (shipped):** replay historical tool I/O (and optional LLM stubs) into a local run.
+
+**Interactive / span-level replay (roadmap Phase 7):** per-span policies — recorded, edited, or live — with divergence switching to live.
 
 Benefits:
 
 -   reproduce intermittent bugs
 -   debug safely
+-   mutate mid-graph and continue
 -   compare fixes against historical traces
 
 ------------------------------------------------------------------------
@@ -178,7 +195,7 @@ for AI agents.
 
 ## Phase 1
 
-Open-source local desktop application.
+Open-source **SDK** + free-tier desktop for adoption (desktop remains the product surface — see Roadmap licensing).
 
 Goals:
 
@@ -195,7 +212,7 @@ Developer Pro subscription.
 Potential paid features:
 
 -   unlimited history
--   advanced replay
+-   advanced / interactive replay
 -   prompt diffing
 -   richer AI debugging
 -   Git integration
@@ -230,6 +247,8 @@ Potential additions:
 -   organization-wide analytics
 -   deployment integrations
 
+**Not** “become their production APM.” Failed-trace import/sync feeds the local debugger only.
+
 ------------------------------------------------------------------------
 
 # Potential Moats
@@ -238,7 +257,7 @@ Avoid relying on tracing itself.
 
 Instead differentiate through:
 
--   deterministic replay
+-   deterministic + interactive replay
 -   AI-assisted debugging
 -   evaluation generation
 -   IDE/MCP integrations
@@ -271,6 +290,8 @@ rather than another observability dashboard.
 
 | Document | Role |
 | -------- | ---- |
+| [Positioning & Messaging](./Positioning_and_Messaging.md) | Locked copy and anti-messages |
+| [Product Overview](./Product_Overview.md) | Full idea and direction |
 | [Architecture & Product Spec (V2)](./Architecture_Agent_Observability_v2.md) | Baseline MVP: Trace Waterfall, Tool Mocker, Failure-to-Eval, Replay, IDE MCP auto-patching |
 | [Python SDK Integration Strategy](./Python_SDK_Integration_Strategy.md) | How instrumentation feeds replay, evals, and IDE-native debugging without wrapping every provider SDK |
 | [Product Roadmap](./Product_Roadmap.md) | Phased delivery and licensing split (OSS SDK / proprietary desktop + subscription) |

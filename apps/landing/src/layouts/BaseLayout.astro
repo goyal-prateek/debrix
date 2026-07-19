@@ -1,0 +1,56 @@
+---
+import BaseHead from '@/components/seo/BaseHead.astro'
+import JsonLd from '@/components/seo/JsonLd.astro'
+import SiteHeader from '@/components/landing/SiteHeader.astro'
+import SiteFooter from '@/components/landing/SiteFooter.astro'
+import { organizationJsonLd, websiteJsonLd, type JsonLd as JsonLdType } from '@/lib/seo'
+import '@/styles/global.css'
+
+interface Props {
+  title?: string
+  description?: string
+  image?: string
+  canonical?: string
+  noindex?: boolean
+  type?: 'website' | 'article'
+  jsonLd?: JsonLdType
+}
+
+const {
+  title,
+  description,
+  image,
+  canonical,
+  noindex,
+  type,
+  jsonLd = [organizationJsonLd(), websiteJsonLd()],
+} = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <BaseHead
+      title={title}
+      description={description}
+      image={image}
+      canonical={canonical}
+      noindex={noindex}
+      type={type}
+    />
+    <JsonLd data={jsonLd} />
+  </head>
+  <body class="min-h-dvh flex flex-col">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
+    >
+      Skip to content
+    </a>
+    <SiteHeader />
+    <main id="main" class="flex-1">
+      <slot />
+    </main>
+    <SiteFooter />
+  </body>
+</html>
