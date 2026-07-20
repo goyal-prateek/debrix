@@ -1,5 +1,5 @@
 /**
- * Locked public marketing copy — keep aligned with docs/Positioning_and_Messaging.md
+ * Locked public marketing copy — keep aligned with Notion → Product → Positioning / Brand → Messaging
  */
 export const messaging = {
   brand: "Debrix",

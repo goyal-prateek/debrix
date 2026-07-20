@@ -42,7 +42,7 @@ export function codexMcpAddCommand(mcpUrl: string): string {
   return `codex mcp add debrix --url ${mcpUrl}`;
 }
 
-/** Optional skills plugin install snippets (from docs/IDE_MCP_Setup.md). */
+/** Optional skills plugin install snippets (Notion → APIs → IDE MCP Setup). */
 export const CURSOR_PLUGIN_INSTALL = `# from workspace root (sibling debrix-plugin)
 git clone https://github.com/goyal-prateek/debrix-plugin.git   # if needed
 mkdir -p ~/.cursor/plugins/local

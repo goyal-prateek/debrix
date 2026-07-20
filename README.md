@@ -4,7 +4,7 @@ Local-first AI Agent DevTools / Debugger for macOS (Tauri desktop).
 
 **Desktop proprietary · SDK + IDE plugin open source**
 
-This repo is the private app/docs/examples tree. In the multi-root workspace it sits beside:
+This repo is the private app/examples tree. In the multi-root workspace it sits beside:
 
 | Repo | Role |
 | ---- | ---- |
@@ -18,8 +18,9 @@ apps/desktop/          Tauri + React desktop app (OTLP :17418, MCP :17419)
 apps/landing/          Marketing site (Astro + Vue)
 packages/ports.json    Canonical default listen ports (desktop source of truth)
 examples/basic-agent/  Demo agent (path-depends on sibling debrix-sdk)
-docs/                  Product specs and roadmap
 ```
+
+Product specs live in [Notion](https://app.notion.com/p/Debrix-3a33f7be0f4d808bad14f306c464bf5f) — see `AGENTS.md` for the structure map.
 
 This repo is a **pnpm workspace**. Install once from the root.
 
@@ -58,7 +59,7 @@ mkdir -p ~/.cursor/plugins/local
 ln -sf "$(pwd)/debrix-plugin" ~/.cursor/plugins/local/debrix
 ```
 
-Details: [IDE MCP Setup](./docs/IDE_MCP_Setup.md).
+Details: Notion → Engineering → APIs → IDE MCP Setup (see `AGENTS.md`).
 
 ### 3. Run a failing agent + ask Cursor
 
@@ -82,15 +83,17 @@ PyPI releases: tag `v*` on [debrix-sdk](https://github.com/goyal-prateek/debrix-
 
 ## Docs
 
-| Doc | Purpose |
-| --- | ------- |
-| [Product Roadmap](./docs/Product_Roadmap.md) | What to build, in what order |
-| [IDE MCP Setup](./docs/IDE_MCP_Setup.md) | Cursor · Claude · Codex plugins + MCP |
-| [Architecture & Product Spec (V2)](./docs/Architecture_Agent_Observability_v2.md) | MVP features and system shape |
-| [Product Vision Evolution](./docs/Product_Vision_Evolution.md) | DevTools positioning and moats |
-| [Python SDK Integration Strategy](./docs/Python_SDK_Integration_Strategy.md) | Instrumentation layers |
-| [Tool Mocker Design](./docs/Tool_Mocker_Design.md) | Local + MCP tool interception |
-| [Replay Design](./docs/Replay_Design.md) | Deterministic Replay (Mode A tool tape) |
+Authoritative product docs: [Debrix Notion](https://app.notion.com/p/Debrix-3a33f7be0f4d808bad14f306c464bf5f). Structure and fetch guidance: [`AGENTS.md`](./AGENTS.md).
+
+| Topic | Notion path |
+| ----- | ----------- |
+| Roadmap | Knowledge Base → Product → Roadmap |
+| IDE MCP Setup | Knowledge Base → Engineering → APIs → IDE MCP Setup |
+| Architecture | Knowledge Base → Product → Architecture |
+| Vision | Knowledge Base → Product → Vision |
+| SDK strategy | Knowledge Base → Product → SDK |
+| Tool Mocker | Knowledge Base → Product → Features → Tool Mocker |
+| Replay | Knowledge Base → Product → Features → Deterministic Replay |
 
 ## Status
 
