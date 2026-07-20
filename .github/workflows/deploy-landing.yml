@@ -60,7 +60,14 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "### Largest files" >> "$GITHUB_STEP_SUMMARY"
           echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
-          find apps/landing/dist/client -type f -exec ls -lhS {} + | head -10 | awk '{print $5, $NF}' >> "$GITHUB_STEP_SUMMARY"
+          # pipefail + head closes the pipe early; SIGPIPE would fail the step
+          set +o pipefail
+          find apps/landing/dist/client -type f -printf '%s\t%p\n' \
+            | sort -nr \
+            | head -10 \
+            | numfmt --to=iec --field=1 \
+            >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
           echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Configure AWS credentials
