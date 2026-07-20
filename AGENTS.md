@@ -7,12 +7,106 @@ product/engineering decisions under **Decision log** so they stick across chats.
 
 | Repo | Visibility | Role |
 | ---- | ---------- | ---- |
-| `debrix-app` (this repo) | **Private** | Desktop app, landing site, OTLP/MCP servers, UI, docs, demos under `examples/` |
+| `debrix-app` (this repo) | **Private** | Desktop app, landing site, OTLP/MCP servers, UI, demos under `examples/` |
 | `debrix-sdk` | Public | Python instrumentation (`pip install debrix`) |
 | `debrix-plugin` | Public | IDE plugins + third-party agent skills (`skills/`) |
 
 Treat anything in `debrix-app` that is not already published via the SDK or
 plugin as **internal** until explicitly opened.
+
+## Product knowledge (Notion — authoritative)
+
+**Source of truth for product, brand, engineering specs, and sales docs is Notion —
+not a local `docs/` folder.**
+
+Root: [Debrix Notion](https://app.notion.com/p/Debrix-3a33f7be0f4d808bad14f306c464bf5f)
+
+### Canonical thesis
+
+**Working Docs → Research → Product Thesis — Interactive Debugger** is the
+north-star product document. Knowledge Base pages are *derived* from it
+(Vision, Positioning, Principles, Features, Roadmap, Sales, Brand). If a KB
+page conflicts with the thesis, update the KB page — or revise the thesis
+deliberately. Do not dump old local markdown into Notion; synthesize into the
+right page.
+
+When you need product/design context, **fetch the matching Notion page via the
+Notion MCP** before inventing or copying from memory. For strategy questions,
+start with the Product Thesis, then the specific KB page.
+
+### Structure
+
+```text
+Debrix
+├── Knowledge Base (Authoritative)
+│   ├── Product
+│   │   ├── Vision
+│   │   ├── Positioning
+│   │   ├── Principles
+│   │   ├── Features
+│   │   │   ├── Tool Mocker
+│   │   │   └── Deterministic Replay
+│   │   ├── SDK
+│   │   ├── Architecture
+│   │   │   └── Semantic Model
+│   │   ├── Roadmap
+│   │   └── FAQs
+│   │
+│   ├── Brand
+│   │   ├── Messaging
+│   │   ├── Voice & Tone
+│   │   ├── Website Copy
+│   │   ├── Design System
+│   │   └── Social Strategy
+│   │
+│   ├── Engineering
+│   │   ├── ADRs
+│   │   ├── Standards
+│   │   └── APIs
+│   │       ├── OTLP Contract
+│   │       └── IDE MCP Setup
+│   │
+│   └── Sales
+│       ├── ICP
+│       ├── Competitors
+│       ├── Objections
+│       └── Pricing
+│
+└── Working Docs
+    ├── RFCs
+    ├── PRDs
+    ├── Research
+    │   └── Product Thesis — Interactive Debugger
+    ├── Experiments
+    ├── Meeting Notes
+    └── Launch Plans
+```
+
+### Where to look (quick map)
+
+| Need | Notion path |
+| ---- | ----------- |
+| Canonical thesis / strategy | Working Docs → Research → Product Thesis |
+| One-liner / GTM / anti-messages | Knowledge Base → Product → Positioning (also Brand → Messaging) |
+| Full product idea & workflow | Knowledge Base → Product → Features |
+| Strategy / moats | Knowledge Base → Product → Vision |
+| Build order / FW versions / Gate | Knowledge Base → Product → Roadmap |
+| MVP system shape | Knowledge Base → Product → Architecture |
+| Span kinds / `debrix.*` attrs | Knowledge Base → Product → Architecture → Semantic Model |
+| SDK layering | Knowledge Base → Product → SDK |
+| OTLP wire contract | Knowledge Base → Engineering → APIs → OTLP Contract |
+| IDE MCP install | Knowledge Base → Engineering → APIs → IDE MCP Setup |
+| Tool mock rules | Knowledge Base → Product → Features → Tool Mocker |
+| Replay (tools / LLM stubs) | Knowledge Base → Product → Features → Deterministic Replay |
+| Brand / landing copy | Knowledge Base → Brand → * |
+| ICP / competitors / pricing | Knowledge Base → Sales → * |
+
+### Updating product docs
+
+1. Edit the Notion page (Knowledge Base for durable truth; Working Docs for drafts).
+2. Do **not** recreate a local `docs/` tree for product specs.
+3. When a Working Doc is finalized, promote it into the Knowledge Base.
+4. Never mirror private Notion content into public `debrix-plugin` skills.
 
 ## Public surface rules (critical)
 
@@ -26,7 +120,7 @@ artifacts, third-party agents only need:
 
 ### Do not leak into public repos / skills
 
-- Private paths: `examples/basic-agent/…`, `apps/desktop/…`, `docs/*.md`
+- Private paths: `examples/basic-agent/…`, `apps/desktop/…`, Notion Knowledge Base URLs/content
 - Storage: SQLite / DuckDB / blob dirs / `settings.json` paths / Application Support layouts
 - Wire protocol internals beyond what the **public SDK README** already documents
   (prefer “call `force_flush()`” over gzip/`blob_ref`/`POST /v1/payloads` detail)
@@ -41,7 +135,7 @@ artifacts, third-party agents only need:
 1. Change behavior in `debrix-app` and/or `debrix-sdk` first.
 2. Update public SDK README if the user-facing API changed.
 3. Update `debrix-plugin/skills` to match **only** that public surface —
-   never copy-paste from `docs/` or app source comments.
+   never copy-paste from Notion or app source comments.
 4. If unsure whether something is public: omit it and point to the SDK README
    or Debrix UI copy.
 
@@ -51,11 +145,23 @@ artifacts, third-party agents only need:
 - Landing / marketing site lives in `apps/landing` (Astro + Vue).
 - This repo is a **pnpm workspace** — install from the root (`pnpm install`).
   Root scripts: `dev:desktop`, `dev:landing`, `build:desktop`, `build:landing`.
-- Product/design docs live under `docs/` — do not mirror them wholesale into
-  public plugin skills.
+- Product/design docs live in **Notion** (see above) — do not mirror them
+  wholesale into public plugin skills.
 - Demo agents under `examples/` are for local/dev; they are not a public API.
 
 ## Decision log
+
+### 2026-07-20 — Product docs live in Notion (no local `docs/`)
+
+**Context:** Private specs lived in `debrix-app/docs/`; agents and humans needed
+a single durable place with the Knowledge Base / Working Docs split.
+
+**Decision:** Notion Debrix workspace is authoritative. The **Product Thesis**
+(Working Docs → Research) is canonical; Knowledge Base pages are synthesized
+from it (not pasted local markdown). Brand pages mirror `apps/landing`. Local
+`docs/` is retired. `AGENTS.md` carries the structure map and instructs agents
+to fetch Notion via MCP. Public surface rules still forbid leaking private
+Notion content into `debrix-plugin`.
 
 ### 2026-07-19 — pnpm workspace (no Turbo yet)
 
@@ -104,8 +210,9 @@ local-only.
 **Decision:** Do **not** build production log monitoring. North-star enabler is
 one-way **import / sync of failed production traces** into the local debug
 loop (Observe → IDE → Mock → Replay → Eval). Mock and replay remain local-only.
-Documented in `docs/Product_Roadmap.md` Phase 9 / milestone M9. Build only after
-the local loop (incl. interactive replay) is solid — not as a monitoring product.
+Documented in Notion Knowledge Base → Product → Roadmap (Phase 9 / M9). Build
+only after the local loop (incl. interactive replay) is solid — not as a
+monitoring product.
 
 ### 2026-07-19 — Locked positioning: interactive debugger for AI agents
 
@@ -114,6 +221,31 @@ the local loop (incl. interactive replay) is solid — not as a monitoring produ
 **Decision:** Public and internal identity is **“Debrix is the interactive
 debugger for AI agents.”** North-star phrase: **“From production failure to
 verified fix in minutes.”** Do not lead with “AI observability platform.”
-Shareable docs: `docs/Positioning_and_Messaging.md`, `docs/Product_Overview.md`.
-Roadmap adds Phase 7 Interactive/span-level replay as the research-backed
-differentiator after Failure-to-Eval + early access.
+Shareable docs: Notion → Product → Positioning and Features. Roadmap adds
+Phase 7 Interactive/span-level replay as the research-backed differentiator
+after Failure-to-Eval + early access.
+
+### 2026-07-20 — Early access Gate before desktop binary
+
+**Context:** Phase 6 early access was about to hand out unsigned macOS builds
+without auth, product telemetry, or a way to disable redistributed/old apps.
+
+**Decision:** Do not distribute the desktop binary until Phase 6 **Gate** ships
+(Notion Knowledge Base → Product → Roadmap):
+
+- **Updater:** skip until Apple Developer + notarization; manual `.dmg` links
+- **Observability:** PostHog product analytics + Sentry (or equivalent) crash/
+  error reporting — distinct from agent OTLP on `:17418`; no prompt/tool
+  payloads in analytics
+- **Remote config / kill:** startup + periodic check against control API;
+  `min_app_version`, feature disables, ~72h offline grace
+- **Auth:** invite allowlist + passwordless login; store IP, coarse geo,
+  install UUID (not MAC), app/OS version on login
+- **Device caps:** global default `max_devices = 10`, per-account override;
+  admin revoke of account or single device from day one
+
+Phase 8 monetization reuses Gate identity/remote-config/analytics; it does not
+re-introduce them from scratch.
+
+**Follow-up:** Implement control API + Tauri login/config check + PostHog/
+Sentry before first invitee download.

@@ -1,6 +1,6 @@
 //! Debrix semantic conventions — shared span-kind and attribute-key contract.
 //!
-//! This module mirrors `docs/Semantic_Model.md` and the Python
+//! This module mirrors Notion → Architecture → Semantic Model and the Python
 //! `debrix.semconv` module. Change the spec doc first, then keep all three in
 //! lockstep.
 #![allow(dead_code)]
