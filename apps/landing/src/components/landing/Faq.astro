@@ -13,16 +13,16 @@ interface Props {
 }
 
 const {
-  title = 'Frequently asked questions',
-  description = 'Ship a crawlable FAQ with schema markup and a Vue accordion for interaction.',
+  title = 'FAQ',
+  description = 'Straight answers before you join the waitlist.',
   items,
 } = Astro.props
 ---
 
 <section id="faq" class="scroll-mt-20 border-b border-border">
-  <div class="mx-auto max-w-5xl px-6 py-20 sm:py-24">
+  <div class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
     <div class="max-w-2xl">
-      <h2 class="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+      <h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
         {title}
       </h2>
       <p class="mt-4 text-muted-foreground text-pretty">

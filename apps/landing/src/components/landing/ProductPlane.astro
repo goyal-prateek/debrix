@@ -1,0 +1,65 @@
+---
+/**
+ * Stylized debug-loop composition — not a monitoring dashboard.
+ */
+const steps = [
+  { label: 'Observe', detail: 'tool.get_inventory · error', tone: 'fail' as const },
+  { label: 'IDE MCP', detail: 'Cursor · read failed trace', tone: 'work' as const },
+  { label: 'Mock', detail: 'timeout → fixed payload', tone: 'work' as const },
+  { label: 'Replay', detail: 'repro → patch → verified', tone: 'ok' as const },
+]
+---
+
+<div
+  class="relative h-full min-h-[280px] w-full overflow-hidden bg-hero-plane lg:min-h-0"
+  aria-hidden="true"
+>
+  <div
+    class="pointer-events-none absolute inset-0 opacity-40"
+    style="background-image: linear-gradient(to right, oklch(0.18 0.02 255 / 0.06) 1px, transparent 1px), linear-gradient(to bottom, oklch(0.18 0.02 255 / 0.06) 1px, transparent 1px); background-size: 32px 32px;"
+  >
+  </div>
+
+  <div class="relative flex h-full flex-col justify-between p-6 sm:p-8 lg:p-10">
+    <div class="flex items-baseline justify-between gap-4">
+      <p class="font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
+        localhost · debug session
+      </p>
+      <p class="font-mono text-[11px] text-verify">verified fix</p>
+    </div>
+
+    <div class="mt-8 space-y-0">
+      {
+        steps.map((step, i) => (
+          <div class="relative flex gap-4 pb-6 last:pb-0">
+            {i < steps.length - 1 && (
+              <span class="absolute top-7 left-[11px] h-[calc(100%-1.25rem)] w-px bg-border" />
+            )}
+            <span
+              class:list={[
+                'relative z-10 mt-1 size-[22px] shrink-0 rounded-full border-2',
+                step.tone === 'ok' && 'border-verify bg-verify/15',
+                step.tone === 'fail' && 'border-destructive/70 bg-destructive/10',
+                step.tone === 'work' && 'border-foreground/30 bg-background',
+              ]}
+            />
+            <div class="min-w-0 pt-0.5">
+              <p class="font-display text-sm font-semibold tracking-tight text-hero-ink">
+                {step.label}
+              </p>
+              <p class="mt-1 font-mono text-xs text-muted-foreground">{step.detail}</p>
+            </div>
+          </div>
+        ))
+      }
+    </div>
+
+    <div class="mt-6 border-t border-border/80 pt-4">
+      <p class="font-mono text-[11px] leading-relaxed text-muted-foreground">
+        <span class="text-foreground/80">$</span> ask IDE: explain latest failed run
+        <br />
+        <span class="text-verify">→</span> mock tool · replay · pass
+      </p>
+    </div>
+  </div>
+</div>

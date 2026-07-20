@@ -1,50 +1,36 @@
 ---
-interface Props {
-  eyebrow?: string
-  title: string
-  description: string
-  primaryCta?: { label: string; href: string }
-  secondaryCta?: { label: string; href: string }
-}
-
-const {
-  eyebrow = 'Astro + Vue',
-  title,
-  description,
-  primaryCta = { label: 'Get started', href: '/#cta' },
-  secondaryCta = { label: 'View features', href: '/#features' },
-} = Astro.props
+import HeroWaitlistCta from '@/components/vue/HeroWaitlistCta.vue'
+import ProductPlane from '@/components/landing/ProductPlane.astro'
+import { messaging } from '@/config/messaging'
 ---
 
-<section class="relative overflow-hidden border-b border-border">
-  <div
-    class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_oklch(0.92_0_0)_0%,_transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,_oklch(0.25_0_0)_0%,_transparent_55%)]"
-    aria-hidden="true"
-  >
-  </div>
-  <div class="relative mx-auto max-w-5xl px-6 py-24 sm:py-32">
-    <p class="mb-4 text-sm font-medium tracking-wide text-muted-foreground uppercase">
-      {eyebrow}
-    </p>
-    <h1 class="max-w-3xl text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl">
-      {title}
-    </h1>
-    <p class="mt-6 max-w-2xl text-lg text-muted-foreground text-pretty">
-      {description}
-    </p>
-    <div class="mt-10 flex flex-wrap gap-3">
-      <a
-        href={primaryCta.href}
-        class="inline-flex h-11 items-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+<section id="hero" class="relative overflow-hidden border-b border-border">
+  <div class="grid min-h-dvh lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+    <div class="flex flex-col justify-center px-6 py-20 sm:px-10 sm:py-24 lg:px-14 lg:py-28 lg:pr-16">
+      <p class="font-display text-5xl font-semibold tracking-tight text-foreground sm:text-6xl lg:text-7xl">
+        {messaging.brand}
+      </p>
+      <h1
+        class="mt-8 max-w-2xl font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl"
       >
-        {primaryCta.label}
-      </a>
-      <a
-        href={secondaryCta.href}
-        class="inline-flex h-11 items-center rounded-md border border-border bg-background px-5 text-sm font-medium transition-colors hover:bg-muted"
+        The interactive debugger<br />for AI agents
+      </h1>
+      <p
+        class="mt-7 max-w-md text-base leading-[1.55] text-muted-foreground text-pretty sm:text-lg sm:leading-[1.6]"
       >
-        {secondaryCta.label}
-      </a>
+        {messaging.subhead}
+      </p>
+
+      <div class="mt-12 max-w-sm">
+        <HeroWaitlistCta client:load label={messaging.ctaLabel} />
+        <p class="mt-5 text-xs leading-relaxed text-muted-foreground/75">
+          {messaging.offerShort}
+        </p>
+      </div>
+    </div>
+
+    <div class="border-t border-border lg:border-t-0 lg:border-l">
+      <ProductPlane />
     </div>
   </div>
 </section>

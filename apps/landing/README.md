@@ -2,12 +2,12 @@
 
 Marketing / landing site for Debrix (`apps/landing`).
 
-Based on the [landing-page-template](https://github.com/goyal-prateek/landing-page-template) (Astro + Vue).
-
 ## Stack
 
 - Astro 7 + Vue 3 islands + TypeScript
 - Tailwind CSS v4
+- `@astrojs/node` adapter (static pages + on-demand `/api/waitlist`)
+- VeeValidate + Zod for waitlist form validation
 - `@astrojs/sitemap` + SEO layout (canonical, OG, Twitter, JSON-LD)
 
 ## Commands
@@ -31,4 +31,21 @@ pnpm preview
 pnpm lint
 ```
 
+## Waitlist
+
+`POST /api/waitlist` validates the signup with Zod, then forwards JSON to:
+
+`{DEBRIX_API_BASE_URL}waitlist` → default `https://api.debrix.io/www/waitlist`
+
+Optional base URL override (shared for future www API routes):
+
+```bash
+DEBRIX_API_BASE_URL=https://api.debrix.io/www/
+```
+
+See `.env.example`.
+
+## Config
+
 Update `astro.config.mjs` (`site`) and `src/config/site.ts` before production.
+Messaging constants live in `src/config/messaging.ts`.

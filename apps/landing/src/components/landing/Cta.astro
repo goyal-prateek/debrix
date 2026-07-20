@@ -1,5 +1,6 @@
 ---
-import WaitlistForm from '@/components/vue/WaitlistForm.vue'
+import WaitlistOpenButton from '@/components/vue/WaitlistOpenButton.vue'
+import { messaging } from '@/config/messaging'
 
 interface Props {
   title?: string
@@ -7,24 +8,23 @@ interface Props {
 }
 
 const {
-  title = 'Start with a clean landing page',
-  description = 'Clone the template, set your site URL, and ship static HTML with selective Vue interactivity.',
+  title = 'Debug the failures your dashboards can’t fix.',
+  description =
+    'Tell us what you’re building. We’re inviting agent developers in small batches.',
 } = Astro.props
 ---
 
 <section id="cta" class="scroll-mt-20">
-  <div class="mx-auto max-w-5xl px-6 py-20 sm:py-24">
-    <div class="rounded-2xl border border-border bg-card px-6 py-12 sm:px-10">
-      <div class="max-w-xl">
-        <h2 class="text-3xl font-semibold tracking-tight text-balance">
-          {title}
-        </h2>
-        <p class="mt-4 text-muted-foreground text-pretty">
-          {description}
-        </p>
-      </div>
-      <div class="mt-8 max-w-md">
-        <WaitlistForm client:visible />
+  <div class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
+    <div class="max-w-xl border border-border bg-card px-6 py-12 sm:px-10">
+      <h2 class="font-display text-3xl font-semibold tracking-tight text-balance">
+        {title}
+      </h2>
+      <p class="mt-4 text-muted-foreground text-pretty">
+        {description}
+      </p>
+      <div class="mt-8">
+        <WaitlistOpenButton client:visible label={messaging.ctaLabel} />
       </div>
     </div>
   </div>

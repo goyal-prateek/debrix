@@ -1,0 +1,24 @@
+---
+import WaitlistOpenButton from '@/components/vue/WaitlistOpenButton.vue'
+import { messaging } from '@/config/messaging'
+---
+
+<section id="early-access" class="scroll-mt-20 border-b border-border bg-muted/40">
+  <div class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
+    <div class="max-w-2xl">
+      <h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+        Early access
+      </h2>
+      <p class="mt-5 text-lg leading-relaxed text-muted-foreground text-pretty">
+        {messaging.offer}
+      </p>
+      <p class="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">
+        We’re inviting a small group of agent builders first. No download yet —
+        join the waitlist and we’ll reach out when your seat is ready.
+      </p>
+      <div class="mt-8">
+        <WaitlistOpenButton client:visible label={messaging.ctaLabel} />
+      </div>
+    </div>
+  </div>
+</section>

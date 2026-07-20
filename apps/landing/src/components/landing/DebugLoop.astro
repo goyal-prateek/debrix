@@ -1,0 +1,40 @@
+---
+import { messaging } from '@/config/messaging'
+---
+
+<section id="loop" class="scroll-mt-20 border-b border-border">
+  <div class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
+    <div class="max-w-2xl">
+      <h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+        The debug loop
+      </h2>
+      <p class="mt-4 text-lg text-muted-foreground text-pretty">
+        See what failed, reproduce it locally, patch it, and replay to confirm
+        the fix.
+      </p>
+    </div>
+
+    <ol class="motion-stagger mt-16 max-w-3xl space-y-12">
+      {
+        messaging.loop.map((step, index) => (
+          <li class="grid gap-3 sm:grid-cols-[4rem_1fr] sm:gap-8">
+            <span class="font-mono text-sm text-muted-foreground">
+              {String(index + 1).padStart(2, '0')}
+            </span>
+            <div>
+              <p class="font-mono text-xs tracking-wide text-verify uppercase">
+                {step.name}
+              </p>
+              <h3 class="mt-2 font-display text-xl font-semibold tracking-tight">
+                {step.title}
+              </h3>
+              <p class="mt-2 text-base leading-relaxed text-muted-foreground text-pretty">
+                {step.body}
+              </p>
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
