@@ -1,86 +1,17 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/syne";
-@import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/500.css";
+@import "@debrix/design-system/fonts.css";
+@import "@debrix/design-system/tokens.css";
 
 @custom-variant dark (&:is(.dark *));
 
-@theme inline {
-  --font-display: "Syne Variable", "Syne", sans-serif;
-  --font-heading: var(--font-display);
-  --font-sans: "Geist Variable", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --color-foreground: var(--foreground);
-  --color-background: var(--background);
-  --color-verify: var(--verify);
-  --color-verify-foreground: var(--verify-foreground);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-}
-
-/* Cool off-white / ink + teal verify accent — not purple AI SaaS */
 :root {
-  --background: oklch(0.985 0.004 240);
-  --foreground: oklch(0.18 0.02 255);
-  --card: oklch(1 0.002 240);
-  --card-foreground: oklch(0.18 0.02 255);
-  --primary: oklch(0.22 0.025 255);
-  --primary-foreground: oklch(0.99 0.002 240);
-  --secondary: oklch(0.955 0.008 240);
-  --secondary-foreground: oklch(0.22 0.025 255);
-  --muted: oklch(0.955 0.008 240);
-  --muted-foreground: oklch(0.48 0.02 255);
-  --accent: oklch(0.94 0.02 195);
-  --accent-foreground: oklch(0.22 0.04 195);
-  --verify: oklch(0.52 0.12 175);
-  --verify-foreground: oklch(0.99 0.01 175);
-  --destructive: oklch(0.55 0.2 25);
-  --border: oklch(0.9 0.01 240);
-  --input: oklch(0.9 0.01 240);
-  --ring: oklch(0.52 0.12 175);
-  --radius: 0.5rem;
   --hero-plane: oklch(0.96 0.012 220);
   --hero-ink: oklch(0.28 0.03 255);
 }
 
+[data-color-scheme="dark"],
 .dark {
-  --background: oklch(0.16 0.02 255);
-  --foreground: oklch(0.97 0.005 240);
-  --card: oklch(0.2 0.02 255);
-  --card-foreground: oklch(0.97 0.005 240);
-  --primary: oklch(0.95 0.01 240);
-  --primary-foreground: oklch(0.18 0.02 255);
-  --secondary: oklch(0.25 0.02 255);
-  --secondary-foreground: oklch(0.97 0.005 240);
-  --muted: oklch(0.25 0.02 255);
-  --muted-foreground: oklch(0.7 0.02 240);
-  --accent: oklch(0.28 0.04 195);
-  --accent-foreground: oklch(0.92 0.03 195);
-  --verify: oklch(0.68 0.12 175);
-  --verify-foreground: oklch(0.16 0.03 175);
-  --destructive: oklch(0.65 0.18 25);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.68 0.12 175);
   --hero-plane: oklch(0.2 0.025 240);
   --hero-ink: oklch(0.85 0.02 240);
 }

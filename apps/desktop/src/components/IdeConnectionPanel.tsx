@@ -34,9 +34,9 @@ type Props = {
 };
 
 const softBtn =
-  "cursor-pointer rounded border border-border-strong px-3 py-2 text-sm text-fg transition-colors duration-150 hover:border-accent disabled:cursor-not-allowed disabled:opacity-40";
+  "cursor-pointer rounded border border-border-strong px-3 py-2 text-sm text-fg transition-colors duration-150 hover:border-ring disabled:cursor-not-allowed disabled:opacity-40";
 const softBtnSm =
-  "cursor-pointer rounded border border-border px-2.5 py-1.5 text-xs text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40";
+  "cursor-pointer rounded border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors duration-150 hover:border-border-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40";
 
 export function IdeConnectionPanel({
   highlightPorts = false,
@@ -226,7 +226,7 @@ export function IdeConnectionPanel({
   const portsSectionClass = portProblem
     ? "border-b border-danger-border bg-danger-bg px-4 py-3"
     : highlightPorts
-      ? "border-b border-accent/40 bg-accent/10 px-4 py-3"
+      ? "border-b border-ring/40 bg-accent/10 px-4 py-3"
       : "border-b border-border px-4 py-3";
 
   return (
@@ -234,14 +234,14 @@ export function IdeConnectionPanel({
       <div className="border-b border-border px-4 py-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-sm text-muted">
+            <p className="text-sm text-muted-foreground">
               Connect your coding agent over local MCP so it can read failed
               traces and suggest fixes.
             </p>
             <button
               type="button"
               onClick={() => setHowOpen((o) => !o)}
-              className="mt-1.5 flex items-center gap-1 text-[11px] text-muted transition-colors duration-150 hover:text-fg"
+              className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground transition-colors duration-150 hover:text-fg"
               aria-expanded={howOpen}
             >
               {howOpen ? (
@@ -249,10 +249,10 @@ export function IdeConnectionPanel({
               ) : (
                 <ChevronRight size={12} strokeWidth={1.75} />
               )}
-              How IDE MCP works
+              How local connections work
             </button>
             {howOpen ? (
-              <p className="mt-1.5 max-w-xl text-[11px] leading-relaxed text-muted">
+              <p className="mt-1.5 max-w-xl text-[11px] leading-relaxed text-muted-foreground">
                 Debrix must be running. Cursor opens an install dialog; Claude
                 Code and Codex use a one-line terminal command. Optional skills
                 plugins add debug/instrument workflows. OTLP ingest is separate
@@ -299,17 +299,17 @@ export function IdeConnectionPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <section className="border-b border-border px-4 py-3">
-          <div className="text-[10px] uppercase tracking-wider text-muted">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
             Connect
           </div>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-1 text-sm text-muted-foreground">
             Keep Debrix running, then add the MCP server to your host.
           </p>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-2 rounded-lg border border-border bg-inset px-3 py-3">
               <div className="text-sm font-medium text-fg">Cursor</div>
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted-foreground">
                 Opens Cursor with Debrix MCP.
               </p>
               <button
@@ -334,7 +334,7 @@ export function IdeConnectionPanel({
 
             <div className="flex flex-col gap-2 rounded-lg border border-border bg-inset px-3 py-3">
               <div className="text-sm font-medium text-fg">Claude Code</div>
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted-foreground">
                 Copies a <span className="font-mono">claude mcp add</span>{" "}
                 command.
               </p>
@@ -347,7 +347,7 @@ export function IdeConnectionPanel({
                 {copied === "claude" ? "Copied" : "Copy install command"}
               </button>
               {claudeCmd ? (
-                <pre className="overflow-x-auto rounded border border-border bg-surface px-2 py-1.5 font-mono text-[10px] leading-snug text-muted">
+                <pre className="overflow-x-auto rounded border border-border bg-surface px-2 py-1.5 font-mono text-[10px] leading-snug text-muted-foreground">
                   {claudeCmd}
                 </pre>
               ) : null}
@@ -355,7 +355,7 @@ export function IdeConnectionPanel({
 
             <div className="flex flex-col gap-2 rounded-lg border border-border bg-inset px-3 py-3">
               <div className="text-sm font-medium text-fg">Codex</div>
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted-foreground">
                 Copies a <span className="font-mono">codex mcp add</span>{" "}
                 command.
               </p>
@@ -368,21 +368,21 @@ export function IdeConnectionPanel({
                 {copied === "codex" ? "Copied" : "Copy install command"}
               </button>
               {codexCmd ? (
-                <pre className="overflow-x-auto rounded border border-border bg-surface px-2 py-1.5 font-mono text-[10px] leading-snug text-muted">
+                <pre className="overflow-x-auto rounded border border-border bg-surface px-2 py-1.5 font-mono text-[10px] leading-snug text-muted-foreground">
                   {codexCmd}
                 </pre>
               ) : null}
             </div>
           </div>
 
-          <p className="mt-3 font-mono text-[11px] text-muted">
+          <p className="mt-3 font-mono text-[11px] text-muted-foreground">
             {mcpUrl || "—"}
           </p>
 
           <button
             type="button"
             onClick={() => setPluginsOpen((o) => !o)}
-            className="mt-3 flex items-center gap-1 text-[11px] text-muted transition-colors duration-150 hover:text-fg"
+            className="mt-3 flex items-center gap-1 text-[11px] text-muted-foreground transition-colors duration-150 hover:text-fg"
             aria-expanded={pluginsOpen}
           >
             {pluginsOpen ? (
@@ -394,7 +394,7 @@ export function IdeConnectionPanel({
           </button>
           {pluginsOpen ? (
             <div className="mt-2 space-y-3 rounded border border-border bg-inset px-3 py-3">
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted-foreground">
                 Optional debrix-plugin skills for debug and instrument
                 workflows. MCP tools above work without this.
               </p>
@@ -436,7 +436,7 @@ export function IdeConnectionPanel({
                       {copied === item.key ? "Copied" : "Copy"}
                     </button>
                   </div>
-                  <pre className="overflow-x-auto rounded border border-border bg-surface px-2 py-1.5 font-mono text-[10px] leading-snug text-muted">
+                  <pre className="overflow-x-auto rounded border border-border bg-surface px-2 py-1.5 font-mono text-[10px] leading-snug text-muted-foreground">
                     {item.snippet}
                   </pre>
                 </div>
@@ -450,17 +450,17 @@ export function IdeConnectionPanel({
           ref={portsSectionRef}
           className={portsSectionClass}
         >
-          <div className="text-[10px] uppercase tracking-wider text-muted">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
             Listen ports
           </div>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-1 text-sm text-muted-foreground">
             Defaults are uncommon local ports to avoid clashes. If a port is
             busy, change it or find free ones — then update your app endpoint
             and reconnect MCP.
           </p>
 
           <div className="mt-3 flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-xs text-muted">
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               OTLP port
               <input
                 type="number"
@@ -471,7 +471,7 @@ export function IdeConnectionPanel({
                 className="w-28 rounded border border-border bg-inset px-2 py-1.5 font-mono text-sm text-fg"
               />
             </label>
-            <label className="flex flex-col gap-1 text-xs text-muted">
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               MCP port
               <input
                 type="number"
@@ -501,7 +501,7 @@ export function IdeConnectionPanel({
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] text-muted">
+            <span className="font-mono text-[11px] text-muted-foreground">
               OTLP <span className="text-fg">{otlpUrl || "—"}</span>
             </span>
             <button
@@ -520,7 +520,7 @@ export function IdeConnectionPanel({
             </button>
           </div>
 
-          <div className="mt-2 space-y-1 font-mono text-[11px] text-muted">
+          <div className="mt-2 space-y-1 font-mono text-[11px] text-muted-foreground">
             <div>
               OTLP <span className="text-fg">{status?.otlp.url || "—"}</span>
               {status?.otlp.listening
@@ -553,13 +553,13 @@ export function IdeConnectionPanel({
         </section>
 
         {status?.needsClientUpdate ? (
-          <section className="border-b border-accent/40 bg-accent/10 px-4 py-3">
+          <section className="border-b border-ring/40 bg-accent/10 px-4 py-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="text-sm font-medium text-fg">
                   Update your app and MCP connection
                 </div>
-                <p className="mt-1 text-sm text-muted">
+                <p className="mt-1 text-sm text-muted-foreground">
                   Ports changed. Point the SDK at the OTLP URL and reconnect MCP
                   with the buttons above (or paste the snippets below).
                 </p>
@@ -613,7 +613,7 @@ export function IdeConnectionPanel({
           <button
             type="button"
             onClick={() => setManualOpen((o) => !o)}
-            className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted transition-colors duration-150 hover:text-fg"
+            className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors duration-150 hover:text-fg"
             aria-expanded={manualOpen}
           >
             {manualOpen ? (
@@ -625,7 +625,7 @@ export function IdeConnectionPanel({
           </button>
           {manualOpen ? (
             <div className="mt-2">
-              <p className="text-sm text-muted">
+              <p className="text-sm text-muted-foreground">
                 Fallback if the buttons above are unavailable — paste into your
                 host’s MCP settings.
               </p>

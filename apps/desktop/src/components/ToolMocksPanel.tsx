@@ -245,13 +245,13 @@ function tryFormatJson(raw: string): string | null {
 const fieldClass =
   "rounded border border-border bg-surface px-2 py-1.5 text-sm normal-case tracking-normal text-fg transition-colors duration-150";
 const labelClass =
-  "flex flex-col gap-1 text-[10px] uppercase tracking-wider text-muted";
+  "flex flex-col gap-1 text-[10px] uppercase tracking-wider text-muted-foreground";
 const monoFieldClass =
   "rounded border border-border bg-surface px-2 py-1.5 font-mono text-xs normal-case tracking-normal text-fg transition-colors duration-150";
 const softBtn =
-  "cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-accent disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-ring disabled:cursor-not-allowed disabled:opacity-50";
 const softBtnMuted =
-  "cursor-pointer rounded border border-border px-2.5 py-1.5 text-sm text-muted transition-colors duration-150 hover:border-border-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer rounded border border-border px-2.5 py-1.5 text-sm text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
 
 type EditorProps = {
   initial: MockRuleFormValues;
@@ -405,13 +405,13 @@ function MockRuleEditor({
 
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] uppercase tracking-wider text-muted">
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
             Match when args contain
           </span>
           <button
             type="button"
             onClick={() => formatField("matchArgsText", matchArgsText)}
-            className="cursor-pointer text-[11px] text-muted transition-colors duration-150 hover:text-fg"
+            className="cursor-pointer text-[11px] text-muted-foreground transition-colors duration-150 hover:text-fg"
           >
             Format JSON
           </button>
@@ -424,7 +424,7 @@ function MockRuleEditor({
           placeholder='{"query": "example"}'
           aria-label="Match when args contain (JSON object)"
         />
-        <span className="text-[11px] normal-case tracking-normal text-muted">
+        <span className="text-[11px] normal-case tracking-normal text-muted-foreground">
           JSON object; subset match. {"{}"} = any args.
         </span>
         {errors.matchArgsText ? (
@@ -435,7 +435,7 @@ function MockRuleEditor({
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="text-[10px] uppercase tracking-wider text-muted">
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
           Mode
         </span>
         <div className="grid grid-cols-2 gap-1.5">
@@ -453,8 +453,8 @@ function MockRuleEditor({
                 }
                 className={
                   selected
-                    ? "cursor-pointer rounded border border-accent bg-accent/15 px-2.5 py-2 text-left transition-colors duration-150"
-                    : "cursor-pointer rounded border border-border-strong px-2.5 py-2 text-left text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg"
+                    ? "cursor-pointer rounded border border-ring bg-accent/15 px-2.5 py-2 text-left transition-colors duration-150"
+                    : "cursor-pointer rounded border border-border-strong px-2.5 py-2 text-left text-muted-foreground transition-colors duration-150 hover:border-border-hover hover:text-fg"
                 }
               >
                 <span className="block text-sm font-medium text-fg">
@@ -468,7 +468,7 @@ function MockRuleEditor({
           })}
         </div>
         <div className="rounded border border-border bg-inset px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wider text-muted">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
             Selected — {activeMode.label}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-fg">
@@ -485,7 +485,7 @@ function MockRuleEditor({
           placeholder="0"
           inputMode="numeric"
         />
-        <span className="normal-case tracking-normal text-[11px] text-muted">
+        <span className="normal-case tracking-normal text-[11px] text-muted-foreground">
           Sleep before returning the mock result or raising the error.
         </span>
         {errors.delayMs ? (
@@ -498,13 +498,13 @@ function MockRuleEditor({
       {mode === "fixed" || mode === "partial" ? (
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-muted">
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
               Result (JSON)
             </span>
             <button
               type="button"
               onClick={() => formatField("resultText", resultText)}
-              className="cursor-pointer text-[11px] text-muted transition-colors duration-150 hover:text-fg"
+              className="cursor-pointer text-[11px] text-muted-foreground transition-colors duration-150 hover:text-fg"
             >
               Format JSON
             </button>
@@ -549,7 +549,7 @@ function MockRuleEditor({
       )}
 
       {isEdit ? (
-        <p className="text-[11px] text-muted">
+        <p className="text-[11px] text-muted-foreground">
           Enable or disable this rule from the list on the left.
         </p>
       ) : null}
@@ -560,8 +560,8 @@ function MockRuleEditor({
           disabled={!canSave}
           className={
             canSave
-              ? "cursor-pointer rounded border border-accent bg-accent/15 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-accent/25"
-              : "cursor-not-allowed rounded border border-border bg-surface px-3 py-1.5 text-sm text-muted opacity-60"
+              ? "cursor-pointer rounded border border-ring bg-accent/15 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-accent/25"
+              : "cursor-not-allowed rounded border border-border bg-surface px-3 py-1.5 text-sm text-muted-foreground opacity-60"
           }
         >
           {saving ? "Saving…" : "Save"}
@@ -639,7 +639,7 @@ export function ToolMocksPanel({
     openDraft(prefillToValues(prefill), {
       startDirty: prefill.startDirty ?? true,
     });
-    setStatus("Prefilled from Observe span — review and save");
+    setStatus("Prefilled from a trace span — review and save");
     onPrefillConsumed?.();
   }, [prefill, openDraft, onPrefillConsumed]);
 
@@ -754,14 +754,14 @@ export function ToolMocksPanel({
       <div className="border-b border-border px-4 py-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-sm text-muted">
+            <p className="text-sm text-muted-foreground">
               Intercept local and MCP tool calls with fixed responses, errors,
               or delays.
             </p>
             <button
               type="button"
               onClick={() => setHowOpen((o) => !o)}
-              className="mt-1.5 flex items-center gap-1 text-[11px] text-muted transition-colors duration-150 hover:text-fg"
+              className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground transition-colors duration-150 hover:text-fg"
               aria-expanded={howOpen}
             >
               {howOpen ? (
@@ -772,7 +772,7 @@ export function ToolMocksPanel({
               How mocking works
             </button>
             {howOpen ? (
-              <p className="mt-1.5 max-w-xl text-[11px] leading-relaxed text-muted">
+              <p className="mt-1.5 max-w-xl text-[11px] leading-relaxed text-muted-foreground">
                 Local tools need{" "}
                 <code className="text-fg">@trace_tool</code>; MCP tools need{" "}
                 <code className="text-fg">debrix.mcp.MockableClient</code>.
@@ -815,7 +815,7 @@ export function ToolMocksPanel({
                 <span
                   className={
                     mocksEnabled
-                      ? "absolute top-0.5 left-4 block h-4 w-4 rounded-full bg-white"
+                      ? "absolute top-0.5 left-4 block h-4 w-4 rounded-full bg-card"
                       : "absolute top-0.5 left-0.5 block h-4 w-4 rounded-full bg-muted"
                   }
                 />
@@ -826,11 +826,11 @@ export function ToolMocksPanel({
             </label>
           </div>
         </div>
-        <p className="mt-2 text-[11px] text-muted">
+        <p className="mt-2 text-[11px] text-muted-foreground">
           When paused, all calls pass through; per-rule toggles are kept.
         </p>
         {!mocksEnabled ? (
-          <p className="mt-2 rounded border border-border bg-surface px-2.5 py-1.5 text-xs text-muted">
+          <p className="mt-2 rounded border border-border bg-surface px-2.5 py-1.5 text-xs text-muted-foreground">
             All mocks paused — per-rule enable toggles are preserved and will
             apply again when you turn intercept on.
           </p>
@@ -866,7 +866,7 @@ export function ToolMocksPanel({
           <p className="text-sm font-medium text-fg">
             Delete rule “{pendingDelete.name}”?
           </p>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-xs text-muted-foreground">
             This cannot be undone. Matching tool calls will pass through again.
           </p>
           <div className="mt-2 flex gap-2">
@@ -882,7 +882,7 @@ export function ToolMocksPanel({
               type="button"
               disabled={busy}
               onClick={() => setPendingDelete(null)}
-              className="cursor-pointer rounded border border-border px-2.5 py-1 text-xs text-muted transition-colors duration-150 hover:text-fg disabled:opacity-50"
+              className="cursor-pointer rounded border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:text-fg disabled:opacity-50"
             >
               Cancel
             </button>
@@ -893,16 +893,16 @@ export function ToolMocksPanel({
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(280px,1fr)_minmax(320px,1.1fr)]">
         <aside className="flex min-h-0 flex-col overflow-hidden border-r border-border bg-panel">
           <div className="border-b border-border px-3 py-2">
-            <h3 className="text-[10px] uppercase tracking-wider text-muted">
+            <h3 className="text-[10px] uppercase tracking-wider text-muted-foreground">
               Rules ({sortedRules.length})
             </h3>
           </div>
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {sortedRules.length === 0 ? (
               <li className="px-3 py-8 text-center">
-                <p className="text-sm text-muted">No mock rules yet.</p>
-                <p className="mt-1 text-xs text-muted">
-                  Create one, or add a mock from a tool span in Observe.
+                <p className="text-sm text-muted-foreground">No mock rules yet.</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Create one, or add a mock from a tool span in Traces.
                 </p>
                 <button
                   type="button"
@@ -921,7 +921,7 @@ export function ToolMocksPanel({
                     <div
                       className={
                         selected
-                          ? "flex items-start gap-2 border-l-2 border-accent bg-surface-active px-3 py-2.5"
+                          ? "flex items-start gap-2 border-l-2 border-ring bg-surface-active px-3 py-2.5"
                           : "flex items-start gap-2 border-l-2 border-transparent px-3 py-2.5"
                       }
                     >
@@ -954,7 +954,7 @@ export function ToolMocksPanel({
                         <span
                           className={
                             rule.enabled
-                              ? "ml-3 block h-3 w-3 rounded-full bg-white"
+                              ? "ml-3 block h-3 w-3 rounded-full bg-card"
                               : "ml-0.5 block h-3 w-3 rounded-full bg-muted"
                           }
                         />
@@ -968,19 +968,19 @@ export function ToolMocksPanel({
                         }}
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-surface-hover px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
+                          <span className="rounded bg-surface-hover px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
                             {rule.kind}
                           </span>
                           <span className="truncate text-sm font-medium text-fg">
                             {rule.name}
                           </span>
                           {rule.server ? (
-                            <span className="truncate text-xs text-muted">
+                            <span className="truncate text-xs text-muted-foreground">
                               @{rule.server}
                             </span>
                           ) : null}
                         </div>
-                        <p className="mt-0.5 text-xs text-muted">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           {normalizeMode(rule.mode)}
                           {rule.delayMs ? ` · ${rule.delayMs}ms` : ""} ·{" "}
                           {matcherSummary(rule.matchArgsJson)}
@@ -991,7 +991,7 @@ export function ToolMocksPanel({
                         onClick={() =>
                           setPendingDelete({ id: rule.id, name: rule.name })
                         }
-                        className="mt-0.5 shrink-0 cursor-pointer rounded p-1 text-muted transition-colors duration-150 hover:bg-danger-bg hover:text-danger-fg"
+                        className="mt-0.5 shrink-0 cursor-pointer rounded p-1 text-muted-foreground transition-colors duration-150 hover:bg-danger-bg hover:text-danger-fg"
                         aria-label={`Delete rule ${rule.name}`}
                         title="Delete rule"
                       >
@@ -1005,16 +1005,16 @@ export function ToolMocksPanel({
           </ul>
 
           <div className="border-t border-border px-3 py-2">
-            <h3 className="mb-1 text-[10px] uppercase tracking-wider text-muted">
+            <h3 className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
               From recent spans
             </h3>
             {discovered.length === 0 ? (
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted-foreground">
                 Run an agent with <code className="text-fg">@trace_tool</code>{" "}
                 to discover tools.
               </p>
             ) : suggestedTools.length === 0 ? (
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted-foreground">
                 All recently seen tools already have mock rules.
               </p>
             ) : (
@@ -1026,12 +1026,12 @@ export function ToolMocksPanel({
                       onClick={() => mockFromLastCall(tool)}
                       className="w-full cursor-pointer rounded px-1.5 py-1 text-left text-xs text-fg transition-colors duration-150 hover:bg-surface-hover"
                     >
-                      <span className="text-muted">{tool.kind}</span>{" "}
+                      <span className="text-muted-foreground">{tool.kind}</span>{" "}
                       {tool.name}
                       {tool.server ? (
-                        <span className="text-muted"> @{tool.server}</span>
+                        <span className="text-muted-foreground"> @{tool.server}</span>
                       ) : null}
-                      <span className="ml-1 text-muted">· mock from last</span>
+                      <span className="ml-1 text-muted-foreground">· mock from last</span>
                     </button>
                   </li>
                 ))}
@@ -1043,7 +1043,7 @@ export function ToolMocksPanel({
         <section className="min-h-0 overflow-y-auto px-4 py-3">
           {!draft ? (
             <div className="flex flex-col items-start gap-3 py-10">
-              <p className="text-sm text-muted">
+              <p className="text-sm text-muted-foreground">
                 Select a rule to edit, or create a new one.
               </p>
               <button
@@ -1054,8 +1054,8 @@ export function ToolMocksPanel({
               >
                 New rule
               </button>
-              <p className="text-xs text-muted">
-                Tip: open a tool span in Observe and choose{" "}
+              <p className="text-xs text-muted-foreground">
+                Tip: open a tool span in Traces and choose{" "}
                 <span className="text-fg">Add mock</span> to prefill from a real
                 call.
               </p>

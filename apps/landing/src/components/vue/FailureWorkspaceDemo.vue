@@ -32,8 +32,8 @@ function selectExperiment(index: number) {
       <span
         class="w-fit shrink-0 border px-2.5 py-1 font-mono text-[10px]"
         :class="workspaceStatus === 'Verified'
-          ? 'border-verify/35 bg-accent text-verify'
-          : 'border-destructive/30 bg-destructive/10 text-destructive'"
+          ? 'border-verify/40 bg-success-bg text-success-fg'
+          : 'border-danger-border bg-danger-bg text-danger-fg'"
       >
         {{ workspaceStatus }}
       </span>

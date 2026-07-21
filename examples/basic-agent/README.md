@@ -64,6 +64,20 @@ uv run python fail_run.py
 
 In Debrix, enable **Failed only** to filter to this run.
 
+## Sub-agents
+
+Produces one nested trace where `coordinator_agent` delegates to
+`research_subagent` and `calculation_subagent`. Each child agent owns its tool
+call before the coordinator synthesizes their results with the stub LLM:
+
+```bash
+uv run python subagents_run.py
+```
+
+Open the latest trace in Debrix to inspect both sub-agent branches in the
+waterfall. Select an agent span to inspect its captured arguments. No API key
+is required.
+
 ## Tool Mocker chaos (Phase 3)
 
 1. In Debrix → **Tool Mocks** (⌘4): mock `lookup` with match args `{"topic":"otlp"}`, mode **Timeout**
@@ -93,5 +107,6 @@ uv run python briefing_run.py
 | `src/basic_agent/tools.py` | `@trace_tool` helpers (`lookup`, `add`) |
 | `src/basic_agent/agent.py` | Happy-path `@trace_agent` |
 | `src/basic_agent/failing.py` | Intentional tool-crash agent |
+| `src/basic_agent/subagents.py` | Coordinator with two instrumented sub-agents |
 | `src/basic_agent/briefing.py` | Product briefing agent (live LLM) |
-| `run.py` / `fail_run.py` / `briefing_run.py` / `mock_chaos_run.py` | CLI entrypoints |
+| `run.py` / `fail_run.py` / `subagents_run.py` / `briefing_run.py` / `mock_chaos_run.py` | CLI entrypoints |

@@ -22,6 +22,7 @@ pub mod attr {
     // Identity
     pub const SPAN_KIND: &str = "debrix.span.kind";
     pub const AGENT_NAME: &str = "debrix.agent.name";
+    pub const AGENT_ARGUMENTS: &str = "debrix.agent.arguments";
     pub const TOOL_NAME: &str = "debrix.tool.name";
     pub const MCP_SERVER: &str = "debrix.mcp.server";
     pub const MCP_TOOL: &str = "debrix.mcp.tool";
@@ -105,6 +106,7 @@ mod tests {
     fn attribute_keys_use_debrix_prefix() {
         let keys = [
             attr::SPAN_KIND,
+            attr::AGENT_ARGUMENTS,
             attr::MESSAGES_PREVIEW,
             attr::MESSAGES_BLOB_REF,
             attr::RESPONSE_BLOB_REF,

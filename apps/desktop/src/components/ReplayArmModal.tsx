@@ -70,7 +70,7 @@ export function ReplayArmModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded px-2 py-1 text-sm text-muted hover:bg-surface-hover hover:text-fg"
+            className="rounded px-2 py-1 text-sm text-muted-foreground hover:bg-surface-hover hover:text-fg"
             aria-label="Close"
           >
             ×
@@ -78,13 +78,13 @@ export function ReplayArmModal({
         </div>
 
         <div className="space-y-3 px-4 py-3">
-          <p className="text-xs text-muted">
+          <p className="text-xs text-muted-foreground">
             Re-run your agent while Debrix feeds recorded tool outputs. Mode B
             can also pin specific LLM responses.
           </p>
 
           <fieldset className="space-y-2">
-            <legend className="text-[10px] uppercase tracking-wider text-muted">
+            <legend className="text-[10px] uppercase tracking-wider text-muted-foreground">
               Mode
             </legend>
             <label className="flex cursor-pointer items-start gap-2 text-sm text-fg">
@@ -97,7 +97,7 @@ export function ReplayArmModal({
               />
               <span>
                 <span className="font-medium">Tools only</span>
-                <span className="mt-0.5 block text-xs text-muted">
+                <span className="mt-0.5 block text-xs text-muted-foreground">
                   Replay tool/MCP tape; LLM stays live.
                 </span>
               </span>
@@ -106,7 +106,7 @@ export function ReplayArmModal({
               className={`flex items-start gap-2 text-sm ${
                 showLlmOption
                   ? "cursor-pointer text-fg"
-                  : "cursor-not-allowed text-muted opacity-60"
+                  : "cursor-not-allowed text-muted-foreground opacity-60"
               }`}
             >
               <input
@@ -119,7 +119,7 @@ export function ReplayArmModal({
               />
               <span>
                 <span className="font-medium">Tools + LLM</span>
-                <span className="mt-0.5 block text-xs text-muted">
+                <span className="mt-0.5 block text-xs text-muted-foreground">
                   {!advancedReplayEnabled
                     ? "Advanced replay is disabled in settings."
                     : !hasLlmTape
@@ -132,11 +132,11 @@ export function ReplayArmModal({
 
           {mode === "with_llm" && showLlmOption ? (
             <div className="rounded border border-border bg-bg-elevated px-3 py-2">
-              <span className="text-[10px] uppercase tracking-wider text-muted">
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
                 Pin LLM calls
               </span>
               {loading && llmEntries.length === 0 ? (
-                <p className="mt-2 text-xs text-muted">Loading LLM tape…</p>
+                <p className="mt-2 text-xs text-muted-foreground">Loading LLM tape…</p>
               ) : (
                 <div className="mt-2 space-y-1.5">
                   <label className="flex cursor-pointer items-center gap-2 text-xs text-fg">
@@ -175,7 +175,7 @@ export function ReplayArmModal({
                               className="mt-0.5"
                             />
                             <span className="min-w-0">
-                              <span className="font-mono text-muted">
+                              <span className="font-mono text-muted-foreground">
                                 #{i + 1} {e.name}
                               </span>
                               <span className="mt-0.5 block truncate text-fg">
@@ -197,7 +197,7 @@ export function ReplayArmModal({
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded border border-border px-3 py-1.5 text-[11px] text-muted hover:border-border-hover hover:text-fg"
+            className="cursor-pointer rounded border border-border px-3 py-1.5 text-[11px] text-muted-foreground hover:border-border-hover hover:text-fg"
           >
             Cancel
           </button>
@@ -214,7 +214,7 @@ export function ReplayArmModal({
                 mode === "with_llm" ? pinnedIds : null,
               )
             }
-            className="cursor-pointer rounded border border-accent/40 bg-accent/15 px-3 py-1.5 text-[11px] text-fg hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-50"
+            className="cursor-pointer rounded border border-ring/40 bg-accent/15 px-3 py-1.5 text-[11px] text-fg hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Arm replay
           </button>

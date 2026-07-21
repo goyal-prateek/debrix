@@ -134,19 +134,8 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "get_settings",
-            "Read capture policy, mocks master switch, and listen ports. Capture applies to next agent runs (DEBRIX_CAPTURE_MESSAGES env overrides).",
+            "Read mocks master switch, replay availability, and listen ports.",
             json!({ "type": "object", "properties": {} }),
-        ),
-        tool(
-            "set_capture_policy",
-            "Set message capture for next runs: full | preview | off. Does not rewrite existing payloads.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "mode": { "type": "string", "enum": ["full", "preview", "off"] }
-                },
-                "required": ["mode"]
-            }),
         ),
         tool(
             "mark_trace_failed",
@@ -313,7 +302,6 @@ pub fn call_tool(ctx: &ToolContext<'_>, name: &str, args: &Value) -> Result<Valu
         "query" => query(ctx, args),
         "get_status" => get_status(ctx),
         "get_settings" => get_settings(ctx),
-        "set_capture_policy" => set_capture_policy(ctx, args),
         "mark_trace_failed" => mark_trace_failed(ctx, args),
         "list_mocks" => list_mocks(ctx),
         "upsert_mock" => upsert_mock(ctx, args),
@@ -667,15 +655,6 @@ fn get_settings(ctx: &ToolContext<'_>) -> Result<Value, String> {
     Ok(json!(AppSettingsPublic::from(&settings)))
 }
 
-fn set_capture_policy(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
-    let mode = arg_str(args, "mode").ok_or("mode is required")?;
-    let settings = services::settings::set_capture_policy(&ctx.state.data_dir, mode)?;
-    Ok(json!({
-        "settings": AppSettingsPublic::from(&settings),
-        "note": "Applies to next agent runs. DEBRIX_CAPTURE_MESSAGES env overrides when set."
-    }))
-}
-
 fn mark_trace_failed(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
     let trace_id = arg_str(args, "trace_id").ok_or("trace_id is required")?;
     let failed = arg_bool(args, "failed").ok_or("failed is required")?;
@@ -836,4 +815,19 @@ fn json_field_to_string(args: &Value, key: &str) -> Option<String> {
         };
     }
     Some(v.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tool_defs;
+
+    #[test]
+    fn tool_catalog_has_no_capture_policy_mutation() {
+        let names = tool_defs()
+            .into_iter()
+            .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+            .collect::<Vec<_>>();
+
+        assert!(!names.iter().any(|name| name == "set_capture_policy"));
+    }
 }

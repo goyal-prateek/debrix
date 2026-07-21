@@ -27,7 +27,6 @@ pub struct AppStatus {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettingsPublic {
-    pub capture_messages: String,
     pub mocks_enabled: bool,
     pub truncate_chars_per_message: usize,
     pub otlp_port: u16,
@@ -39,7 +38,6 @@ pub struct AppSettingsPublic {
 impl From<&AppSettings> for AppSettingsPublic {
     fn from(s: &AppSettings) -> Self {
         Self {
-            capture_messages: s.capture_messages.as_str().to_string(),
             mocks_enabled: s.mocks_enabled,
             truncate_chars_per_message: s.truncate_chars_per_message,
             otlp_port: s.otlp_port,

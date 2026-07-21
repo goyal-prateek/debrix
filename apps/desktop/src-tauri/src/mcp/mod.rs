@@ -236,7 +236,7 @@ async fn handle_request(
                 "name": "debrix",
                 "version": env!("CARGO_PKG_VERSION")
             },
-            "instructions": "Debrix local AI agent debugger. Observe: get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Control: get_status, get_settings, set_capture_policy, mark_trace_failed, list_mocks/upsert_mock, preview_replay/start_replay/cancel_replay."
+            "instructions": "Debrix local AI agent debugger. Observe: get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Control: get_status, get_settings, mark_trace_failed, list_mocks/upsert_mock, preview_replay/start_replay/cancel_replay."
         })),
         "ping" => Ok(serde_json::json!({})),
         "tools/list" => Ok(serde_json::json!({

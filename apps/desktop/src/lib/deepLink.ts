@@ -2,9 +2,11 @@
 
 export type DebrixDeepLink =
   | { kind: "trace"; traceId: string }
+  | { kind: "failure"; failureId: string }
   | { kind: "unknown"; raw: string };
 
 const TRACE_ID_RE = /^[a-fA-F0-9]{16,64}$/;
+const FAILURE_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
 
 /**
  * Parse a Debrix deep-link URL.
@@ -12,6 +14,8 @@ const TRACE_ID_RE = /^[a-fA-F0-9]{16,64}$/;
  * Accepted forms:
  * - `debrix://trace/<trace_id>`
  * - `debrix:///trace/<trace_id>`
+ * - `debrix://failure/<failure_id>`
+ * - `debrix:///failure/<failure_id>`
  */
 export function parseDebrixDeepLink(raw: string): DebrixDeepLink {
   const trimmed = raw.trim();
@@ -35,11 +39,29 @@ export function parseDebrixDeepLink(raw: string): DebrixDeepLink {
       }
     }
 
+    if (host === "failure" && segments.length >= 1) {
+      const failureId = segments[0];
+      if (FAILURE_ID_RE.test(failureId)) {
+        return { kind: "failure", failureId };
+      }
+    }
+
     // debrix:///trace/<id> → host empty, path=/trace/<id>
     if ((host === "" || host === "localhost") && segments[0]?.toLowerCase() === "trace") {
       const traceId = segments[1];
       if (traceId && TRACE_ID_RE.test(traceId)) {
         return { kind: "trace", traceId: traceId.toLowerCase() };
+      }
+    }
+
+
+    if (
+      (host === "" || host === "localhost") &&
+      segments[0]?.toLowerCase() === "failure"
+    ) {
+      const failureId = segments[1];
+      if (failureId && FAILURE_ID_RE.test(failureId)) {
+        return { kind: "failure", failureId };
       }
     }
 
@@ -51,4 +73,8 @@ export function parseDebrixDeepLink(raw: string): DebrixDeepLink {
 
 export function traceDeepLink(traceId: string): string {
   return `debrix://trace/${traceId}`;
+}
+
+export function failureDeepLink(failureId: string): string {
+  return `debrix://failure/${failureId}`;
 }

@@ -2,29 +2,42 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/tauri.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap"
-      rel="stylesheet"
-    />
     <title>Debrix</title>
     <script>
       (function () {
         try {
-          var pref = localStorage.getItem("debrix.theme") || "dark";
-          var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          var theme =
+          var key = "debrix.color-scheme";
+          var legacyKey = "debrix.theme";
+          var stored = localStorage.getItem(key);
+          var legacy = localStorage.getItem(legacyKey);
+          var pref =
+            stored === "system" || stored === "light" || stored === "dark"
+              ? stored
+              : legacy === "system" || legacy === "light" || legacy === "dark"
+                ? legacy
+                : "system";
+          if (!stored && legacy) {
+            localStorage.setItem(key, pref);
+            localStorage.removeItem(legacyKey);
+          }
+          var systemDark = window.matchMedia(
+            "(prefers-color-scheme: dark)",
+          ).matches;
+          var scheme =
             pref === "light" || pref === "dark"
               ? pref
-              : dark
+              : systemDark
                 ? "dark"
                 : "light";
-          document.documentElement.dataset.theme = theme;
+          var root = document.documentElement;
+          root.dataset.theme = "debrix";
+          root.dataset.colorScheme = scheme;
+          root.classList.toggle("dark", scheme === "dark");
+          root.style.colorScheme = scheme;
         } catch (e) {
-          document.documentElement.dataset.theme = "dark";
+          document.documentElement.dataset.theme = "debrix";
+          document.documentElement.dataset.colorScheme = "light";
         }
       })();
     </script>

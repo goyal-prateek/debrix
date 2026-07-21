@@ -1,4 +1,6 @@
 ---
+import debrixLogoLight from '@debrix/design-system/assets/debrix-logo-light.svg'
+
 interface Props {
   size?: 'sm' | 'md' | 'lg'
   class?: string
@@ -20,7 +22,7 @@ const wordmarkClass =
 
 <span class:list={['inline-flex items-center', size === 'lg' ? 'gap-4 sm:gap-5' : 'gap-2.5', className]}>
   <img
-    src="/debrix-logo.svg"
+    src={debrixLogoLight.src}
     alt=""
     width="512"
     height="512"

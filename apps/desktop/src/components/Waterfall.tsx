@@ -22,7 +22,7 @@ function kindClass(kind: string | null | undefined): string {
     case "mcp":
       return "bg-kind-mcp text-kind-mcp-fg";
     default:
-      return "bg-surface-active text-muted";
+      return "bg-surface-active text-muted-foreground";
   }
 }
 
@@ -50,7 +50,7 @@ export function Waterfall({
 
   if (spans.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted">
+      <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
         {hasSelectedTrace
           ? "This trace has no spans."
           : "Select a trace to inspect its waterfall."}
@@ -60,7 +60,7 @@ export function Waterfall({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="grid grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] gap-2 border-b border-border px-3 py-2 text-[10px] uppercase tracking-wider text-muted">
+      <div className="grid grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] gap-2 border-b border-border px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground">
         <span>Span</span>
         <span>Timeline</span>
         <span className="text-right">Dur</span>
@@ -88,7 +88,7 @@ export function Waterfall({
                 aria-current={selected ? "true" : undefined}
                 className={
                   selected
-                    ? "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 border-l-2 border-accent bg-accent/15 px-3 py-1.5 text-left transition-colors duration-150"
+                    ? "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 border-l-2 border-ring bg-accent/15 px-3 py-1.5 text-left transition-colors duration-150"
                     : "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 border-l-2 border-transparent px-3 py-1.5 text-left transition-colors duration-150 hover:bg-surface-hover"
                 }
               >
@@ -116,7 +116,7 @@ export function Waterfall({
                     </span>
                   ) : null}
                   {span.stub === "mock" ? (
-                    <span className="shrink-0 rounded bg-accent/20 px-1 py-0.5 text-[9px] uppercase tracking-wide text-accent">
+                    <span className="shrink-0 rounded bg-accent/20 px-1 py-0.5 text-[9px] uppercase tracking-wide text-accent-foreground">
                       mocked
                     </span>
                   ) : null}
@@ -138,7 +138,7 @@ export function Waterfall({
                     style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
                   />
                 </div>
-                <span className="text-right font-mono text-xs text-muted">
+                <span className="text-right font-mono text-xs text-muted-foreground">
                   {inFlight ? "…" : formatDurationNs(duration)}
                 </span>
               </button>

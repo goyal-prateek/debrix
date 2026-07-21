@@ -1,44 +1,12 @@
-//! App settings (capture policy for next SDK runs + listen ports).
+//! App settings (storage, mocks, replay, and listen ports).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::app_icon::AppIconPreference;
 use crate::ports::{default_mcp_port, default_otlp_port};
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum CaptureMessages {
-    Full,
-    Preview,
-    Off,
-}
-
-impl Default for CaptureMessages {
-    fn default() -> Self {
-        Self::Full
-    }
-}
-
-impl CaptureMessages {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::Preview => "preview",
-            Self::Off => "off",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "full" => Some(Self::Full),
-            "preview" => Some(Self::Preview),
-            "off" => Some(Self::Off),
-            _ => None,
-        }
-    }
-}
 
 fn default_mocks_enabled() -> bool {
     true
@@ -51,7 +19,9 @@ fn default_advanced_replay_enabled() -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
-    pub capture_messages: CaptureMessages,
+    /// User-selected desktop app icon. Applied to the macOS Dock at launch.
+    #[serde(default)]
+    pub app_icon: AppIconPreference,
     /// Max chars per message content when truncating via Memory tab.
     pub truncate_chars_per_message: usize,
     /// OTLP/HTTP listen port (defaults from `packages/ports.json`).
@@ -73,7 +43,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            capture_messages: CaptureMessages::Full,
+            app_icon: AppIconPreference::default(),
             truncate_chars_per_message: 512,
             otlp_port: default_otlp_port(),
             mcp_port: default_mcp_port(),
@@ -99,4 +69,39 @@ pub fn save_settings(data_dir: &Path, settings: &AppSettings) -> Result<(), Stri
     let path = settings_path(data_dir);
     let raw = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
     fs::write(&path, raw).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppSettings;
+    use crate::app_icon::AppIconPreference;
+
+    #[test]
+    fn legacy_capture_field_is_ignored_and_not_reserialized() {
+        let settings: AppSettings = serde_json::from_str(
+            r#"{
+                "captureMessages": "off",
+                "truncateCharsPerMessage": 512,
+                "otlpPort": 17418,
+                "mcpPort": 17419,
+                "mocksEnabled": true,
+                "advancedReplayEnabled": true
+            }"#,
+        )
+        .expect("legacy settings should still load");
+
+        let serialized = serde_json::to_value(&settings).expect("serialize settings");
+        assert!(serialized.get("captureMessages").is_none());
+        assert_eq!(serialized["truncateCharsPerMessage"], 512);
+        assert_eq!(settings.app_icon, AppIconPreference::Dark);
+    }
+
+    #[test]
+    fn app_icon_round_trips_and_defaults_for_existing_settings() {
+        let mut settings = AppSettings::default();
+        settings.app_icon = AppIconPreference::Light;
+        let raw = serde_json::to_string(&settings).unwrap();
+        let decoded: AppSettings = serde_json::from_str(&raw).unwrap();
+        assert_eq!(decoded.app_icon, AppIconPreference::Light);
+    }
 }

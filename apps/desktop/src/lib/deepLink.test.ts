@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseDebrixDeepLink, traceDeepLink } from "./deepLink";
+import {
+  failureDeepLink,
+  parseDebrixDeepLink,
+  traceDeepLink,
+} from "./deepLink";
 
 describe("parseDebrixDeepLink", () => {
   it("parses debrix://trace/<id>", () => {
@@ -27,6 +31,17 @@ describe("parseDebrixDeepLink", () => {
     });
   });
 
+  it("parses failure deep links without exposing a placeholder route", () => {
+    expect(parseDebrixDeepLink("debrix://failure/failure_2026-0042")).toEqual({
+      kind: "failure",
+      failureId: "failure_2026-0042",
+    });
+    expect(parseDebrixDeepLink("debrix:///failure/failure_2026-0042")).toEqual({
+      kind: "failure",
+      failureId: "failure_2026-0042",
+    });
+  });
+
   it("rejects non-debrix schemes", () => {
     expect(parseDebrixDeepLink("https://example.com/trace/abc")).toEqual({
       kind: "unknown",
@@ -45,5 +60,11 @@ describe("parseDebrixDeepLink", () => {
 describe("traceDeepLink", () => {
   it("builds the canonical URI", () => {
     expect(traceDeepLink("abc123")).toBe("debrix://trace/abc123");
+  });
+
+  it("builds the canonical failure URI", () => {
+    expect(failureDeepLink("failure_2026-0042")).toBe(
+      "debrix://failure/failure_2026-0042",
+    );
   });
 });

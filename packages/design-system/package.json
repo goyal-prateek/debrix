@@ -1,0 +1,21 @@
+{
+  "name": "@debrix/design-system",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": [
+    "*.css",
+    "./src/*.css"
+  ],
+  "exports": {
+    "./assets/debrix-logo-dark.svg": "./assets/debrix-logo-dark.svg",
+    "./assets/debrix-logo-light.svg": "./assets/debrix-logo-light.svg",
+    "./fonts.css": "./src/fonts.css",
+    "./tokens.css": "./src/tokens.css"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/syne": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0"
+  }
+}
