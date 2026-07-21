@@ -1,13 +1,14 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro'
 import Hero from '@/components/landing/Hero.astro'
+import InvestigationPreview from '@/components/landing/InvestigationPreview.astro'
 import CategoryContrast from '@/components/landing/CategoryContrast.astro'
 import DebugLoop from '@/components/landing/DebugLoop.astro'
+import Principles from '@/components/landing/Principles.astro'
 import EarlyAccess from '@/components/landing/EarlyAccess.astro'
 import BuilderLinks from '@/components/landing/BuilderLinks.astro'
 import Faq from '@/components/landing/Faq.astro'
 import Cta from '@/components/landing/Cta.astro'
-import { messaging } from '@/config/messaging'
 import { siteConfig } from '@/config/site'
 import {
   faqJsonLd,
@@ -19,45 +20,52 @@ const faqItems = [
   {
     question: 'What is Debrix?',
     answer:
-      'When an agent fails in development, Debrix shows you the full run locally so you can mock the flaky tool, replay the failure, and verify the fix with your IDE. It includes a macOS app and an open-source Python SDK.',
+      'Debrix is a local-first interactive debugger for AI agents. It turns one failed run into an investigation with frozen evidence, controlled branches, a verified production fix, and a regression test.',
   },
   {
-    question: 'Is Debrix an observability or monitoring product?',
+    question: 'Does Debrix replace my observability platform?',
     answer:
-      'No. Dashboards and production monitoring are a different category. Debrix is a debugger: the loop is observe → mock → replay → verify a fix, with your coding agent in the IDE.',
+      'No. Keep your existing platform for production monitoring, detection, clustering, and impact measurement. Debrix focuses on the controlled local investigation of failures.',
+  },
+  {
+    question: 'How does controlled debugging work?',
+    answer:
+      'Debrix freezes the original evidence, changes one event or input, and records which later steps were recorded, edited, or live. Comparing the branch with the original helps narrow the fault boundary.',
+  },
+  {
+    question: 'Does a passing diagnostic branch mean the failure is fixed?',
+    answer:
+      'No. A passing branch is evidence about where to investigate. Debrix marks a Failure fixed only after the real code, prompt, schema, model, or policy change passes the original scenario without exploratory overrides.',
+  },
+  {
+    question: 'How does Debrix know whether a run succeeded?',
+    answer:
+      'You supply or approve the outcome contract: a test, assertion, state predicate, human verdict, or clearly labelled probabilistic judge. Debrix records pass, fail, or inconclusive together with that validation source.',
+  },
+  {
+    question: 'Does Debrix require a custom agent runtime?',
+    answer:
+      'No. Your existing agent and codebase continue to run normally. Debrix owns the experiment plan and provenance, while you or your coding agent run the project through the SDK, MCP, or an approved local workflow.',
   },
   {
     question: 'Can I download Debrix today?',
     answer:
-      'Not yet. Join the waitlist for early access. We’re inviting builders in small batches, and selected builders get their first year free.',
-  },
-  {
-    question: 'What platforms do you support?',
-    answer:
-      'v1 of the desktop app targets macOS. The Python SDK is open source on PyPI (`pip install debrix`).',
-  },
-  {
-    question: 'How do Cursor / Claude / Codex fit in?',
-    answer:
-      'Debrix exposes MCP tools and ships IDE skills in the public debrix-plugin repo so your coding agent can read failures, help patch, and drive mocks and replay.',
-  },
-  {
-    question: 'What’s open source vs product?',
-    answer:
-      'The Python SDK and IDE skills are open source. The Debrix desktop app is the product surface you’ll get through early access.',
+      'There is no public desktop download yet. The macOS app is distributed in small early-access batches; the Python SDK and IDE skills are open source. Selected engineers get their first three months of Pro free.',
   },
 ]
 ---
 
 <BaseLayout
-  title={messaging.headline}
+  title={siteConfig.homeTitle}
   description={siteConfig.description}
   jsonLd={[organizationJsonLd(), websiteJsonLd(), faqJsonLd(faqItems)]}
   revealHeaderAfterHero
 >
   <Hero />
+  <InvestigationPreview />
   <CategoryContrast />
   <DebugLoop />
+  <Principles />
   <EarlyAccess />
   <BuilderLinks />
   <Faq items={faqItems} />

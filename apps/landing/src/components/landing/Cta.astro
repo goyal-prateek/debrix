@@ -8,22 +8,24 @@ interface Props {
 }
 
 const {
-  title = 'Debug the failures your dashboards can’t fix.',
+  title = 'Bring the next failure to Debrix.',
   description =
-    'Tell us what you’re building. We’re inviting agent developers in small batches.',
+    'Join the waitlist for controlled early access to the complete local Failure → Fix loop.',
 } = Astro.props
 ---
 
 <section id="cta" class="scroll-mt-20">
   <div class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
-    <div class="max-w-xl border border-border bg-card px-6 py-12 sm:px-10">
-      <h2 class="font-display text-3xl font-semibold tracking-tight text-balance">
-        {title}
-      </h2>
-      <p class="mt-4 text-muted-foreground text-pretty">
-        {description}
-      </p>
-      <div class="mt-8">
+    <div class="grid gap-8 border-y border-border py-12 sm:grid-cols-[1fr_auto] sm:items-end sm:py-16">
+      <div class="max-w-xl">
+        <h2 class="font-display text-3xl font-semibold tracking-tight text-balance">
+          {title}
+        </h2>
+        <p class="mt-4 text-muted-foreground text-pretty">
+          {description}
+        </p>
+      </div>
+      <div>
         <WaitlistOpenButton client:visible label={messaging.ctaLabel} />
       </div>
     </div>

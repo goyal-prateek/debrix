@@ -1,0 +1,31 @@
+---
+import FailureWorkspaceDemo from '@/components/vue/FailureWorkspaceDemo.vue'
+---
+
+<section id="investigation" class="scroll-mt-20 border-b border-border bg-hero-plane/55">
+  <div class="mx-auto max-w-7xl px-6 py-20 sm:px-10 sm:py-28">
+    <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.48fr)] lg:items-end">
+      <div class="max-w-3xl">
+        <p class="font-mono text-xs tracking-wide text-verify uppercase">
+          Product preview · Failure investigation
+        </p>
+        <h2 class="mt-4 font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+          One failure. Multiple controlled branches. One verified fix.
+        </h2>
+        <p class="mt-5 max-w-2xl text-base leading-relaxed text-muted-foreground text-pretty sm:text-lg">
+          Select an experiment to see what stayed recorded, what changed, what ran
+          live, and what the evidence actually proves.
+        </p>
+      </div>
+
+      <p class="border-l-2 border-verify/45 pl-4 text-sm leading-relaxed text-muted-foreground">
+        A diagnostic pass narrows the fault boundary. Only the production change,
+        rerun without overrides, verifies the fix.
+      </p>
+    </div>
+
+    <div class="mt-12 min-w-0">
+      <FailureWorkspaceDemo client:visible />
+    </div>
+  </div>
+</section>

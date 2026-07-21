@@ -5,6 +5,9 @@ interface Props {
   title?: string
   description?: string
   image?: string
+  imageAlt?: string
+  imageWidth?: number
+  imageHeight?: number
   canonical?: string
   noindex?: boolean
   type?: 'website' | 'article'
@@ -14,6 +17,9 @@ const {
   title,
   description = siteConfig.description,
   image = siteConfig.ogImage,
+  imageAlt = siteConfig.ogImageAlt,
+  imageWidth = siteConfig.ogImageWidth,
+  imageHeight = siteConfig.ogImageHeight,
   canonical,
   noindex = false,
   type = 'website',
@@ -51,6 +57,9 @@ const robots = noindex ? 'noindex, nofollow' : 'index, follow'
 <meta property="og:description" content={description} />
 <meta property="og:url" content={canonicalUrl} />
 <meta property="og:image" content={imageUrl} />
+<meta property="og:image:alt" content={imageAlt} />
+<meta property="og:image:width" content={String(imageWidth)} />
+<meta property="og:image:height" content={String(imageHeight)} />
 <meta property="og:locale" content={siteConfig.locale} />
 
 <meta name="twitter:card" content="summary_large_image" />
@@ -58,3 +67,4 @@ const robots = noindex ? 'noindex, nofollow' : 'index, follow'
 <meta name="twitter:title" content={pageTitle} />
 <meta name="twitter:description" content={description} />
 <meta name="twitter:image" content={imageUrl} />
+<meta name="twitter:image:alt" content={imageAlt} />

@@ -8,6 +8,7 @@ export function organizationJsonLd() {
     '@type': 'Organization',
     name: siteConfig.name,
     url: siteConfig.siteUrl,
+    logo: new URL('/debrix-logo.svg', siteConfig.siteUrl).toString(),
     sameAs: [
       siteConfig.links.githubPlugin,
       siteConfig.links.githubSdk,

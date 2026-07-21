@@ -5,12 +5,16 @@
 export const siteConfig = {
   name: 'Debrix',
   shortName: 'Debrix',
+  homeTitle: 'Interactive AI Agent Debugger',
   description:
-    'Debrix is the interactive debugger for AI agents. Inspect runs, mock tools, replay history, and fix failures with your IDE.',
+    'Debrix is a local-first AI agent debugger for controlled failure investigation. Freeze evidence, compare branches, and verify the real fix with no overrides.',
   siteUrl: 'https://debrix.dev',
   locale: 'en_US',
   twitterHandle: '@debrixdotio',
-  ogImage: '/og.svg',
+  ogImage: '/og.png',
+  ogImageAlt: 'Debrix — freeze the run, compare the branch, verify the fix',
+  ogImageWidth: 1200,
+  ogImageHeight: 630,
   author: 'Debrix',
   links: {
     githubPlugin: 'https://github.com/goyal-prateek/debrix-plugin',
@@ -24,6 +28,7 @@ export const siteConfig = {
 
 export const navLinks = [
   { label: 'How it works', href: '/#loop' },
+  { label: 'For builders', href: '/#builders' },
   { label: 'Early access', href: '/#early-access' },
   { label: 'FAQ', href: '/#faq' },
   { label: 'About', href: '/about' },

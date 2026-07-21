@@ -80,6 +80,7 @@ watch(visible, (isVisible) => {
     class="site-header fixed inset-x-0 top-0 z-40 border-b bg-background/85 backdrop-blur-md"
     :class="visible ? 'site-header--visible' : 'site-header--hidden'"
     :aria-hidden="revealAfterHero && !visible ? 'true' : undefined"
+    :inert="revealAfterHero && !visible"
   >
     <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
       <a href="/" class="text-base" aria-label="Debrix home">

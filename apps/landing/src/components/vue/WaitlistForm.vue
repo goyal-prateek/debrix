@@ -204,7 +204,7 @@ const stepTitle = computed(() => {
   <div v-if="submitted" class="motion-fade-in space-y-2" role="status">
     <p class="text-base font-medium text-foreground">You’re on the list.</p>
     <p class="text-sm text-muted-foreground">
-      We’ll email you when your early-access invite is ready.
+      We’ll reach out as we open the next onboarding batch.
     </p>
   </div>
 

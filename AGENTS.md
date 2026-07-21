@@ -151,6 +151,24 @@ artifacts, third-party agents only need:
 
 ## Decision log
 
+### 2026-07-21 — Gate-ready landing tells the complete Failure → Fix story
+
+**Context:** The public landing previously described only the shipped foundation
+(Observe, IDE MCP, Tool Mocker, Replay) and implied that the product itself was
+unfinished. The intended public launch point is after FW v1–v3 and Gate, before
+the desktop is handed to a small group of engineers.
+
+**Decision:** The landing presents Debrix as a complete interactive debugger:
+Failure → Reproduce → Modify → Prevent. The hero proves the deeper controlled-
+forensics model with an immutable failure, multiple diagnostic branches,
+recorded/edited/live provenance, a bounded finding, and a real fix verified with
+no exploratory overrides. Observability platforms remain complementary; the
+landing does not advertise unshipped imports or automatic root-cause analysis.
+Desktop distribution remains controlled through the waitlist with no public
+download or pricing table. Selected engineers receive their first three months
+of Pro free. Keep code copy and the relevant Notion Brand/Product pages
+synchronized.
+
 ### 2026-07-20 — Product docs live in Notion (no local `docs/`)
 
 **Context:** Private specs lived in `debrix-app/docs/`; agents and humans needed

@@ -17,19 +17,25 @@ import { siteConfig } from '@/config/site'
       {messaging.brand}
     </h1>
     <p class="mt-6 text-lg leading-relaxed text-muted-foreground text-pretty">
-      We built Debrix because a trace can show you where an agent failed, but it
-      rarely helps you reproduce the failure. Debrix brings that run onto your
-      laptop, where you can inspect it, mock the flaky tool, replay it, and
-      verify the fix with your coding agent.
+      We built Debrix for the point after a trace shows what happened but before
+      you know what to change. It freezes the original agent failure and lets
+      engineers test controlled branches against the same evidence.
     </p>
     <p class="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">
-      It’s a debugger, not another monitoring dashboard. Our north star:
-      <span class="text-foreground"> from failure to verified fix in minutes.</span>
+      Every branch records what was recorded, edited, or live, how the outcome
+      was validated, and what the result actually proves. A passing experiment
+      narrows the fault boundary; it is not presented as the production fix.
     </p>
     <p class="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">
-      Early access is invite-only. Selected builders get their first year free.
-      The Python SDK and IDE skills are already public while the desktop app is
-      in private early access.
+      Your agent keeps running in its existing runtime. Debrix works beside the
+      tools that monitor production, then verifies the real code, prompt, schema,
+      model, or policy change with no exploratory overrides and saves the case
+      as a regression.
+    </p>
+    <p class="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">
+      Desktop access opens in small, invite-only batches. Selected engineers get
+      their first three months of Pro free. The Python SDK and IDE skills are
+      already public while the macOS app remains gated.
     </p>
     <div class="mt-10 flex flex-wrap gap-4">
       <WaitlistOpenButton client:visible label={messaging.ctaLabel} />

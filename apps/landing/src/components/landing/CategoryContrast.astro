@@ -6,29 +6,28 @@ import { messaging } from '@/config/messaging'
   <div class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
     <div class="max-w-2xl">
       <h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-        Monitoring shows a trace. Debrix lets you debug it.
+        Keep observability. Add a debugger for the hard failure.
       </h2>
-      <p class="mt-5 text-lg text-muted-foreground text-pretty">
+      <p class="mt-5 text-lg leading-relaxed text-muted-foreground text-pretty">
         {messaging.antiLine}
       </p>
     </div>
 
-    <div class="motion-stagger mt-14 grid gap-10 sm:grid-cols-2 sm:gap-16">
-      <div>
+    <div class="motion-stagger mt-14 grid border-y border-border md:grid-cols-2">
+      <div class="py-8 md:pr-12">
         <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
-          Typical stack
+          Existing stack
         </p>
         <p class="mt-3 text-base leading-relaxed text-muted-foreground">
-          Dashboards, span trees, and alerts. Useful for watching production —
-          less useful when you need to reproduce a flaky tool call on your laptop.
+          Monitor production behavior, detect patterns, cluster failures, and
+          measure impact. Keep the systems that already do this well.
         </p>
       </div>
-      <div>
+      <div class="border-t border-border py-8 md:border-t-0 md:border-l md:pl-12">
         <p class="font-mono text-xs tracking-wide text-verify uppercase">Debrix</p>
         <p class="mt-3 text-base leading-relaxed text-foreground/90">
-          A local debug loop: inspect the execution graph, mock the flaky tool,
-          replay to reproduce the bug, patch with your IDE agent, then replay
-          again to prove the fix.
+          Investigate failures locally. Freeze evidence,
+          compare controlled branches, and verify the real fix separately.
         </p>
       </div>
     </div>
