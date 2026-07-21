@@ -1,26 +1,60 @@
-name: Build and Deploy Landing to S3 + CloudFront
+name: Deploy landing release to S3 + CloudFront
+
+run-name: Deploy landing ${{ github.event_name == 'workflow_dispatch' && inputs.release_ref || github.ref_name }}
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - "apps/landing/**"
-      - ".github/workflows/deploy-landing.yml"
-      - "pnpm-lock.yaml"
-      - "package.json"
+    tags:
+      - "landing-v*"
   workflow_dispatch:
+    inputs:
+      release_ref:
+        description: "Existing landing-v* tag to deploy or roll back to"
+        required: true
+        type: string
+
+concurrency:
+  group: landing-production
+  cancel-in-progress: false
 
 jobs:
   build_and_deploy:
     name: Build and Deploy
     runs-on: ubuntu-latest
+    environment:
+      name: landing-production
+      url: https://debrix.dev
     permissions:
       contents: read
+    env:
+      RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_ref || github.ref_name }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          fetch-depth: 0
+
+      - name: Validate landing release tag
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_REF" =~ ^landing-v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Expected an immutable landing release tag such as landing-v1.2.3; received: $RELEASE_REF" >&2
+            exit 1
+          fi
+
+          if ! git show-ref --verify --quiet "refs/tags/$RELEASE_REF"; then
+            echo "Release tag does not exist: $RELEASE_REF" >&2
+            exit 1
+          fi
+
+          tag_commit="$(git rev-list -n 1 "$RELEASE_REF")"
+          checked_out_commit="$(git rev-parse HEAD)"
+          if [[ "$tag_commit" != "$checked_out_commit" ]]; then
+            echo "Checked-out commit does not match $RELEASE_REF" >&2
+            exit 1
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -87,3 +121,12 @@ jobs:
           aws cloudfront create-invalidation \
             --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
             --paths "/*"
+
+      - name: Record deployed release
+        shell: bash
+        run: |
+          echo "## Landing production deployment" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Release: \`$RELEASE_REF\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: \`$(git rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- URL: https://debrix.dev" >> "$GITHUB_STEP_SUMMARY"
