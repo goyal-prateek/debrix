@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import debrixLogoLight from '@debrix/design-system/assets/debrix-logo-light.svg'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import MobileNav from '@/components/vue/MobileNav.vue'
 import { openWaitlistDialog } from '@/lib/waitlist-open'
@@ -86,7 +87,7 @@ watch(visible, (isVisible) => {
       <a href="/" class="text-base" aria-label="Debrix home">
         <span class="inline-flex items-center gap-2.5">
           <img
-            src="/debrix-logo.svg"
+            :src="debrixLogoLight"
             alt=""
             width="28"
             height="28"

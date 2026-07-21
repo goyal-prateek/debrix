@@ -27,7 +27,7 @@ defineProps<{
           class="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground"
         ><code>{{ pair.original }}</code></pre>
       </div>
-      <span class="shrink-0 pt-0.5 font-mono text-[10px] text-muted-foreground">
+      <span class="shrink-0 pt-0.5 font-mono text-[10px] text-recorded-foreground">
         {{ pair.originalLabel ?? "Recorded" }}
       </span>
     </div>

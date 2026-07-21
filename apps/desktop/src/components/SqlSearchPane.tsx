@@ -104,10 +104,10 @@ export function SqlSearchPane({
       className="absolute top-full right-0 left-0 z-30 mt-1 max-h-[min(70vh,480px)] overflow-y-auto rounded-lg border border-border-strong bg-bg p-4 shadow-xl"
     >
       <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2 font-mono text-xs text-muted">
+        <div className="flex items-baseline gap-2 font-mono text-xs text-muted-foreground">
           <span className="opacity-60">SELECT * FROM records WHERE</span>
           {activeWhere ? (
-            <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] text-accent">
+            <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] text-accent-foreground">
               active
             </span>
           ) : null}
@@ -115,7 +115,7 @@ export function SqlSearchPane({
         <button
           type="button"
           onClick={onClose}
-          className="cursor-pointer text-xs text-muted transition-colors duration-150 hover:text-fg"
+          className="cursor-pointer text-xs text-muted-foreground transition-colors duration-150 hover:text-fg"
         >
           Esc
         </button>
@@ -138,11 +138,11 @@ export function SqlSearchPane({
         rows={3}
         spellCheck={false}
         placeholder="debrix_kind = 'tool' AND has_error = 1"
-        className="w-full resize-y rounded border border-border-strong bg-surface px-3 py-2 font-mono text-sm text-fg outline-none placeholder:text-muted/50 focus:border-accent"
+        className="w-full resize-y rounded border border-border-strong bg-surface px-3 py-2 font-mono text-sm text-fg outline-none placeholder:text-muted-foreground/50 focus:border-ring"
       />
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[10px] uppercase tracking-wider text-muted">
+        <span className="mr-1 text-[10px] uppercase tracking-wider text-muted-foreground">
           Field Guide
         </span>
         {FIELD_GUIDE.map((f) => (
@@ -150,7 +150,7 @@ export function SqlSearchPane({
             key={f.label}
             type="button"
             onClick={() => appendFragment(f.fragment)}
-            className="cursor-pointer rounded border border-border px-2 py-0.5 text-[11px] text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg"
+            className="cursor-pointer rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground transition-colors duration-150 hover:border-border-hover hover:text-fg"
           >
             {f.label}
           </button>
@@ -161,7 +161,7 @@ export function SqlSearchPane({
         <button
           type="button"
           onClick={run}
-          className="inline-flex cursor-pointer items-center gap-2 rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg transition-colors duration-150 hover:brightness-110"
+          className="inline-flex cursor-pointer items-center gap-2 rounded bg-accent px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:brightness-110"
         >
           Run
           <kbd className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-normal opacity-90">
@@ -171,7 +171,7 @@ export function SqlSearchPane({
         <button
           type="button"
           onClick={onClear}
-          className="cursor-pointer rounded border border-border-strong px-3 py-1.5 text-sm text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg"
+          className="cursor-pointer rounded border border-border-strong px-3 py-1.5 text-sm text-muted-foreground transition-colors duration-150 hover:border-border-hover hover:text-fg"
         >
           Clear
         </button>
@@ -179,7 +179,7 @@ export function SqlSearchPane({
 
       {recent.length > 0 ? (
         <div className="mt-3 border-t border-border pt-2">
-          <p className="mb-1 text-[10px] uppercase tracking-wider text-muted">
+          <p className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
             Recent
           </p>
           <ul className="flex flex-col gap-1">
@@ -193,7 +193,7 @@ export function SqlSearchPane({
                     onRecentChange(next);
                     onRun(clause);
                   }}
-                  className="w-full cursor-pointer truncate rounded px-2 py-1 text-left font-mono text-[11px] text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+                  className="w-full cursor-pointer truncate rounded px-2 py-1 text-left font-mono text-[11px] text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
                 >
                   {clause}
                 </button>
@@ -222,12 +222,12 @@ export function SqlSearchTrigger({
       <button
         type="button"
         onClick={onOpen}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded border border-border bg-surface px-3 py-1.5 text-left text-sm text-muted transition-colors duration-150 hover:border-border-hover"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded border border-border bg-surface px-3 py-1.5 text-left text-sm text-muted-foreground transition-colors duration-150 hover:border-border-hover"
       >
         <span className="min-w-0 flex-1 truncate">
           {activeWhere ? activeWhere : "Search & filter with SQL…"}
         </span>
-        <kbd className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
+        <kbd className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
           /
         </kbd>
       </button>
@@ -235,7 +235,7 @@ export function SqlSearchTrigger({
         <button
           type="button"
           onClick={onClearActive}
-          className="shrink-0 cursor-pointer rounded border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] text-fg transition-colors duration-150 hover:bg-accent/20"
+          className="shrink-0 cursor-pointer rounded border border-ring/40 bg-accent/10 px-2 py-1 text-[11px] text-fg transition-colors duration-150 hover:bg-accent/20"
           title="Clear SQL filter"
         >
           SQL filter ×

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Check, Copy } from "lucide-react";
+import { filterVisibleSpanAttributes } from "../lib/presentation";
 import { formatDurationNs } from "../lib/time";
 import {
   STATUS_ERROR,
@@ -108,7 +109,7 @@ function Pill({
         if (copiedTimer.current) clearTimeout(copiedTimer.current);
         copiedTimer.current = setTimeout(() => setCopied(false), 1500);
       }}
-      className="relative inline-flex max-w-full items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-border-hover hover:text-fg"
+      className="relative inline-flex max-w-full items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted-foreground hover:border-border-hover hover:text-fg"
     >
       <span className="shrink-0 opacity-70">{label}</span>
       <span className={`min-w-0 truncate ${mono ? "font-mono" : ""}`}>
@@ -117,7 +118,7 @@ function Pill({
       {(hovering || copied) && (
         <span className="absolute inset-0 flex items-center justify-center gap-1 rounded bg-surface/50 text-fg backdrop-blur-sm">
           {copied ? (
-            <Check size={12} strokeWidth={2} className="shrink-0 text-accent" />
+            <Check size={12} strokeWidth={2} className="shrink-0 text-accent-foreground" />
           ) : (
             <Copy size={12} strokeWidth={1.75} className="shrink-0" />
           )}
@@ -190,11 +191,11 @@ function PayloadSection({
   return (
     <section className="mb-4">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="text-[10px] uppercase tracking-wider text-muted">
+        <h3 className="text-[10px] uppercase tracking-wider text-muted-foreground">
           {title}
         </h3>
         {bytes ? (
-          <span className="text-[10px] text-muted">
+          <span className="text-[10px] text-muted-foreground">
             {formatBytes(Number(bytes) || 0)}
           </span>
         ) : null}
@@ -208,7 +209,7 @@ function PayloadSection({
             type="button"
             onClick={() => void loadFull()}
             disabled={loadingFull}
-            className="rounded border border-border-strong px-2 py-0.5 text-[11px] text-fg hover:border-accent disabled:opacity-50"
+            className="rounded border border-border-strong px-2 py-0.5 text-[11px] text-fg hover:border-ring disabled:opacity-50"
           >
             {loadingFull ? "Loading…" : "Load full"}
           </button>
@@ -225,7 +226,7 @@ function PayloadSection({
           {display}
         </pre>
       ) : (
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted-foreground">
           Preview unavailable. {blobRef ? "Use Load full." : null}
         </p>
       )}
@@ -270,7 +271,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
   if (loading) {
     return (
       <div className="flex h-full flex-col">
-        <div className="border-b border-border px-3 py-2 text-[10px] uppercase tracking-wider text-muted">
+        <div className="border-b border-border px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground">
           Detail
         </div>
         <div className="flex flex-col gap-2 px-4 py-4" aria-busy="true">
@@ -289,13 +290,13 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded px-2 py-1 text-sm text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+            className="cursor-pointer rounded px-2 py-1 text-sm text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
             aria-label="Close detail panel"
           >
             ×
           </button>
         </div>
-        <div className="px-4 py-6 text-sm text-muted">
+        <div className="px-4 py-6 text-sm text-muted-foreground">
           Select a span to inspect messages and attributes.
         </div>
       </div>
@@ -308,33 +309,17 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
   const errorSummary = attributes.find((a) => a.key === "debrix.error.summary");
   const mockPrefill = buildAddMockPrefill(span, attributes);
 
-  const messageKeys = new Set([
-    "debrix.messages",
-    "debrix.messages.preview",
-    "debrix.messages.blob_ref",
-    "debrix.messages.bytes",
-    "debrix.messages.chars",
-    "debrix.messages.count",
-    "debrix.messages.truncated",
-    "debrix.messages.capture_error",
-    "debrix.response",
-    "debrix.response.preview",
-    "debrix.response.blob_ref",
-    "debrix.response.bytes",
-    "debrix.response.chars",
-    "debrix.response.truncated",
-    "debrix.response.capture_error",
-    "debrix.error.summary",
-  ]);
-
-  const otherAttrs = attributes.filter((a) => !messageKeys.has(a.key));
+  const otherAttrs = filterVisibleSpanAttributes(
+    span.debrixKind,
+    attributes,
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2">
         <div className="min-w-0">
           <h2 className="truncate text-sm font-medium text-fg">{span.name}</h2>
-          <p className="mt-0.5 text-[10px] uppercase tracking-wider text-muted">
+          <p className="mt-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">
             {span.debrixKind ?? "span"} · {statusLabel(span.statusCode)} ·{" "}
             {formatDurationNs(duration)}
             {stub === "mock" ? " · mocked" : ""}
@@ -346,7 +331,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
             <button
               type="button"
               onClick={() => onAddMock(mockPrefill)}
-              className="rounded border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] text-fg hover:bg-accent/20"
+              className="rounded border border-ring/40 bg-accent/10 px-2 py-1 text-[11px] text-fg hover:bg-accent/20"
               title="Create a Tool Mock from this span"
             >
               Add mock
@@ -355,7 +340,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
           <button
             type="button"
             onClick={() => void copyText(span.spanId)}
-            className="rounded px-2 py-1 text-[11px] text-muted hover:bg-surface-hover hover:text-fg"
+            className="rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-surface-hover hover:text-fg"
             title="Copy span id"
           >
             Copy
@@ -363,7 +348,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded px-2 py-1 text-sm text-muted hover:bg-surface-hover hover:text-fg"
+            className="rounded px-2 py-1 text-sm text-muted-foreground hover:bg-surface-hover hover:text-fg"
             aria-label="Close detail panel"
           >
             ×
@@ -372,10 +357,10 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
       </div>
 
       {stub === "mock" ? (
-        <div className="border-b border-accent/30 bg-accent/10 px-3 py-2 text-xs text-fg">
+        <div className="border-b border-ring/30 bg-accent/10 px-3 py-2 text-xs text-fg">
           Result from a Tool Mocker rule (not the real implementation).
           {attr(attributes, "debrix.replay.output") ? (
-            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted">
+            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted-foreground">
               {attr(attributes, "debrix.replay.output")}
             </pre>
           ) : null}
@@ -387,7 +372,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
           Result from Deterministic Replay (recorded tool tape, not the live
           implementation).
           {attr(attributes, "debrix.replay.output") ? (
-            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted">
+            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted-foreground">
               {attr(attributes, "debrix.replay.output")}
             </pre>
           ) : null}
@@ -417,8 +402,8 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
             onClick={() => setTab(id)}
             className={
               tab === id
-                ? "border-b-2 border-accent px-2 py-1.5 text-xs text-fg"
-                : "border-b-2 border-transparent px-2 py-1.5 text-xs text-muted hover:text-fg"
+                ? "border-b-2 border-ring px-2 py-1.5 text-xs text-fg"
+                : "border-b-2 border-transparent px-2 py-1.5 text-xs text-muted-foreground hover:text-fg"
             }
           >
             {label}
@@ -445,7 +430,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
             ) : null}
 
             <PayloadSection
-              title="Messages"
+              title={span.debrixKind === "llm" ? "Request" : "Messages"}
               legacy={attr(attributes, "debrix.messages")}
               preview={attr(attributes, "debrix.messages.preview")}
               blobRef={attr(attributes, "debrix.messages.blob_ref")}
@@ -465,16 +450,16 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
             />
 
             <section className="mb-4">
-              <h3 className="mb-2 text-[10px] uppercase tracking-wider text-muted">
+              <h3 className="mb-2 text-[10px] uppercase tracking-wider text-muted-foreground">
                 Attributes
               </h3>
               {otherAttrs.length === 0 ? (
-                <p className="text-sm text-muted">None</p>
+                <p className="text-sm text-muted-foreground">None</p>
               ) : (
                 <dl className="space-y-2">
                   {otherAttrs.map((a) => (
                     <div key={a.key}>
-                      <dt className="font-mono text-[11px] text-muted">
+                      <dt className="font-mono text-[11px] text-muted-foreground">
                         {a.key}
                       </dt>
                       <dd className="mt-0.5 break-all font-mono text-xs text-fg">
@@ -487,11 +472,11 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
             </section>
 
             <section>
-              <h3 className="mb-2 text-[10px] uppercase tracking-wider text-muted">
+              <h3 className="mb-2 text-[10px] uppercase tracking-wider text-muted-foreground">
                 Events
               </h3>
               {events.length === 0 ? (
-                <p className="text-sm text-muted">None</p>
+                <p className="text-sm text-muted-foreground">None</p>
               ) : (
                 <ul className="space-y-2">
                   {events.map((ev, i) => (
@@ -501,7 +486,7 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
                     >
                       <div className="text-sm text-fg">{ev.name}</div>
                       {ev.attributesJson ? (
-                        <pre className="mt-1 overflow-auto font-mono text-[11px] text-muted whitespace-pre-wrap">
+                        <pre className="mt-1 overflow-auto font-mono text-[11px] text-muted-foreground whitespace-pre-wrap">
                           {(() => {
                             try {
                               return JSON.stringify(

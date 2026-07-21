@@ -11,22 +11,37 @@ defineProps<{
 }>()
 
 function statusClass(tone: InvestigationExperiment['tone']) {
-  if (tone === 'failed') return 'border-destructive/30 bg-destructive/10 text-destructive'
-  if (tone === 'verified') return 'border-verify/35 bg-accent text-verify'
-  return 'border-border bg-muted text-foreground/80'
+  if (tone === 'failed') return 'border-danger-border bg-danger-bg text-danger-fg'
+  if (tone === 'verified') return 'border-verify/40 bg-success-bg text-success-fg'
+  return 'border-warning-border bg-diagnostic text-diagnostic-foreground'
 }
 
 function sourceClass(source: EvidenceSource) {
-  if (source === 'Failed') return 'text-destructive'
-  if (source === 'Passed' || source === 'Live') return 'text-verify'
-  if (source === 'Edited') return 'text-foreground'
-  return 'text-muted-foreground'
+  if (source === 'Failed') return 'text-danger-fg'
+  if (source === 'Passed') return 'text-success-fg'
+  if (source === 'Live') return 'text-live-foreground'
+  if (source === 'Edited') return 'text-edited-foreground'
+  return 'text-recorded-foreground'
 }
 
 function resultClass(tone: InvestigationExperiment['results'][number]['tone']) {
-  if (tone === 'failed') return 'text-destructive'
-  if (tone === 'passed') return 'text-verify'
+  if (tone === 'failed') return 'text-danger-fg'
+  if (tone === 'passed') return 'text-success-fg'
   return 'text-foreground'
+}
+
+function branchSurface(label?: string) {
+  if (label?.toLowerCase().includes('live') || label?.toLowerCase().includes('rerun')) {
+    return 'bg-live/10'
+  }
+  return 'bg-edited'
+}
+
+function branchLabel(label?: string) {
+  if (label?.toLowerCase().includes('live') || label?.toLowerCase().includes('rerun')) {
+    return 'text-live-foreground'
+  }
+  return 'text-edited-foreground'
 }
 </script>
 
@@ -90,8 +105,8 @@ function resultClass(tone: InvestigationExperiment['results'][number]['tone']) {
             </p>
             <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground"><code>{{ pair.original }}</code></pre>
           </div>
-          <div v-if="pair.branch" class="min-w-0 bg-accent/30 p-3">
-            <p class="font-mono text-[10px] text-verify">
+          <div v-if="pair.branch" class="min-w-0 p-3" :class="branchSurface(pair.branchLabel)">
+            <p class="font-mono text-[10px]" :class="branchLabel(pair.branchLabel)">
               {{ pair.branchLabel ?? 'Branch' }}
             </p>
             <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground"><code>{{ pair.branch }}</code></pre>
@@ -141,7 +156,7 @@ function resultClass(tone: InvestigationExperiment['results'][number]['tone']) {
       </p>
     </div>
 
-    <div v-if="experiment.regression" class="mt-5 border border-verify/35 bg-accent/35 p-3">
+    <div v-if="experiment.regression" class="mt-5 border border-verify/35 bg-success-bg p-3">
       <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div class="min-w-0">
           <p class="font-mono text-[10px] tracking-wide text-verify uppercase">

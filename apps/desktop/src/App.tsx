@@ -14,7 +14,9 @@ import { TraceList } from "./components/TraceList";
 import { TimelineHistogram } from "./components/TimelineHistogram";
 import { Waterfall } from "./components/Waterfall";
 import { SpanDetail } from "./components/SpanDetail";
-import { ActivityRail } from "./components/ActivityRail";
+import { AppSidebar } from "./components/AppSidebar";
+import { AppearancePanel } from "./components/AppearancePanel";
+import { InspectorDrawer } from "./components/InspectorDrawer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { IdeConnectionPanel } from "./components/IdeConnectionPanel";
 import { ReplayArmModal } from "./components/ReplayArmModal";
@@ -24,7 +26,15 @@ import {
   type MockRulePrefill,
 } from "./components/ToolMocksPanel";
 import type { AddMockFromSpan } from "./components/SpanDetail";
+import {
+  routeForView,
+  routeToView,
+  useHashRoute,
+  type AppView,
+} from "./app/router";
+import { viewForShortcutKey } from "./app/shortcuts";
 import { parseDebrixDeepLink } from "./lib/deepLink";
+import { useMediaQuery } from "./lib/useMediaQuery";
 import type { PortsStatus } from "./lib/ports";
 import {
   LEFT_MAX,
@@ -44,6 +54,7 @@ import {
   resolveTraceTimeFilter,
   timeRangeToWindowMs,
 } from "./lib/time";
+import { mergeLoadedTraces } from "./lib/traceResults";
 import {
   parseReplayDiff,
   type AppSettings,
@@ -60,7 +71,7 @@ import {
 } from "./lib/types";
 
 const softBtnMuted =
-  "cursor-pointer rounded border border-border px-2 py-0.5 text-[11px] text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground transition-colors duration-150 hover:border-border-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
 
 function mocksBadgeFrom(
   mocksEnabled: boolean,
@@ -93,8 +104,11 @@ function boundedViewWindow(range: RelativeTimeRange): {
 }
 
 function App() {
-  const [view, setView] = useState<"observe" | "memory" | "ide" | "mocks">(
-    "observe",
+  const { route, navigate } = useHashRoute();
+  const view = routeToView(route);
+  const setView = useCallback(
+    (next: AppView) => navigate(routeForView(next)),
+    [navigate],
   );
   const [mockPrefill, setMockPrefill] = useState<MockRulePrefill | null>(null);
   const [mocksBadge, setMocksBadge] = useState("OFF");
@@ -124,6 +138,12 @@ function App() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Tauri applies its bundled icon during the Ready event in development;
+    // restore the persisted user choice once the webview has mounted.
+    void invoke<AppSettings>("restore_app_icon").catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     if (view !== "ide") setHighlightPorts(false);
   }, [view]);
 
@@ -133,6 +153,7 @@ function App() {
   const [sqlDraft, setSqlDraft] = useState("");
   const [sqlRecent, setSqlRecent] = useState<string[]>(() => loadRecentSql());
   const [activeSqlWhere, setActiveSqlWhere] = useState<string | null>(null);
+  const [traceResultRevision, setTraceResultRevision] = useState(0);
   const [buckets, setBuckets] = useState<TimelineBucket[]>([]);
   const initialView = boundedViewWindow("15m");
   const [viewFromNs, setViewFromNs] = useState(initialView.from);
@@ -140,12 +161,18 @@ function App() {
   const [selFromNs, setSelFromNs] = useState<number | null>(null);
   const [selToNs, setSelToNs] = useState<number | null>(null);
   const [layout, setLayout] = useState<PanelLayout>(() => loadPanelLayout());
+  const narrowInspector = useMediaQuery("(max-width: 1180px)");
 
   const selectedTraceIdRef = useRef<string | null>(null);
   const selectedSpanIdRef = useRef<string | null>(null);
   /** One-shot pin so deep links / MCP select survive the next refresh. */
   const pendingSelectTraceIdRef = useRef<string | null>(null);
   const detailRequestIdRef = useRef(0);
+  const traceRequestIdRef = useRef(0);
+  /** User query revision; automatic Live window movement does not advance it. */
+  const traceResultRevisionRef = useRef(traceResultRevision);
+  const loadedTraceRevisionRef = useRef(-1);
+  const tracesRef = useRef(traces);
   const layoutRef = useRef(layout);
   /** Latest preset — guards stale async timeline sync after All → relative. */
   const timeRangeRef = useRef(filters.timeRange);
@@ -156,29 +183,41 @@ function App() {
 
   selectedTraceIdRef.current = selectedTraceId;
   selectedSpanIdRef.current = selectedSpanId;
+  traceResultRevisionRef.current = traceResultRevision;
+  tracesRef.current = traces;
   layoutRef.current = layout;
   timeRangeRef.current = filters.timeRange;
   viewFromNsRef.current = viewFromNs;
   viewToNsRef.current = viewToNs;
 
-  const applyTimeRange = useCallback((next: TraceFilters) => {
-    overviewUserPinnedRef.current = false;
-    setFilters(next);
-    setSelFromNs(null);
-    setSelToNs(null);
-    if (isRelativeTimeRange(next.timeRange)) {
-      const { from, to } = boundedViewWindow(next.timeRange);
-      setViewFromNs(from);
-      setViewToNs(to);
-    } else if (
-      next.timeRange === "custom" &&
-      next.customFromNs != null &&
-      next.customToNs != null
-    ) {
-      setViewFromNs(next.customFromNs);
-      setViewToNs(next.customToNs);
-    }
+  const invalidateTraceResults = useCallback(() => {
+    const next = traceResultRevisionRef.current + 1;
+    traceResultRevisionRef.current = next;
+    setTraceResultRevision(next);
   }, []);
+
+  const applyTimeRange = useCallback(
+    (next: TraceFilters) => {
+      invalidateTraceResults();
+      overviewUserPinnedRef.current = false;
+      setFilters(next);
+      setSelFromNs(null);
+      setSelToNs(null);
+      if (isRelativeTimeRange(next.timeRange)) {
+        const { from, to } = boundedViewWindow(next.timeRange);
+        setViewFromNs(from);
+        setViewToNs(to);
+      } else if (
+        next.timeRange === "custom" &&
+        next.customFromNs != null &&
+        next.customToNs != null
+      ) {
+        setViewFromNs(next.customFromNs);
+        setViewToNs(next.customToNs);
+      }
+    },
+    [invalidateTraceResults],
+  );
 
   const persistLayout = useCallback(
     (next: PanelLayout | ((prev: PanelLayout) => PanelLayout)) => {
@@ -215,8 +254,9 @@ function App() {
       if (!tid) return;
       pendingSelectTraceIdRef.current = tid;
       selectedTraceIdRef.current = tid;
-      setView("observe");
+      navigate({ section: "traces", traceId: tid });
       if (!opts?.preserveFilters) {
+        invalidateTraceResults();
         overviewUserPinnedRef.current = false;
         setFilters((prev) => ({
           ...prev,
@@ -235,8 +275,18 @@ function App() {
         void loadSpans(tid);
       }
     },
-    [loadSpans],
+    [invalidateTraceResults, loadSpans, navigate],
   );
+
+  useEffect(() => {
+    if (
+      route.section === "traces" &&
+      route.traceId &&
+      route.traceId !== selectedTraceIdRef.current
+    ) {
+      selectTrace(route.traceId);
+    }
+  }, [route, selectTrace]);
 
   /** Open a result trace without resetting filters; extend custom end if needed. */
   const openResultRun = useCallback(
@@ -350,6 +400,8 @@ function App() {
   ]);
 
   const refreshTraces = useCallback(async () => {
+    const requestId = ++traceRequestIdRef.current;
+    const requestedRevision = traceResultRevision;
     const requestedRange = filters.timeRange;
     const { fromNs: filterFrom, toNs: filterTo } = resolveTraceTimeFilter({
       timeRange: requestedRange,
@@ -382,10 +434,22 @@ function App() {
       }
 
       const count = await invoke<number>("db_span_count");
-      // Ignore stale fetches after preset / filter changes.
-      if (timeRangeRef.current !== requestedRange) return;
+      // Ignore stale fetches after a newer poll or user query change.
+      if (
+        requestId !== traceRequestIdRef.current ||
+        requestedRevision !== traceResultRevisionRef.current ||
+        timeRangeRef.current !== requestedRange
+      ) {
+        return;
+      }
 
-      setTraces(rows);
+      const nextRows =
+        loadedTraceRevisionRef.current === requestedRevision
+          ? mergeLoadedTraces(tracesRef.current, rows)
+          : rows;
+      loadedTraceRevisionRef.current = requestedRevision;
+      tracesRef.current = nextRows;
+      setTraces(nextRows);
       setDbCount(count);
       setError(null);
 
@@ -399,11 +463,11 @@ function App() {
       if (pinned) {
         // Deep link / MCP select: keep even if outside the current list window.
         nextTraceId = pinned;
-      } else if (rows.length > 0) {
+      } else if (nextRows.length > 0) {
         nextTraceId =
-          prevTraceId && rows.some((t) => t.traceId === prevTraceId)
+          prevTraceId && nextRows.some((t) => t.traceId === prevTraceId)
             ? prevTraceId
-            : rows[0].traceId;
+            : nextRows[0].traceId;
       }
 
       if (nextTraceId !== prevTraceId) {
@@ -422,11 +486,17 @@ function App() {
 
       await refreshTimeline();
     } catch (err) {
-      if (timeRangeRef.current === requestedRange) {
+      if (
+        requestId === traceRequestIdRef.current &&
+        requestedRevision === traceResultRevisionRef.current &&
+        timeRangeRef.current === requestedRange
+      ) {
         setError(String(err));
       }
     } finally {
-      setRefreshing(false);
+      if (requestId === traceRequestIdRef.current) {
+        setRefreshing(false);
+      }
     }
   }, [
     activeSqlWhere,
@@ -437,6 +507,7 @@ function App() {
     filters.customToNs,
     loadSpans,
     refreshTimeline,
+    traceResultRevision,
     selFromNs,
     selToNs,
     isRelativeTimeRange(filters.timeRange) ? viewFromNs : 0,
@@ -444,6 +515,7 @@ function App() {
   ]);
 
   const clearObserveFilters = useCallback(() => {
+    invalidateTraceResults();
     overviewUserPinnedRef.current = false;
     setFilters(DEFAULT_FILTERS);
     setActiveSqlWhere(null);
@@ -453,7 +525,7 @@ function App() {
     const { from, to } = boundedViewWindow("15m");
     setViewFromNs(from);
     setViewToNs(to);
-  }, []);
+  }, [invalidateTraceResults]);
 
   useEffect(() => {
     void refreshTraces();
@@ -678,6 +750,9 @@ function App() {
     }
   }, [replaySession]);
 
+  const refreshTracesRef = useRef(refreshTraces);
+  refreshTracesRef.current = refreshTraces;
+
   // Live: slide overview to "now" for relative presets; all/custom just re-query.
   useEffect(() => {
     if (!liveEnabled || view !== "observe") return;
@@ -686,7 +761,7 @@ function App() {
       filters.timeRange === "custom"
     ) {
       const id = window.setInterval(() => {
-        void refreshTraces();
+        void refreshTracesRef.current();
       }, 2000);
       return () => window.clearInterval(id);
     }
@@ -706,7 +781,7 @@ function App() {
     tick();
     const id = window.setInterval(tick, 2000);
     return () => window.clearInterval(id);
-  }, [liveEnabled, view, filters.timeRange, refreshTraces]);
+  }, [liveEnabled, view, filters.timeRange]);
 
   useEffect(() => {
     if (!selectedTraceId) {
@@ -738,23 +813,16 @@ function App() {
         tag === "textarea" ||
         target?.isContentEditable === true;
 
+      const shortcutView = viewForShortcutKey(e.key);
       if (
         !typing &&
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&
-        (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4")
+        shortcutView
       ) {
         e.preventDefault();
-        setView(
-          e.key === "1"
-            ? "observe"
-            : e.key === "2"
-              ? "ide"
-              : e.key === "3"
-                ? "mocks"
-                : "memory",
-        );
+        setView(shortcutView);
         return;
       }
       if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -774,40 +842,68 @@ function App() {
   const selectedTrace = traces.find((t) => t.traceId === selectedTraceId);
 
   const leftCol = layout.leftCollapsed ? LEFT_RAIL : layout.leftWidth;
-  const rightCol = layout.rightCollapsed ? 0 : layout.rightWidth;
+  const rightCol =
+    layout.rightCollapsed || narrowInspector ? 0 : layout.rightWidth;
+
+  const viewMeta =
+    view === "observe"
+      ? {
+          title: "Traces",
+          description: "Run inbox, timing evidence, payloads, and replay.",
+        }
+      : view === "mocks"
+        ? {
+            title: "Tool Mocks",
+            description: "Reusable deterministic responses for tools and MCP.",
+          }
+        : view === "ide"
+          ? {
+              title: "Connections",
+              description: "SDK, OTLP, MCP, ports, health, and setup.",
+            }
+          : view === "appearance"
+            ? {
+                title: "Appearance",
+                description: "Theme and color-scheme preferences.",
+              }
+            : {
+                title: "Data & Capture",
+                description: "Local payload storage and retention controls.",
+              };
 
   return (
     <div className="flex h-full overflow-hidden">
-      <ActivityRail
+      <AppSidebar
         view={view}
         onViewChange={setView}
         payloadsBytes={health?.payloadsBytes ?? 0}
         mocksBadge={mocksBadge}
-        ideMcpDown={ports != null && !ports.mcp.listening}
+        otlpState={
+          ports?.otlp.busy
+            ? "busy"
+            : ports?.otlp.listening
+              ? "listening"
+              : "down"
+        }
+        mcpState={
+          ports?.mcp.busy
+            ? "busy"
+            : ports?.mcp.listening
+              ? "listening"
+              : "down"
+        }
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="border-b border-border px-4 py-2.5">
           <div className="flex flex-wrap items-start gap-3">
             <div className="min-w-0">
-              <h1 className="text-sm font-semibold tracking-tight text-fg">
-                Debrix
-                <span className="mx-1.5 font-normal text-muted">·</span>
-                <span className="font-medium text-muted">
-                  {view === "observe"
-                    ? "Observe"
-                    : view === "memory"
-                      ? "Memory"
-                      : view === "ide"
-                        ? "IDE"
-                        : "Tool Mocks"}
-                </span>
+              <h1 className="font-display text-base font-semibold tracking-tight text-foreground">
+                {viewMeta.title}
               </h1>
-              {view === "observe" ? (
-                <p className="mt-0.5 text-xs text-muted">
-                  Inspect agent runs: timeline, waterfall, and span payloads.
-                </p>
-              ) : null}
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {viewMeta.description}
+              </p>
             </div>
 
             {view === "observe" ? (
@@ -816,6 +912,7 @@ function App() {
                   activeWhere={activeSqlWhere}
                   onOpen={() => setSqlOpen(true)}
                   onClearActive={() => {
+                    invalidateTraceResults();
                     setSqlDraft("");
                     setActiveSqlWhere(null);
                   }}
@@ -828,10 +925,12 @@ function App() {
                   onDraftChange={setSqlDraft}
                   onRecentChange={setSqlRecent}
                   onRun={(where) => {
+                    invalidateTraceResults();
                     setActiveSqlWhere(where || null);
                     setSqlOpen(false);
                   }}
                   onClear={() => {
+                    invalidateTraceResults();
                     setSqlDraft("");
                     setActiveSqlWhere(null);
                   }}
@@ -864,6 +963,7 @@ function App() {
                     setLiveEnabled((v) => {
                       const next = !v;
                       if (next) {
+                        invalidateTraceResults();
                         overviewUserPinnedRef.current = false;
                         setSelFromNs(null);
                         setSelToNs(null);
@@ -888,7 +988,7 @@ function App() {
                   className={
                     liveEnabled
                       ? "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded border border-live/40 bg-live/10 px-2.5 py-1.5 text-sm text-live transition-colors duration-150"
-                      : "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded border border-border-strong px-2.5 py-1.5 text-sm text-muted transition-colors duration-150 hover:border-border-hover"
+                      : "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded border border-border-strong px-2.5 py-1.5 text-sm text-muted-foreground transition-colors duration-150 hover:border-border-hover"
                   }
                   title={
                     liveEnabled ? "Pause live refresh" : "Resume live refresh"
@@ -963,11 +1063,19 @@ function App() {
           </p>
         ) : null}
 
-        {view === "memory" ? (
+        {view === "appearance" ? (
+          <main
+            id="panel-appearance"
+            aria-label="Appearance settings"
+            className="min-h-0 flex-1"
+          >
+            <AppearancePanel />
+          </main>
+        ) : view === "memory" ? (
           <div
             id="panel-memory"
-            role="tabpanel"
-            aria-labelledby="tab-memory"
+            role="region"
+            aria-label="Data and capture settings"
             className="min-h-0 flex-1"
           >
             <MemoryPanel />
@@ -975,8 +1083,8 @@ function App() {
         ) : view === "ide" ? (
           <div
             id="panel-ide"
-            role="tabpanel"
-            aria-labelledby="tab-ide"
+            role="region"
+            aria-label="Connections"
             className="min-h-0 flex-1"
           >
             <IdeConnectionPanel
@@ -987,8 +1095,8 @@ function App() {
         ) : view === "mocks" ? (
           <div
             id="panel-mocks"
-            role="tabpanel"
-            aria-labelledby="tab-mocks"
+            role="region"
+            aria-label="Tool mocks"
             className="min-h-0 flex-1"
           >
             <ToolMocksPanel
@@ -1000,8 +1108,8 @@ function App() {
         ) : (
           <div
             id="panel-observe"
-            role="tabpanel"
-            aria-labelledby="tab-observe"
+            role="region"
+            aria-label="Traces"
             className="flex min-h-0 flex-1 flex-col"
           >
             <TimelineHistogram
@@ -1016,6 +1124,7 @@ function App() {
               viewFromNs={viewFromNs}
               viewToNs={viewToNs}
               onViewChange={(from, to) => {
+                invalidateTraceResults();
                 setLiveEnabled(false);
                 overviewUserPinnedRef.current = true;
                 setViewFromNs(from);
@@ -1024,12 +1133,14 @@ function App() {
               selFromNs={selFromNs}
               selToNs={selToNs}
               onSelectionChange={(from, to) => {
+                invalidateTraceResults();
                 setLiveEnabled(false);
                 setSelFromNs(from);
                 setSelToNs(to);
               }}
               liveEnabled={liveEnabled}
               onClearSelection={() => {
+                invalidateTraceResults();
                 setSelFromNs(null);
                 setSelToNs(null);
               }}
@@ -1052,7 +1163,7 @@ function App() {
                     onClick={() =>
                       persistLayout({ ...layout, leftCollapsed: false })
                     }
-                    className="flex h-full cursor-pointer flex-col items-center gap-2 px-1 py-3 text-[10px] text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+                    className="flex h-full cursor-pointer flex-col items-center gap-2 px-1 py-3 text-[10px] text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
                     title="Expand traces"
                   >
                     <span className="text-sm">›</span>
@@ -1063,10 +1174,10 @@ function App() {
                 ) : (
                   <>
                     <div className="flex shrink-0 items-center justify-between border-b border-border px-2 py-1.5">
-                      <h2 className="text-[10px] uppercase tracking-wider text-muted">
+                      <h2 className="text-[10px] uppercase tracking-wider text-muted-foreground">
                         Traces ({traces.length})
                         {dbCount != null ? (
-                          <span className="ml-1 font-normal normal-case tracking-normal text-muted">
+                          <span className="ml-1 font-normal normal-case tracking-normal text-muted-foreground">
                             · {dbCount} spans
                           </span>
                         ) : null}
@@ -1076,7 +1187,7 @@ function App() {
                         onClick={() =>
                           persistLayout({ ...layout, leftCollapsed: true })
                         }
-                        className="cursor-pointer rounded px-1.5 py-0.5 text-xs text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+                        className="cursor-pointer rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
                         title="Collapse traces"
                       >
                         ‹
@@ -1085,7 +1196,10 @@ function App() {
                     <div className="shrink-0">
                       <TraceFiltersBar
                         filters={filters}
-                        onChange={setFilters}
+                        onChange={(next) => {
+                          invalidateTraceResults();
+                          setFilters(next);
+                        }}
                       />
                     </div>
                     <div className="min-h-0 flex-1 overflow-hidden">
@@ -1102,11 +1216,9 @@ function App() {
                         busy={refreshing}
                         onOpenIde={() => setView("ide")}
                         onClearFilters={clearObserveFilters}
-                        onSelect={(id) => {
-                          setSelectedTraceId(id);
-                          setSelectedSpanId(null);
-                          setDetail(null);
-                        }}
+                        onSelect={(id) =>
+                          selectTrace(id, { preserveFilters: true })
+                        }
                       />
                     </div>
                   </>
@@ -1132,7 +1244,7 @@ function App() {
               <section className="flex min-h-0 min-w-0 flex-col">
                 <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
                   <div className="min-w-0">
-                    <h2 className="text-[10px] uppercase tracking-wider text-muted">
+                    <h2 className="text-[10px] uppercase tracking-wider text-muted-foreground">
                       Waterfall
                     </h2>
                     {selectedTrace ? (
@@ -1142,7 +1254,7 @@ function App() {
                           "trace"}
                       </p>
                     ) : (
-                      <p className="text-sm text-muted">No trace selected</p>
+                      <p className="text-sm text-muted-foreground">No trace selected</p>
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -1313,6 +1425,31 @@ function App() {
         }}
         onConfirm={(mode, ids) => void confirmArmReplay(mode, ids)}
         onLoadLlmPreview={loadLlmReplayPreview}
+      />
+      <InspectorDrawer
+        open={
+          view === "observe" &&
+          narrowInspector &&
+          !layout.rightCollapsed &&
+          selectedSpanId != null
+        }
+        detail={detail}
+        loading={detailLoading}
+        onClose={() =>
+          persistLayout({ ...layout, rightCollapsed: true })
+        }
+        onAddMock={(from: AddMockFromSpan) => {
+          setMockPrefill({
+            kind: from.kind,
+            name: from.name,
+            server: from.server,
+            matchArgsText: from.matchArgsText,
+            mode: "fixed",
+            resultText: from.resultText ?? '\"\"',
+            startDirty: true,
+          });
+          setView("mocks");
+        }}
       />
     </div>
   );

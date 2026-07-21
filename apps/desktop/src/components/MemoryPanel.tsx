@@ -5,7 +5,6 @@ import { formatConversationWhen } from "../lib/time";
 import {
   formatBytes,
   type AppSettings,
-  type CaptureMessages,
   type MemoryConversation,
   type MemorySummary,
 } from "../lib/types";
@@ -27,37 +26,8 @@ type Pending =
       deleteTrace: boolean;
     };
 
-const CAPTURE_MODES: {
-  mode: CaptureMessages;
-  label: string;
-  summary: string;
-  detail: string;
-}[] = [
-  {
-    mode: "full",
-    label: "Full",
-    summary: "Complete conversation bodies",
-    detail:
-      "Stores full messages and responses for Observe, IDE diagnosis, and Failure-to-Eval. Uses the most disk. Applies to the next agent runs only.",
-  },
-  {
-    mode: "preview",
-    label: "Preview",
-    summary: "Shortened head/tail only",
-    detail:
-      "Stores truncated previews of messages and responses. Enough to skim in the waterfall; not enough to fully reproduce prompts for IDE or eval. Applies to the next agent runs only.",
-  },
-  {
-    mode: "off",
-    label: "Off",
-    summary: "No conversation payloads",
-    detail:
-      "Does not store conversation payloads. Spans, status, and tool I/O are still recorded. Memory stays empty for new runs. Applies to the next agent runs only.",
-  },
-];
-
 const softBtnMuted =
-  "cursor-pointer rounded border border-border px-2.5 py-1.5 text-sm text-muted transition-colors duration-150 hover:border-border-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer rounded border border-border px-2.5 py-1.5 text-sm text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
 const dangerBtnSm =
   "cursor-pointer rounded border border-danger-border px-2 py-1 text-xs text-danger-fg transition-colors duration-150 hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-50";
 const warningBtnSm =
@@ -136,19 +106,6 @@ export function MemoryPanel() {
       setConversations([]);
     }
   }, [selectedAgent, loadConversations]);
-
-  const setCapture = async (mode: CaptureMessages) => {
-    setBusy(true);
-    try {
-      const next = await invoke<AppSettings>("set_capture_messages", { mode });
-      setSettings(next);
-      setStatus(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const run = async (
     fn: () => Promise<MemoryOpResult | void>,
@@ -277,25 +234,20 @@ export function MemoryPanel() {
     };
   })();
 
-  const activeCapture =
-    CAPTURE_MODES.find((m) => m.mode === settings?.captureMessages) ??
-    CAPTURE_MODES[0];
-  const captureOff = settings?.captureMessages === "off";
   const agentCount = summary?.agents.length ?? 0;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-4 py-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-muted">
-              Manage conversation payloads stored for Observe, IDE diagnosis,
-              and Failure-to-Eval.
+        <div className="min-w-0">
+            <p className="text-sm text-muted-foreground">
+              Manage complete conversation payloads stored locally for Traces,
+              connection-based diagnosis, replay, and Failure investigations.
             </p>
             <button
               type="button"
               onClick={() => setHowOpen((o) => !o)}
-              className="mt-1.5 flex items-center gap-1 text-[11px] text-muted transition-colors duration-150 hover:text-fg"
+              className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground transition-colors duration-150 hover:text-fg"
               aria-expanded={howOpen}
             >
               {howOpen ? (
@@ -303,30 +255,17 @@ export function MemoryPanel() {
               ) : (
                 <ChevronRight size={12} strokeWidth={1.75} />
               )}
-              How Memory works
+              How data storage works
             </button>
             {howOpen ? (
-              <p className="mt-1.5 max-w-xl text-[11px] leading-relaxed text-muted">
-                Conversation message/response blobs live here. Spans, status,
-                and tool I/O are recorded separately; Replay is not managed on
-                this page. Capture policy applies to the next agent runs only
-                and does not rewrite existing data. Env{" "}
-                <code className="text-fg">DEBRIX_CAPTURE_MESSAGES</code>{" "}
-                overrides the UI when set.
+              <p className="mt-1.5 max-w-xl text-[11px] leading-relaxed text-muted-foreground">
+                Complete message and response bodies are captured for every
+                instrumented run and stored only on this machine. Bounded
+                previews stay on spans for fast inspection; full payloads power
+                replay and investigation workflows. Use the controls below to
+                truncate or delete stored data.
               </p>
             ) : null}
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-2">
-            <span
-              className={
-                captureOff
-                  ? "rounded-full bg-danger-bg px-2.5 py-1 text-xs text-danger-fg"
-                  : "rounded-full bg-accent/20 px-2.5 py-1 text-xs text-fg"
-              }
-            >
-              Capture: {activeCapture.label}
-            </span>
-          </div>
         </div>
       </div>
 
@@ -353,7 +292,7 @@ export function MemoryPanel() {
           className="border-b border-warning-border bg-warning-bg px-4 py-3"
         >
           <p className="text-sm font-medium text-fg">{pendingCopy.title}</p>
-          <p className="mt-1 text-xs text-muted">{pendingCopy.body}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{pendingCopy.body}</p>
           {pendingCopy.toggleTrace &&
           pending?.kind === "delete-conversation" ? (
             <label className="mt-2 flex items-center gap-2 text-xs text-fg">
@@ -387,7 +326,7 @@ export function MemoryPanel() {
               type="button"
               disabled={busy}
               onClick={() => setPending(null)}
-              className="cursor-pointer rounded border border-border-strong px-2.5 py-1 text-xs text-muted transition-colors duration-150 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
+              className="cursor-pointer rounded border border-border-strong px-2.5 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancel
             </button>
@@ -395,49 +334,8 @@ export function MemoryPanel() {
         </div>
       ) : null}
 
-      <div className="border-b border-border px-4 py-2.5">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-muted">
-              Capture policy
-            </p>
-            <p className="mt-0.5 text-xs text-muted">
-              What new runs store as conversation payloads.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {CAPTURE_MODES.map((m) => (
-              <button
-                key={m.mode}
-                type="button"
-                disabled={busy}
-                onClick={() => void setCapture(m.mode)}
-                className={
-                  settings?.captureMessages === m.mode
-                    ? "cursor-pointer rounded border border-accent bg-accent/15 px-2.5 py-1.5 text-left text-sm text-fg transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50"
-                    : "cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-left text-sm text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
-                }
-              >
-                <span className="block font-medium">{m.label}</span>
-                <span className="mt-0.5 block text-[11px] opacity-80">
-                  {m.summary}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="mt-2 rounded border border-border bg-inset px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wider text-muted">
-            Selected — {activeCapture.label}
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-fg">
-            {activeCapture.detail}
-          </p>
-        </div>
-      </div>
-
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2">
-        <span className="text-xs text-muted">
+        <span className="text-xs text-muted-foreground">
           On disk{" "}
           <strong className="text-fg">
             {formatBytes(summary?.payloadsDiskBytes ?? 0)}
@@ -475,33 +373,19 @@ export function MemoryPanel() {
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)]">
         <aside className="flex min-h-0 min-w-0 flex-col border-r border-border bg-panel">
           <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
-            <h3 className="text-[10px] uppercase tracking-wider text-muted">
+            <h3 className="text-[10px] uppercase tracking-wider text-muted-foreground">
               Agents
             </h3>
-            <span className="text-[10px] text-muted">{agentCount}</span>
+            <span className="text-[10px] text-muted-foreground">{agentCount}</span>
           </div>
           {agentCount === 0 ? (
             <div className="px-3 py-8 text-center">
-              {captureOff ? (
-                <>
-                  <p className="text-sm text-muted">
-                    Capture is Off — new runs won’t store conversation payloads.
-                  </p>
-                  <p className="mt-1 text-xs text-muted">
-                    Spans, status, and tool I/O are still recorded. Switch
-                    Capture to Full or Preview above to collect payloads.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm text-muted">
-                    No payload data yet — run an instrumented agent.
-                  </p>
-                  <p className="mt-1 text-xs text-muted">
-                    New runs with Capture {activeCapture.label} will appear here.
-                  </p>
-                </>
-              )}
+              <p className="text-sm text-muted-foreground">
+                No payload data yet — run an instrumented agent.
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Complete local payloads from new runs will appear here.
+              </p>
             </div>
           ) : (
             <ul className="min-h-0 flex-1 overflow-auto">
@@ -515,14 +399,14 @@ export function MemoryPanel() {
                       aria-current={selected ? "true" : undefined}
                       className={
                         selected
-                          ? "w-full cursor-pointer border-l-2 border-accent bg-surface-active px-3 py-2.5 text-left transition-colors duration-150"
+                          ? "w-full cursor-pointer border-l-2 border-ring bg-surface-active px-3 py-2.5 text-left transition-colors duration-150"
                           : "w-full cursor-pointer border-l-2 border-transparent px-3 py-2.5 text-left transition-colors duration-150 hover:bg-surface-hover"
                       }
                     >
                       <span className="block truncate text-sm font-medium text-fg">
                         {a.agentName}
                       </span>
-                      <span className="mt-0.5 block text-[11px] text-muted">
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
                         {formatBytes(a.payloadBytes)} · {a.conversationCount}{" "}
                         conversations
                       </span>
@@ -537,10 +421,10 @@ export function MemoryPanel() {
         <section className="flex min-h-0 min-w-0 flex-col">
           {!selectedAgent ? (
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <p className="text-sm text-muted">
+              <p className="text-sm text-muted-foreground">
                 Select an agent to view conversations
               </p>
-              <p className="max-w-sm text-xs text-muted">
+              <p className="max-w-sm text-xs text-muted-foreground">
                 Truncate or delete payloads per agent or conversation from this
                 panel.
               </p>
@@ -549,7 +433,7 @@ export function MemoryPanel() {
             <>
               <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
                 <div className="min-w-0">
-                  <h3 className="text-[10px] uppercase tracking-wider text-muted">
+                  <h3 className="text-[10px] uppercase tracking-wider text-muted-foreground">
                     Conversations
                   </h3>
                   <p className="truncate text-sm text-fg">{selectedAgent}</p>
@@ -586,11 +470,12 @@ export function MemoryPanel() {
               <div className="min-h-0 flex-1 overflow-auto">
                 {conversations.length === 0 ? (
                   <div className="px-3 py-8 text-center">
-                    <p className="text-sm text-muted">
+                    <p className="text-sm text-muted-foreground">
                       No conversations with payloads for this agent
                     </p>
-                    <p className="mt-1 text-xs text-muted">
-                      Payloads may have been removed, or were never captured.
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Payloads may have been removed, or no runs are associated
+                      with this agent yet.
                     </p>
                   </div>
                 ) : (
@@ -612,7 +497,7 @@ export function MemoryPanel() {
                                 </span>
                               ) : null}
                             </div>
-                            <p className="mt-0.5 text-[11px] text-muted">
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
                               <span className="text-fg/80">
                                 {formatConversationWhen(c.startedAtNs)}
                               </span>
@@ -692,9 +577,10 @@ export function MemoryPanel() {
             >
               Delete everything?
             </h3>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               Permanently removes all traces and conversation payloads from this
-              machine. Capture policy settings are kept. This cannot be undone.
+              machine. Connection and mock settings are kept. This cannot be
+              undone.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button

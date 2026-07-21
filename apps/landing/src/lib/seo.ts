@@ -1,4 +1,5 @@
 import { siteConfig } from '@/config/site'
+import debrixLogoLight from '@debrix/design-system/assets/debrix-logo-light.svg'
 
 export type JsonLd = Record<string, unknown> | Record<string, unknown>[]
 
@@ -8,7 +9,7 @@ export function organizationJsonLd() {
     '@type': 'Organization',
     name: siteConfig.name,
     url: siteConfig.siteUrl,
-    logo: new URL('/debrix-logo.svg', siteConfig.siteUrl).toString(),
+    logo: new URL(debrixLogoLight.src, siteConfig.siteUrl).toString(),
     sameAs: [
       siteConfig.links.githubPlugin,
       siteConfig.links.githubSdk,

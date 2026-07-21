@@ -180,10 +180,11 @@ export type MemoryConversation = {
   payloadCount: number;
 };
 
-export type CaptureMessages = "full" | "preview" | "off";
+export type AppIconPreference = "light" | "dark";
 
 export type AppSettings = {
-  captureMessages: CaptureMessages;
+  /** Desktop app icon shown in the macOS Dock. */
+  appIcon?: AppIconPreference;
   truncateCharsPerMessage: number;
   /** Master Tool Mocker switch; per-rule enabled flags are preserved when false. */
   mocksEnabled?: boolean;

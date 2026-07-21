@@ -157,7 +157,7 @@ function MonthCalendar({
           <button
             type="button"
             onClick={onPrev}
-            className="cursor-pointer rounded p-1 text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+            className="cursor-pointer rounded p-1 text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
             aria-label="Previous month"
           >
             <ChevronLeft size={14} strokeWidth={1.75} />
@@ -172,7 +172,7 @@ function MonthCalendar({
           <button
             type="button"
             onClick={onNext}
-            className="cursor-pointer rounded p-1 text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+            className="cursor-pointer rounded p-1 text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
             aria-label="Next month"
           >
             <ChevronRight size={14} strokeWidth={1.75} />
@@ -185,7 +185,7 @@ function MonthCalendar({
         {WEEKDAYS.map((d) => (
           <div
             key={d}
-            className="py-0.5 text-center text-[10px] font-medium text-muted"
+            className="py-0.5 text-center text-[10px] font-medium text-muted-foreground"
           >
             {d}
           </div>
@@ -206,12 +206,12 @@ function MonthCalendar({
               onClick={() => onSelectDay(day)}
               className={
                 isEndpoint
-                  ? "aspect-square cursor-pointer rounded-md bg-accent text-xs font-medium text-accent-fg"
+                  ? "aspect-square cursor-pointer rounded-md bg-accent text-xs font-medium text-primary-foreground"
                   : inRange && inMonth
                     ? "aspect-square cursor-pointer rounded-md bg-accent/15 text-xs text-fg transition-colors duration-150 hover:bg-accent/25"
                     : inMonth
                       ? "aspect-square cursor-pointer rounded-md text-xs text-fg transition-colors duration-150 hover:bg-surface-hover"
-                      : "aspect-square cursor-pointer rounded-md text-xs text-muted/40 transition-colors duration-150 hover:bg-surface-hover hover:text-muted"
+                      : "aspect-square cursor-pointer rounded-md text-xs text-muted-foreground/40 transition-colors duration-150 hover:bg-surface-hover hover:text-muted-foreground"
               }
             >
               {day.getDate()}
@@ -255,7 +255,7 @@ function DateTimeField({
 
   return (
     <div className="min-w-0 flex-1">
-      <p className="mb-1 text-[10px] uppercase tracking-wider text-muted">
+      <p className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
         {label}
       </p>
       <button
@@ -263,13 +263,13 @@ function DateTimeField({
         onClick={onFocus}
         className={
           active
-            ? "mb-1.5 w-full cursor-pointer rounded-md border border-accent bg-inset px-2.5 py-2 text-left font-mono text-sm text-fg"
+            ? "mb-1.5 w-full cursor-pointer rounded-md border border-ring bg-inset px-2.5 py-2 text-left font-mono text-sm text-fg"
             : "mb-1.5 w-full cursor-pointer rounded-md border border-border-strong bg-inset px-2.5 py-2 text-left font-mono text-sm text-fg transition-colors duration-150 hover:border-border-hover"
         }
       >
         {formatDisplayDateTime(value)}
       </button>
-      <div className="flex items-center gap-1 font-mono text-xs text-muted">
+      <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
         <span className="mr-1 text-[10px] uppercase tracking-wider">Time</span>
         <input
           type="text"
@@ -279,7 +279,7 @@ function DateTimeField({
           onFocus={onFocus}
           onChange={(e) => setH(e.target.value.replace(/\D/g, "").slice(0, 2))}
           onBlur={() => commitTime(h.padStart(2, "0"), m, s)}
-          className="w-8 rounded border border-border bg-surface px-1 py-0.5 text-center text-fg outline-none focus:border-accent"
+          className="w-8 rounded border border-border bg-surface px-1 py-0.5 text-center text-fg outline-none focus:border-ring"
           aria-label={`${label} hours`}
         />
         <span>:</span>
@@ -291,7 +291,7 @@ function DateTimeField({
           onFocus={onFocus}
           onChange={(e) => setM(e.target.value.replace(/\D/g, "").slice(0, 2))}
           onBlur={() => commitTime(h, m.padStart(2, "0"), s)}
-          className="w-8 rounded border border-border bg-surface px-1 py-0.5 text-center text-fg outline-none focus:border-accent"
+          className="w-8 rounded border border-border bg-surface px-1 py-0.5 text-center text-fg outline-none focus:border-ring"
           aria-label={`${label} minutes`}
         />
         <span>:</span>
@@ -303,7 +303,7 @@ function DateTimeField({
           onFocus={onFocus}
           onChange={(e) => setS(e.target.value.replace(/\D/g, "").slice(0, 2))}
           onBlur={() => commitTime(h, m, s.padStart(2, "0"))}
-          className="w-8 rounded border border-border bg-surface px-1 py-0.5 text-center text-fg outline-none focus:border-accent"
+          className="w-8 rounded border border-border bg-surface px-1 py-0.5 text-center text-fg outline-none focus:border-ring"
           aria-label={`${label} seconds`}
         />
       </div>
@@ -431,12 +431,12 @@ export function TimeRangePicker({
         aria-haspopup="dialog"
         className="inline-flex max-w-[220px] cursor-pointer items-center gap-1.5 rounded border border-border-strong bg-surface px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-border-hover"
       >
-        <Calendar size={14} strokeWidth={1.75} className="shrink-0 text-muted" />
+        <Calendar size={14} strokeWidth={1.75} className="shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">{label}</span>
         <ChevronDown
           size={14}
           strokeWidth={1.75}
-          className={`shrink-0 text-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+          className={`shrink-0 text-muted-foreground transition-transform duration-150 ${open ? "rotate-180" : ""}`}
         />
       </button>
 
@@ -457,7 +457,7 @@ export function TimeRangePicker({
               className={
                 tab === "relative"
                   ? "cursor-pointer rounded px-2 py-1.5 text-xs text-fg bg-surface-active"
-                  : "cursor-pointer rounded px-2 py-1.5 text-xs text-muted hover:text-fg"
+                  : "cursor-pointer rounded px-2 py-1.5 text-xs text-muted-foreground hover:text-fg"
               }
             >
               Time from now
@@ -468,7 +468,7 @@ export function TimeRangePicker({
               className={
                 tab === "custom"
                   ? "cursor-pointer rounded px-2 py-1.5 text-xs text-fg bg-surface-active"
-                  : "cursor-pointer rounded px-2 py-1.5 text-xs text-muted hover:text-fg"
+                  : "cursor-pointer rounded px-2 py-1.5 text-xs text-muted-foreground hover:text-fg"
               }
             >
               Custom range
@@ -487,7 +487,7 @@ export function TimeRangePicker({
                       className={
                         active
                           ? "flex w-full cursor-pointer items-center gap-2 bg-accent/15 px-3 py-1.5 text-left text-sm text-fg"
-                          : "flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-sm text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
+                          : "flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-fg"
                       }
                     >
                       <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
@@ -539,7 +539,7 @@ export function TimeRangePicker({
                 />
               </div>
 
-              <p className="text-[10px] text-muted">
+              <p className="text-[10px] text-muted-foreground">
                 Click a day to set the highlighted field · local timezone
               </p>
 
@@ -547,7 +547,7 @@ export function TimeRangePicker({
                 type="button"
                 onClick={applyCustom}
                 disabled={!customValid}
-                className="w-full cursor-pointer rounded-md bg-accent px-3 py-2.5 text-sm font-medium text-accent-fg transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                className="w-full cursor-pointer rounded-md bg-accent px-3 py-2.5 text-sm font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Select
               </button>

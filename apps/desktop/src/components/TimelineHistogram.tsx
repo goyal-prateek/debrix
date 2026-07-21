@@ -356,11 +356,11 @@ export function TimelineHistogram({
         <button
           type="button"
           onClick={onToggleCollapsed}
-          className="cursor-pointer text-[11px] text-muted transition-colors duration-150 hover:text-fg"
+          className="cursor-pointer text-[11px] text-muted-foreground transition-colors duration-150 hover:text-fg"
         >
           {collapsed ? "Timeline" : "Hide timeline"}
         </button>
-        <div className="flex items-center gap-2 font-mono text-[10px] text-muted">
+        <div className="flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
           <span>
             {formatClockNs(viewFromNs)} – {formatClockNs(viewToNs)}
             <span className="mx-1.5 opacity-40">·</span>
@@ -375,7 +375,7 @@ export function TimelineHistogram({
             <button
               type="button"
               onClick={onClearSelection}
-              className="cursor-pointer rounded border border-border px-1.5 py-0.5 text-[10px] text-muted transition-colors duration-150 hover:border-border-hover hover:text-fg"
+              className="cursor-pointer rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors duration-150 hover:border-border-hover hover:text-fg"
             >
               Clear range
             </button>
@@ -389,7 +389,7 @@ export function TimelineHistogram({
             type="button"
             aria-label="Pan earlier"
             onClick={() => panView(-1)}
-            className="flex w-6 shrink-0 items-center justify-center text-muted hover:text-fg"
+            className="flex w-6 shrink-0 items-center justify-center text-muted-foreground hover:text-fg"
           >
             ‹
           </button>
@@ -408,7 +408,7 @@ export function TimelineHistogram({
                   <span className="font-mono">{selDurationLabel}</span>
                 </div>
               ) : (
-                <p className="px-1 text-[10px] text-muted">
+                <p className="px-1 text-[10px] text-muted-foreground">
                   Drag on the chart to select a time range
                 </p>
               )}
@@ -447,7 +447,7 @@ export function TimelineHistogram({
               {/* Bars — non-interactive; track owns all pointer events */}
               <div className="pointer-events-none absolute inset-0 z-0 flex items-end gap-px px-0.5">
                 {buckets.length === 0 ? (
-                  <div className="flex h-full w-full items-center justify-center text-[11px] text-muted">
+                  <div className="flex h-full w-full items-center justify-center text-[11px] text-muted-foreground">
                     No span activity in this window
                   </div>
                 ) : (
@@ -503,7 +503,7 @@ export function TimelineHistogram({
               {/* Hover cursor */}
               {hover && !dragging ? (
                 <div
-                  className="pointer-events-none absolute inset-y-0 z-20 w-px border-l border-dashed border-accent/80"
+                  className="pointer-events-none absolute inset-y-0 z-20 w-px border-l border-dashed border-ring/80"
                   style={{ left: hover.x }}
                 />
               ) : null}
@@ -520,7 +520,7 @@ export function TimelineHistogram({
                     top: 4,
                   }}
                 >
-                  <div className="space-y-0.5 font-mono text-[10px] text-muted">
+                  <div className="space-y-0.5 font-mono text-[10px] text-muted-foreground">
                     <div>
                       <span className="text-fg/70">Cursor </span>
                       {formatClockNs(hover.atNs)}
@@ -549,7 +549,7 @@ export function TimelineHistogram({
                       </>
                     ) : null}
                   </div>
-                  <div className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted">
+                  <div className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">
                     Drag: select range · Handles: resize · Scroll: zoom
                   </div>
                 </div>
@@ -557,7 +557,7 @@ export function TimelineHistogram({
             </div>
 
             <div className="relative mt-0.5 h-4 border-t border-border">
-              <span className="absolute top-0.5 left-0 font-mono text-[9px] text-muted">
+              <span className="absolute top-0.5 left-0 font-mono text-[9px] text-muted-foreground">
                 {formatClockNs(viewFromNs)}
               </span>
               {ticks.map((t) => {
@@ -566,14 +566,14 @@ export function TimelineHistogram({
                 return (
                   <span
                     key={t}
-                    className="absolute top-0.5 -translate-x-1/2 font-mono text-[9px] text-muted"
+                    className="absolute top-0.5 -translate-x-1/2 font-mono text-[9px] text-muted-foreground"
                     style={{ left: `${pct}%` }}
                   >
                     {formatClockNs(t)}
                   </span>
                 );
               })}
-              <span className="absolute top-0.5 right-0 font-mono text-[9px] text-muted">
+              <span className="absolute top-0.5 right-0 font-mono text-[9px] text-muted-foreground">
                 {showNow ? "Now" : formatClockNs(viewToNs)}
               </span>
             </div>
@@ -583,7 +583,7 @@ export function TimelineHistogram({
             type="button"
             aria-label="Pan later"
             onClick={() => panView(1)}
-            className="flex w-6 shrink-0 items-center justify-center text-muted hover:text-fg"
+            className="flex w-6 shrink-0 items-center justify-center text-muted-foreground hover:text-fg"
           >
             ›
           </button>

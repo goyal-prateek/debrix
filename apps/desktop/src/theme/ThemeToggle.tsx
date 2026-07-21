@@ -1,85 +1,105 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { Check, ChevronDown, Monitor, Moon, Sun } from "lucide-react";
+import type { ComponentType } from "react";
 import { useTheme, type ThemePreference } from "./theme";
 
-const LABEL: Record<ThemePreference, string> = {
-  dark: "Dark",
-  light: "Light",
-  system: "System",
-};
+const OPTIONS: Array<{
+  value: ThemePreference;
+  label: string;
+  description: string;
+  icon: ComponentType<{ size?: number; strokeWidth?: number }>;
+}> = [
+  {
+    value: "system",
+    label: "System",
+    description: "Follow your operating system",
+    icon: Monitor,
+  },
+  {
+    value: "light",
+    label: "Light",
+    description: "Use the light color scheme",
+    icon: Sun,
+  },
+  {
+    value: "dark",
+    label: "Dark",
+    description: "Use the dark color scheme",
+    icon: Moon,
+  },
+];
 
-function MoonIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M21 14.5A8.5 8.5 0 0 1 9.5 3 7 7 0 1 0 21 14.5z" />
-    </svg>
-  );
-}
-
-function SunIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-    </svg>
-  );
-}
-
-function SystemIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="3" y="4" width="18" height="12" rx="2" />
-      <path d="M8 20h8M12 16v4" />
-    </svg>
-  );
-}
-
-function ThemeIcon({ preference }: { preference: ThemePreference }) {
-  if (preference === "light") return <SunIcon />;
-  if (preference === "system") return <SystemIcon />;
-  return <MoonIcon />;
-}
-
-export function ThemeToggle() {
-  const { preference, cyclePreference } = useTheme();
+export function ThemeToggle({ showLabel = false }: { showLabel?: boolean }) {
+  const { preference, resolved, setPreference } = useTheme();
+  const active = OPTIONS.find((option) => option.value === preference)!;
+  const ActiveIcon = active.icon;
 
   return (
-    <button
-      type="button"
-      onClick={cyclePreference}
-      className="activity-rail-item text-muted hover:text-fg"
-      title={`Theme: ${LABEL[preference]} (click to cycle)`}
-      aria-label={`Theme ${LABEL[preference]}. Click to cycle.`}
-    >
-      <ThemeIcon preference={preference} />
-    </button>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          className={
+            showLabel
+              ? "flex h-9 w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-control px-2.5 text-sm text-foreground shadow-low transition-colors hover:bg-surface-hover"
+              : "flex h-9 w-full cursor-pointer items-center justify-center rounded-md border border-border bg-control text-muted-foreground shadow-low transition-colors hover:bg-surface-hover hover:text-foreground"
+          }
+          aria-label={`Appearance: ${active.label}. Resolved ${resolved}.`}
+          title={`Appearance: ${active.label}`}
+        >
+          <ActiveIcon size={16} strokeWidth={1.75} />
+          {showLabel ? (
+            <>
+              <span className="min-w-0 flex-1 truncate text-left">
+                {active.label}
+              </span>
+              <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
+            </>
+          ) : null}
+        </button>
+      </DropdownMenu.Trigger>
+
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="start"
+          side="right"
+          sideOffset={8}
+          collisionPadding={8}
+          className="z-[var(--z-dropdown)] min-w-56 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-high"
+        >
+          <DropdownMenu.Label className="px-2 py-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            Color scheme
+          </DropdownMenu.Label>
+          <DropdownMenu.RadioGroup
+            value={preference}
+            onValueChange={(value) =>
+              setPreference(value as ThemePreference)
+            }
+          >
+            {OPTIONS.map((option) => {
+              const Icon = option.icon;
+              return (
+                <DropdownMenu.RadioItem
+                  key={option.value}
+                  value={option.value}
+                  className="relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-2 pr-7 outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+                >
+                  <Icon size={16} strokeWidth={1.75} aria-hidden />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="text-sm font-medium">{option.label}</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {option.description}
+                    </span>
+                  </span>
+                  <DropdownMenu.ItemIndicator className="absolute right-2">
+                    <Check size={14} strokeWidth={2} aria-hidden />
+                  </DropdownMenu.ItemIndicator>
+                </DropdownMenu.RadioItem>
+              );
+            })}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }

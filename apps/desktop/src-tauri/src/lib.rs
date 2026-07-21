@@ -1,3 +1,4 @@
+pub mod app_icon;
 pub mod db;
 pub mod health;
 pub mod mcp;
@@ -9,6 +10,7 @@ mod semconv;
 pub mod services;
 pub mod settings;
 
+use app_icon::AppIconPreference;
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
     ReplaySession, ReplayTapeEntry, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
@@ -564,19 +566,37 @@ fn get_app_settings(state: tauri::State<'_, IngestState>) -> AppSettings {
 }
 
 #[tauri::command]
-fn set_capture_messages(
-    state: tauri::State<'_, IngestState>,
-    mode: String,
-) -> Result<AppSettings, String> {
-    services::settings::set_capture_policy(&state.data_dir, &mode)
-}
-
-#[tauri::command]
 fn set_mocks_enabled(
     state: tauri::State<'_, IngestState>,
     enabled: bool,
 ) -> Result<AppSettings, String> {
     services::mocks::set_master_enabled(&state.data_dir, enabled)
+}
+
+#[tauri::command]
+fn set_app_icon(
+    state: tauri::State<'_, IngestState>,
+    app_icon: AppIconPreference,
+) -> Result<AppSettings, String> {
+    let previous = services::settings::get(&state.data_dir).app_icon;
+    app_icon::apply(app_icon)?;
+    match services::settings::set_app_icon(&state.data_dir, app_icon) {
+        Ok(settings) => {
+            println!("[debrix/appearance] app icon set to {app_icon:?}");
+            Ok(settings)
+        }
+        Err(err) => {
+            let _ = app_icon::apply(previous);
+            Err(err)
+        }
+    }
+}
+
+#[tauri::command]
+fn restore_app_icon(state: tauri::State<'_, IngestState>) -> Result<AppSettings, String> {
+    let settings = services::settings::get(&state.data_dir);
+    app_icon::apply(settings.app_icon)?;
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -740,6 +760,10 @@ pub fn run() {
                 let _ = save_settings(&data_dir, &AppSettings::default());
             }
             let settings = load_settings(&data_dir);
+            #[cfg(target_os = "macos")]
+            if let Err(err) = app_icon::apply(settings.app_icon) {
+                eprintln!("[debrix/appearance] could not restore app icon: {err}");
+            }
             let ports = PortsState::new(settings.otlp_port, settings.mcp_port);
             let handles = Arc::new(ServerHandles::new());
             ingest.refresh_disk_stats();
@@ -800,7 +824,8 @@ pub fn run() {
             truncate_conversation,
             truncate_agent,
             get_app_settings,
-            set_capture_messages,
+            set_app_icon,
+            restore_app_icon,
             set_mocks_enabled,
             get_app_status,
             mcp_status,

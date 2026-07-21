@@ -115,7 +115,7 @@ artifacts, third-party agents only need:
 
 - How to install/configure the public SDK
 - How to call public MCP tools and interpret their outputs
-- User-facing product names (Observe, Tool Mocker, Deterministic Replay, Mark failed)
+- User-facing product names (Traces, Tool Mocks, Deterministic Replay, Mark failed)
 - Default ports (`OTLP :17418`, `MCP :17419`) and public env vars
 
 ### Do not leak into public repos / skills
@@ -150,6 +150,57 @@ artifacts, third-party agents only need:
 - Demo agents under `examples/` are for local/dev; they are not a public API.
 
 ## Decision log
+
+### 2026-07-22 — Full local capture is the only capture mode
+
+**Context:** Preview/Off settings did not apply to replay attributes, so the
+capture policy was misleading while exact replay, branching, comparisons, and
+verification require complete inputs and outputs.
+
+**Decision:** Debrix always stores complete instrumented message/response
+payloads locally, with bounded previews retained only for fast rendering.
+Remove the desktop capture selector, `DEBRIX_CAPTURE_MESSAGES`, persisted
+`captureMessages`, and the `set_capture_policy` Tauri/MCP surfaces. Payload
+size and preview-length limits remain. LLM Details show request/response
+sections and suppress duplicate replay input/output metadata; Raw retains the
+complete machine record.
+
+### 2026-07-22 — Agent boundaries capture structured arguments
+
+**Context:** Nested agent investigations need the inputs to each coordinator
+and sub-agent boundary, not only tool replay inputs.
+
+**Decision:** `@trace_agent` records JSON-safe bound function arguments,
+including defaults, on the public `debrix.agent.arguments` span attribute.
+Agent return values remain uncaptured. Context-managed agents may attach the
+same field explicitly with `trace_agent("name", arguments={...})`. Keep this
+attribute distinct from `debrix.replay.input`, which remains tool/MCP/LLM
+replay data.
+
+### 2026-07-21 — Shared forensic design system and Failure-first shell
+
+**Context:** The desktop's icon-only Observe / IDE / Mocks / Memory navigation,
+dark-first raw colors, and landing-only typography could not support the
+Failure Workspace or equal-quality light and dark schemes without drift.
+
+**Decision:** `packages/design-system` is the framework-neutral source for
+Debrix fonts and primitive → semantic → component tokens. Desktop and landing
+consume it while retaining framework-local components. Theme family
+(`data-theme="debrix"`) is separate from resolved light/dark scheme; the stored
+preference is System / Light / Dark, defaults to System, migrates
+`debrix.theme`, and is applied before React mounts. Teal means verified, neutral
+means recorded, amber means edited/diagnostic, blue means live, and red means
+failed; text labels remain mandatory.
+
+The desktop shell uses hash routes and a collapsible labelled sidebar for
+Traces, Tool Mocks, Connections, Appearance, and Data & Capture. At narrow
+desktop widths the sidebar collapses and evidence opens in a drawer. Keep
+Failures absent from navigation until FW-v1 promotion, persistence, navigation,
+and investigation history are functional; then make Failures the default and
+use “Promote to Failure” as the Traces bridge. The landing layout and messaging
+remain unchanged, but its investigation demo uses the same provenance and
+status tokens. The authoritative detail lives in Notion → Brand → Design
+System.
 
 ### 2026-07-21 — Gate-ready landing tells the complete Failure → Fix story
 
@@ -212,7 +263,7 @@ Observe reads. Duplicating Tauri command logic into MCP would drift.
 are thin adapters. New dual-surface capabilities land in `services/` first.
 
 **Public MCP additions** (document in `debrix-plugin` skills only):
-`get_status`, `get_settings`, `set_capture_policy`, `mark_trace_failed`,
+`get_status`, `get_settings`, `mark_trace_failed`,
 `list_mocks` / `upsert_mock` / `set_mock_enabled` / `delete_mock` /
 `set_mocks_enabled` / `discover_tools`, `preview_replay` / `start_replay` /
 `cancel_replay` / `get_replay_status`, `memory_summary`. Replay modes in public

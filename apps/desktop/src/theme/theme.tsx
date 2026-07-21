@@ -7,48 +7,45 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  COLOR_SCHEME_STORAGE_KEY,
+  readStoredColorSchemePreference,
+  resolveColorScheme,
+  type ColorSchemePreference,
+  type ResolvedColorScheme,
+} from "./preference";
 
-export type ThemePreference = "system" | "light" | "dark";
-export type ResolvedTheme = "light" | "dark";
-
-const STORAGE_KEY = "debrix.theme";
+export type ThemePreference = ColorSchemePreference;
+export type ResolvedTheme = ResolvedColorScheme;
 
 type ThemeContextValue = {
   preference: ThemePreference;
   resolved: ResolvedTheme;
   setPreference: (preference: ThemePreference) => void;
-  cyclePreference: () => void;
 };
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function isThemePreference(value: string | null): value is ThemePreference {
-  return value === "system" || value === "light" || value === "dark";
-}
-
 export function readStoredThemePreference(): ThemePreference {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (isThemePreference(raw)) return raw;
-  } catch {
-    /* ignore */
-  }
-  return "dark";
+  return readStoredColorSchemePreference(
+    typeof window === "undefined" ? null : window.localStorage,
+  );
 }
 
 export function resolveTheme(preference: ThemePreference): ResolvedTheme {
-  if (preference === "light" || preference === "dark") return preference;
-  if (typeof window === "undefined") return "dark";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
+  const systemDark =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return resolveColorScheme(preference, systemDark);
 }
 
 export function applyResolvedTheme(resolved: ResolvedTheme): void {
-  document.documentElement.dataset.theme = resolved;
+  const root = document.documentElement;
+  root.dataset.theme = "debrix";
+  root.dataset.colorScheme = resolved;
+  root.classList.toggle("dark", resolved === "dark");
+  root.style.colorScheme = resolved;
 }
-
-const CYCLE: ThemePreference[] = ["dark", "light", "system"];
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreferenceState] = useState<ThemePreference>(() =>
@@ -57,11 +54,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [systemDark, setSystemDark] = useState(() =>
     typeof window !== "undefined"
       ? window.matchMedia("(prefers-color-scheme: dark)").matches
-      : true,
+      : false,
   );
 
-  const resolved: ResolvedTheme =
-    preference === "system" ? (systemDark ? "dark" : "light") : preference;
+  const resolved = resolveColorScheme(preference, systemDark);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -73,7 +69,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyResolvedTheme(resolved);
     try {
-      localStorage.setItem(STORAGE_KEY, preference);
+      localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, preference);
     } catch {
       /* ignore */
     }
@@ -83,16 +79,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreferenceState(next);
   }, []);
 
-  const cyclePreference = useCallback(() => {
-    setPreferenceState((prev) => {
-      const idx = CYCLE.indexOf(prev);
-      return CYCLE[(idx + 1) % CYCLE.length]!;
-    });
-  }, []);
-
   const value = useMemo(
-    () => ({ preference, resolved, setPreference, cyclePreference }),
-    [preference, resolved, setPreference, cyclePreference],
+    () => ({ preference, resolved, setPreference }),
+    [preference, resolved, setPreference],
   );
 
   return (

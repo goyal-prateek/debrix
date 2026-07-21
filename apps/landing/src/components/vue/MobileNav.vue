@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import debrixLogoLight from '@debrix/design-system/assets/debrix-logo-light.svg'
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Menu, X } from '@lucide/vue'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/body-scroll-lock'
@@ -143,7 +144,7 @@ onUnmounted(() => {
             <div class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
               <a href="/" class="inline-flex items-center gap-2.5" aria-label="Debrix home" @click="close(false)">
                 <img
-                  src="/debrix-logo.svg"
+                  :src="debrixLogoLight"
                   alt=""
                   width="28"
                   height="28"

@@ -1,171 +1,6 @@
 @import "tailwindcss";
-
-/*
-  Semantic theme tokens.
-  - Values live on [data-theme="…"] as CSS variables.
-  - @theme inline maps them to Tailwind color utilities (bg-bg, text-fg, …).
-  - Add a new theme by copying a block and setting data-theme="<name>".
-*/
-
-@theme inline {
-  --color-bg: var(--bg);
-  --color-bg-elevated: var(--bg-elevated);
-  --color-fg: var(--fg);
-  --color-muted: var(--muted);
-  --color-accent: var(--accent);
-  --color-accent-fg: var(--accent-fg);
-  --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
-  --color-border-hover: var(--border-hover);
-  --color-surface: var(--surface);
-  --color-surface-deep: var(--surface-deep);
-  --color-surface-hover: var(--surface-hover);
-  --color-surface-active: var(--surface-active);
-  --color-inset: var(--inset);
-  --color-panel: var(--panel);
-  --color-overlay: var(--overlay);
-  --color-popover: var(--popover);
-  --color-control: var(--control);
-  --color-live: var(--live);
-  --color-success: var(--success);
-  --color-success-fg: var(--success-fg);
-  --color-success-bg: var(--success-bg);
-  --color-danger: var(--danger);
-  --color-danger-fg: var(--danger-fg);
-  --color-danger-bg: var(--danger-bg);
-  --color-danger-border: var(--danger-border);
-  --color-warning: var(--warning);
-  --color-warning-fg: var(--warning-fg);
-  --color-warning-bg: var(--warning-bg);
-  --color-warning-border: var(--warning-border);
-  --color-kind-agent: var(--kind-agent);
-  --color-kind-agent-fg: var(--kind-agent-fg);
-  --color-kind-tool: var(--kind-tool);
-  --color-kind-tool-fg: var(--kind-tool-fg);
-  --color-kind-llm: var(--kind-llm);
-  --color-kind-llm-fg: var(--kind-llm-fg);
-  --color-kind-mcp: var(--kind-mcp);
-  --color-kind-mcp-fg: var(--kind-mcp-fg);
-  --color-chart: var(--chart);
-  --color-selection-ring: var(--selection-ring);
-  --color-selection-fill: var(--selection-fill);
-  --color-handle: var(--handle);
-}
-
-:root,
-[data-theme="dark"] {
-  color-scheme: dark;
-
-  --bg: #0f1419;
-  --bg-elevated: #1a222c;
-  --fg: #e8eef4;
-  --muted: #8b9aab;
-  --accent: #3d9cf0;
-  --accent-fg: #ffffff;
-
-  --border: rgb(255 255 255 / 0.1);
-  --border-strong: rgb(255 255 255 / 0.15);
-  --border-hover: rgb(255 255 255 / 0.3);
-
-  --surface: rgb(0 0 0 / 0.25);
-  --surface-deep: rgb(0 0 0 / 0.4);
-  --surface-hover: rgb(255 255 255 / 0.05);
-  --surface-active: rgb(255 255 255 / 0.1);
-  --inset: rgb(0 0 0 / 0.2);
-  --panel: rgb(0 0 0 / 0.15);
-  --overlay: rgb(0 0 0 / 0.6);
-  --popover: rgb(0 0 0 / 0.9);
-  --control: rgb(39 39 42 / 0.95);
-
-  --live: #3dd68c;
-  --success: #34d399;
-  --success-fg: #a7f3d0;
-  --success-bg: rgb(16 185 129 / 0.15);
-
-  --danger: #f87171;
-  --danger-fg: #fecaca;
-  --danger-bg: rgb(127 29 29 / 0.4);
-  --danger-border: rgb(239 68 68 / 0.35);
-
-  --warning: #fbbf24;
-  --warning-fg: #fde68a;
-  --warning-bg: rgb(69 26 3 / 0.35);
-  --warning-border: rgb(245 158 11 / 0.35);
-
-  --kind-agent: rgb(14 165 233 / 0.25);
-  --kind-agent-fg: #bae6fd;
-  --kind-tool: rgb(245 158 11 / 0.25);
-  --kind-tool-fg: #fef3c7;
-  --kind-llm: rgb(139 92 246 / 0.25);
-  --kind-llm-fg: #ede9fe;
-  --kind-mcp: rgb(20 184 166 / 0.25);
-  --kind-mcp-fg: #ccfbf1;
-
-  --chart: rgb(15 118 110 / 0.7);
-  --selection-ring: rgb(255 255 255 / 0.6);
-  --selection-fill: rgb(255 255 255 / 0.04);
-  --handle: rgb(255 255 255 / 0.85);
-
-  --glow-a: #1e3a4c;
-  --glow-b: #243048;
-}
-
-[data-theme="light"] {
-  color-scheme: light;
-
-  --bg: #f4f7fa;
-  --bg-elevated: #ffffff;
-  --fg: #1a2332;
-  --muted: #5c6b7a;
-  --accent: #2563eb;
-  --accent-fg: #ffffff;
-
-  --border: rgb(15 23 42 / 0.1);
-  --border-strong: rgb(15 23 42 / 0.15);
-  --border-hover: rgb(15 23 42 / 0.3);
-
-  --surface: rgb(15 23 42 / 0.04);
-  --surface-deep: rgb(15 23 42 / 0.08);
-  --surface-hover: rgb(15 23 42 / 0.06);
-  --surface-active: rgb(15 23 42 / 0.1);
-  --inset: rgb(15 23 42 / 0.05);
-  --panel: rgb(15 23 42 / 0.03);
-  --overlay: rgb(15 23 42 / 0.45);
-  --popover: rgb(255 255 255 / 0.96);
-  --control: rgb(255 255 255 / 0.95);
-
-  --live: #059669;
-  --success: #059669;
-  --success-fg: #047857;
-  --success-bg: rgb(16 185 129 / 0.12);
-
-  --danger: #dc2626;
-  --danger-fg: #b91c1c;
-  --danger-bg: rgb(254 226 226 / 0.9);
-  --danger-border: rgb(239 68 68 / 0.4);
-
-  --warning: #d97706;
-  --warning-fg: #b45309;
-  --warning-bg: rgb(254 243 199 / 0.9);
-  --warning-border: rgb(245 158 11 / 0.45);
-
-  --kind-agent: rgb(14 165 233 / 0.15);
-  --kind-agent-fg: #0369a1;
-  --kind-tool: rgb(245 158 11 / 0.15);
-  --kind-tool-fg: #b45309;
-  --kind-llm: rgb(139 92 246 / 0.15);
-  --kind-llm-fg: #6d28d9;
-  --kind-mcp: rgb(20 184 166 / 0.15);
-  --kind-mcp-fg: #0f766e;
-
-  --chart: rgb(13 148 136 / 0.75);
-  --selection-ring: rgb(37 99 235 / 0.55);
-  --selection-fill: rgb(37 99 235 / 0.08);
-  --handle: rgb(15 23 42 / 0.7);
-
-  --glow-a: #dbeafe;
-  --glow-b: #e0e7ff;
-}
+@import "@debrix/design-system/fonts.css";
+@import "@debrix/design-system/tokens.css";
 
 html,
 body,
@@ -176,12 +11,28 @@ body,
 
 body {
   margin: 0;
-  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
-  color: var(--fg);
-  background:
-    radial-gradient(ellipse 80% 60% at 20% 10%, var(--glow-a) 0%, transparent 55%),
-    radial-gradient(ellipse 70% 50% at 90% 80%, var(--glow-b) 0%, transparent 50%),
-    var(--bg);
+  font-family: var(--font-sans);
+  color: var(--foreground);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+
+.debrix-brand-mark-dark {
+  display: none;
+}
+
+[data-color-scheme="dark"] .debrix-brand-mark-light {
+  display: none;
+}
+
+[data-color-scheme="dark"] .debrix-brand-mark-dark {
+  display: block;
+}
+
+@media (max-width: 1024px) {
+  .app-sidebar {
+    width: var(--sidebar-width-collapsed) !important;
+  }
 }
 
 @keyframes live-pulse {
@@ -208,7 +59,7 @@ body {
   padding: 0.35rem 0;
   border-radius: 0.375rem;
   border: 1px solid transparent;
-  color: var(--muted);
+  color: var(--muted-foreground);
   cursor: pointer;
   transition:
     color 150ms ease,
@@ -217,20 +68,39 @@ body {
 }
 
 .activity-rail-item:hover {
-  color: var(--fg);
+  color: var(--foreground);
   background: var(--surface-hover);
 }
 
 .activity-rail-item:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
 .activity-rail-item-active {
-  color: var(--fg);
+  color: var(--foreground);
   background: var(--surface-active);
   border-color: var(--border);
-  box-shadow: inset 2px 0 0 0 var(--accent);
+  box-shadow: inset 2px 0 0 0 var(--verify);
+}
+
+button,
+a,
+input,
+select,
+textarea,
+[tabindex]:not([tabindex="-1"]) {
+  outline-color: transparent;
+  outline-offset: 2px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--ring);
 }
 
 @media (prefers-reduced-motion: reduce) {

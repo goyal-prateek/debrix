@@ -31,8 +31,8 @@ export function TraceList({
     if (virgin) {
       return (
         <div className="flex h-full flex-col items-center justify-center gap-2 px-3 py-8 text-center">
-          <p className="text-sm text-muted">No traces yet.</p>
-          <p className="max-w-[220px] text-xs text-muted">
+          <p className="text-sm text-muted-foreground">No traces yet.</p>
+          <p className="max-w-[220px] text-xs text-muted-foreground">
             Run an instrumented agent, or send OTLP to :
             {otlpPort ?? "—"}.
           </p>
@@ -40,7 +40,7 @@ export function TraceList({
             <button
               type="button"
               onClick={onOpenIde}
-              className="mt-1 cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-accent"
+              className="mt-1 cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-ring"
             >
               Open IDE setup
             </button>
@@ -51,12 +51,12 @@ export function TraceList({
     if (hasActiveFilters) {
       return (
         <div className="flex h-full flex-col items-center justify-center gap-2 px-3 py-8 text-center">
-          <p className="text-sm text-muted">No traces match filters.</p>
+          <p className="text-sm text-muted-foreground">No traces match filters.</p>
           {onClearFilters ? (
             <button
               type="button"
               onClick={onClearFilters}
-              className="mt-1 cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-accent"
+              className="mt-1 cursor-pointer rounded border border-border-strong px-2.5 py-1.5 text-sm text-fg transition-colors duration-150 hover:border-ring"
             >
               Clear filters
             </button>
@@ -66,8 +66,8 @@ export function TraceList({
     }
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-3 py-8 text-center">
-        <p className="text-sm text-muted">No traces in this time window.</p>
-        <p className="max-w-[220px] text-xs text-muted">
+        <p className="text-sm text-muted-foreground">No traces in this time window.</p>
+        <p className="max-w-[220px] text-xs text-muted-foreground">
           Try a wider range, or wait for new runs.
         </p>
       </div>
@@ -99,7 +99,7 @@ export function TraceList({
               aria-current={selected ? "true" : undefined}
               className={
                 selected
-                  ? "w-full cursor-pointer border-l-2 border-accent bg-surface-active px-3 py-2 text-left transition-colors duration-150"
+                  ? "w-full cursor-pointer border-l-2 border-ring bg-surface-active px-3 py-2 text-left transition-colors duration-150"
                   : "w-full cursor-pointer border-l-2 border-transparent px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-hover"
               }
             >
@@ -124,7 +124,7 @@ export function TraceList({
                   </span>
                 </div>
               </div>
-              <p className="mt-0.5 truncate text-[11px] text-muted">
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                 {formatRelativeTime(t.startedAtNs)}
                 <span className="mx-1 opacity-40">·</span>
                 {t.spanCount} spans
@@ -142,7 +142,7 @@ export function TraceList({
                     style={{ left: 0, width: `${bar.width}%` }}
                   />
                 </div>
-                <span className="shrink-0 font-mono text-[10px] text-muted">
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
                   {formatDurationNs(t.durationNs)}
                 </span>
               </div>
