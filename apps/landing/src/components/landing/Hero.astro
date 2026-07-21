@@ -1,36 +1,80 @@
 ---
 import HeroWaitlistCta from '@/components/vue/HeroWaitlistCta.vue'
-import ProductPlane from '@/components/landing/ProductPlane.astro'
+import InvestigationMap from '@/components/landing/InvestigationMap.astro'
 import { messaging } from '@/config/messaging'
 ---
 
-<section id="hero" class="relative overflow-hidden border-b border-border">
-  <div class="grid min-h-dvh lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-    <div class="flex flex-col justify-center px-6 py-20 sm:px-10 sm:py-24 lg:px-14 lg:py-28 lg:pr-16">
-      <p class="font-display text-5xl font-semibold tracking-tight text-foreground sm:text-6xl lg:text-7xl">
-        {messaging.brand}
+<section id="hero" class="relative min-h-svh overflow-hidden border-b border-border">
+  <div class="mx-auto grid min-h-svh max-w-[96rem] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+    <div class="min-w-0 flex flex-col justify-center px-6 py-16 sm:px-10 sm:py-20 lg:px-10 lg:py-20 xl:px-14 xl:pr-16">
+      <p class="font-mono text-[10px] tracking-[0.12em] text-verify uppercase sm:text-xs sm:tracking-[0.16em]">
+        {messaging.brand} · local-first macOS debugger
       </p>
       <h1
-        class="mt-8 max-w-2xl font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl"
+        class="mt-6 max-w-2xl font-display text-4xl font-semibold tracking-[-0.035em] text-balance text-foreground sm:text-5xl lg:text-6xl"
       >
-        The interactive debugger<br />for AI agents
+        {messaging.headline}
       </h1>
       <p
-        class="mt-7 max-w-md text-base leading-[1.55] text-muted-foreground text-pretty sm:text-lg sm:leading-[1.6]"
+        class="mt-7 max-w-xl text-base leading-relaxed text-muted-foreground text-pretty sm:text-lg"
       >
         {messaging.subhead}
       </p>
 
-      <div class="mt-12 max-w-sm">
+      <div class="mt-10 max-w-md">
         <HeroWaitlistCta client:load label={messaging.ctaLabel} />
-        <p class="mt-5 text-xs leading-relaxed text-muted-foreground/75">
+        <p class="mt-4 text-xs leading-relaxed text-muted-foreground">
           {messaging.offerShort}
         </p>
+        <a
+          href="#investigation"
+          class="mt-5 inline-flex min-h-11 items-center text-sm font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-verify focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-verify"
+        >
+          See the failure investigation
+        </a>
       </div>
     </div>
 
-    <div class="border-t border-border lg:border-t-0 lg:border-l">
-      <ProductPlane />
+    <div
+      class="hero-plane relative min-h-full min-w-0 flex items-center overflow-hidden border-t border-border px-4 py-8 sm:px-8 sm:py-10 lg:min-h-svh lg:border-t-0 lg:border-l lg:px-10 lg:py-12 xl:px-14"
+    >
+      <div class="hero-plane-matrix pointer-events-none absolute inset-0" aria-hidden="true"></div>
+      <div class="relative z-10 min-w-0 w-full max-w-2xl lg:mx-auto">
+        <InvestigationMap />
+      </div>
     </div>
   </div>
 </section>
+
+<style>
+  .hero-plane {
+    background-color: var(--hero-plane);
+  }
+
+  .hero-plane-matrix {
+    background-image:
+      linear-gradient(
+        to right,
+        color-mix(in oklab, var(--border) 55%, transparent) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        to bottom,
+        color-mix(in oklab, var(--border) 55%, transparent) 1px,
+        transparent 1px
+      );
+    background-size: 2rem 2rem;
+    -webkit-mask-image: linear-gradient(
+      to bottom right,
+      #000 72%,
+      rgba(0, 0, 0, 0.7) 88%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom right,
+      #000 72%,
+      rgba(0, 0, 0, 0.7) 88%,
+      transparent 100%
+    );
+  }
+</style>

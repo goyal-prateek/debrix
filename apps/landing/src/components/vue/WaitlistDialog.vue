@@ -110,12 +110,12 @@ onUnmounted(() => {
               Join the waitlist
             </h2>
             <p class="mt-1 text-sm text-muted-foreground">
-              Selected builders get their first year free.
+              Selected engineers get their first three months of Pro free.
             </p>
           </div>
           <button
             type="button"
-            class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border transition-colors hover:bg-muted"
+            class="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-verify"
             aria-label="Close"
             @click="hide"
           >

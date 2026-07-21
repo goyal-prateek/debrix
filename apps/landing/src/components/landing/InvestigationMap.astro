@@ -1,0 +1,97 @@
+<figure
+  class="relative min-w-0 overflow-hidden border border-border bg-background p-4 shadow-sm sm:p-6"
+  aria-labelledby="investigation-map-caption"
+>
+  <figcaption id="investigation-map-caption" class="sr-only">
+    Debrix preserves an original failure, compares controlled diagnostic branches,
+    verifies the production fix without overrides, and saves the passing case as a regression.
+  </figcaption>
+
+  <div class="relative">
+    <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+      <div>
+        <p class="font-mono text-[10px] tracking-wide text-verify uppercase">
+          Failure investigation
+        </p>
+        <p class="mt-1 font-display text-base font-semibold tracking-tight text-foreground">
+          One failed run, held still
+        </p>
+      </div>
+      <code class="w-fit border border-border bg-muted/70 px-2 py-1 font-mono text-[10px] text-muted-foreground">
+        destinations.length &gt;= 1
+      </code>
+    </div>
+
+    <div class="mt-6 border border-destructive/30 bg-background p-3 sm:p-4">
+      <div class="flex items-center justify-between gap-3">
+        <p class="font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
+          Original run
+        </p>
+        <span class="font-mono text-[10px] text-destructive">Failed</span>
+      </div>
+      <p class="mt-2 text-sm font-medium text-foreground">Recorded evidence</p>
+      <p class="mt-1 font-mono text-[11px] leading-relaxed text-muted-foreground">
+        {'search_places({ query: "France" }) → []'}
+      </p>
+    </div>
+
+    <div class="my-3 flex items-center gap-3" aria-hidden="true">
+      <span class="h-px flex-1 bg-border"></span>
+      <span class="font-mono text-[9px] tracking-wide text-muted-foreground uppercase">
+        Test one boundary
+      </span>
+      <span class="h-px flex-1 bg-border"></span>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3">
+      <div class="min-w-0 border border-border bg-background p-3">
+        <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <p class="font-mono text-[10px] text-muted-foreground">Branch B1</p>
+          <span class="font-mono text-[9px] text-foreground/70">Diagnostic</span>
+        </div>
+        <p class="mt-3 text-xs font-medium text-foreground">Override result</p>
+        <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          Downstream path passes
+        </p>
+      </div>
+
+      <div class="min-w-0 border border-verify/45 bg-accent/35 p-3">
+        <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <p class="font-mono text-[10px] text-verify">Branch B2</p>
+          <span class="font-mono text-[9px] text-verify">3 / 3</span>
+        </div>
+        <p class="mt-3 text-xs font-medium text-foreground">Correct arguments</p>
+        <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          Tool boundary narrows
+        </p>
+      </div>
+    </div>
+
+    <div class="my-3 flex items-center gap-3" aria-hidden="true">
+      <span class="h-px flex-1 bg-border"></span>
+      <span class="font-mono text-[9px] tracking-wide text-muted-foreground uppercase">
+        Change production
+      </span>
+      <span class="h-px flex-1 bg-border"></span>
+    </div>
+
+    <div class="grid gap-px border border-border bg-border sm:grid-cols-2">
+      <div class="bg-background p-3">
+        <div class="flex items-center justify-between gap-3">
+          <p class="font-mono text-[10px] text-muted-foreground">Verified fix</p>
+          <span class="font-mono text-[9px] text-verify">No overrides</span>
+        </div>
+        <p class="mt-2 text-xs font-medium text-foreground">Require country_code</p>
+      </div>
+      <div class="bg-accent/35 p-3">
+        <div class="flex items-center justify-between gap-3">
+          <p class="font-mono text-[10px] text-foreground">Regression</p>
+          <span class="font-mono text-[9px] text-foreground/80">Passed</span>
+        </div>
+        <p class="mt-2 break-words font-mono text-[10px] leading-relaxed text-foreground">
+          destination_suggestions_not_empty
+        </p>
+      </div>
+    </div>
+  </div>
+</figure>
