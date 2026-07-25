@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 3 Tool Mocker demo: arg-specific mock → retry / fallback in waterfall.
 
-Setup (Debrix desktop → Tool Mocks, ⌘4):
+Setup (Debrix desktop → Tool Mocks, ⌘3):
 
 1. New rule
 2. Kind: Local tool · Name: ``lookup``

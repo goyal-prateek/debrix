@@ -19,7 +19,7 @@ export const EVIDENCE_PROVENANCE_LABELS: Record<EvidenceProvenance, string> = {
   live: "Live",
 };
 
-type SpanAttribute = { key: string; value: string };
+type SpanAttribute = { ordinal?: number; key: string; value: string };
 
 const PAYLOAD_DETAIL_KEYS = new Set([
   "debrix.messages",

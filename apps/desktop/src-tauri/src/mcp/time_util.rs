@@ -11,7 +11,9 @@ pub fn parse_iso_to_ns(s: &str) -> Result<i64, String> {
 
     // Allow plain unix seconds / nanos as digits.
     if s.chars().all(|c| c.is_ascii_digit()) {
-        let n: i64 = s.parse().map_err(|e| format!("invalid integer timestamp: {e}"))?;
+        let n: i64 = s
+            .parse()
+            .map_err(|e| format!("invalid integer timestamp: {e}"))?;
         // Heuristic: values that look like seconds (< year 2100 in seconds)
         if n < 10_000_000_000 {
             return Ok(n.saturating_mul(1_000_000_000));
@@ -53,7 +55,9 @@ pub fn parse_iso_to_ns(s: &str) -> Result<i64, String> {
         .saturating_add(second as i64);
     // civil days are since 1970-01-01 already in days_from_civil
     let unix_secs = day_secs.saturating_sub(offset_secs);
-    Ok(unix_secs.saturating_mul(1_000_000_000).saturating_add(nanos_frac))
+    Ok(unix_secs
+        .saturating_mul(1_000_000_000)
+        .saturating_add(nanos_frac))
 }
 
 fn parse_part<T: std::str::FromStr>(part: Option<&str>, name: &str) -> Result<T, String> {
@@ -73,7 +77,8 @@ fn frac_to_nanos(frac: &str) -> Result<i64, String> {
     while s.len() < 9 {
         s.push('0');
     }
-    s.parse().map_err(|e| format!("invalid fractional seconds: {e}"))
+    s.parse()
+        .map_err(|e| format!("invalid fractional seconds: {e}"))
 }
 
 fn split_offset(s: &str) -> Result<(&str, i64), String> {

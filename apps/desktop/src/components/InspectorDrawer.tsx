@@ -1,14 +1,24 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import type { AddMockFromSpan } from "./SpanDetail";
 import { SpanDetail } from "./SpanDetail";
-import type { SpanDetail as SpanDetailData } from "../lib/types";
+import type {
+  FailurePayloadChunk,
+  SpanDetail as SpanDetailData,
+} from "../lib/types";
 
 type Props = {
   open: boolean;
   detail: SpanDetailData | null;
   loading: boolean;
   onClose: () => void;
-  onAddMock: (from: AddMockFromSpan) => void;
+  onAddMock?: (from: AddMockFromSpan) => void;
+  evidenceMode?: "live" | "recorded";
+  payloadLoader?: (
+    blobRef: string,
+    offset: number,
+    limit: number,
+  ) => Promise<FailurePayloadChunk>;
+  onEvidenceError?: (error: unknown) => void;
 };
 
 export function InspectorDrawer({
@@ -17,6 +27,9 @@ export function InspectorDrawer({
   loading,
   onClose,
   onAddMock,
+  evidenceMode,
+  payloadLoader,
+  onEvidenceError,
 }: Props) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
@@ -32,6 +45,9 @@ export function InspectorDrawer({
             loading={loading}
             onClose={onClose}
             onAddMock={onAddMock}
+            evidenceMode={evidenceMode}
+            payloadLoader={payloadLoader}
+            onEvidenceError={onEvidenceError}
           />
         </Dialog.Content>
       </Dialog.Portal>

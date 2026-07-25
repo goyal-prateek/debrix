@@ -20,6 +20,8 @@ import { InspectorDrawer } from "./components/InspectorDrawer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { IdeConnectionPanel } from "./components/IdeConnectionPanel";
 import { ReplayArmModal } from "./components/ReplayArmModal";
+import { PromoteFailureDialog } from "./components/PromoteFailureDialog";
+import { FailureInbox } from "./components/FailureInbox";
 import {
   ToolMocksPanel,
   type MockRule,
@@ -31,9 +33,20 @@ import {
   routeToView,
   useHashRoute,
   type AppView,
+  type FailureWorkspaceView,
 } from "./app/router";
 import { viewForShortcutKey } from "./app/shortcuts";
 import { parseDebrixDeepLink } from "./lib/deepLink";
+import {
+  coerceFailureServiceError,
+  failureActionState,
+  isFailureId,
+  parseFailureSelection,
+  presentFailureError,
+  presentUnknownFailureError,
+  type FailureErrorPresentation,
+  type FailureLookupStatus,
+} from "./lib/failureUi";
 import { useMediaQuery } from "./lib/useMediaQuery";
 import type { PortsStatus } from "./lib/ports";
 import {
@@ -56,9 +69,17 @@ import {
 } from "./lib/time";
 import { mergeLoadedTraces } from "./lib/traceResults";
 import {
+  traceFocusState,
+  traceWindowAroundNs,
+  type TraceTimeWindow,
+} from "./lib/traceFocus";
+import {
   parseReplayDiff,
   type AppSettings,
+  type Failure,
+  type FailureId,
   type HealthSnapshot,
+  type PromoteTraceResult,
   type RelativeTimeRange,
   type ReplayMode,
   type ReplaySession,
@@ -69,6 +90,12 @@ import {
   type TraceFilters,
   type TraceRow,
 } from "./lib/types";
+import { Button } from "./components/ui/Button";
+import { StatusBanner } from "./components/ui/StatusBanner";
+import {
+  focusWorkspaceHeading,
+  WORKSPACE_HEADING_ID,
+} from "./lib/workspaceFocus";
 
 const softBtnMuted =
   "cursor-pointer rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground transition-colors duration-150 hover:border-border-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
@@ -106,8 +133,41 @@ function boundedViewWindow(range: RelativeTimeRange): {
 function App() {
   const { route, navigate } = useHashRoute();
   const view = routeToView(route);
+  const failureLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null);
   const setView = useCallback(
-    (next: AppView) => navigate(routeForView(next)),
+    (next: AppView) => {
+      const perform = () => navigate(routeForView(next));
+      if (
+        route.section === "failures" &&
+        next !== "failures" &&
+        failureLeaveGuardRef.current
+      ) {
+        void failureLeaveGuardRef.current().then((ready) => {
+          if (ready) perform();
+        });
+      } else {
+        perform();
+      }
+    },
+    [navigate, route.section],
+  );
+  const navigateFailure = useCallback(
+    (
+      failureId?: FailureId,
+      replace = false,
+      failureView?: FailureWorkspaceView,
+    ) => {
+      navigate(
+        failureId
+          ? {
+              section: "failures",
+              failureId,
+              failureView: failureView ?? "evidence",
+            }
+          : { section: "failures" },
+        replace,
+      );
+    },
     [navigate],
   );
   const [mockPrefill, setMockPrefill] = useState<MockRulePrefill | null>(null);
@@ -136,6 +196,15 @@ function App() {
   const [ports, setPorts] = useState<PortsStatus | null>(null);
   const [highlightPorts, setHighlightPorts] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failureLookupStatus, setFailureLookupStatus] =
+    useState<FailureLookupStatus>("idle");
+  const [existingFailure, setExistingFailure] = useState<Failure | null>(null);
+  const [failureLookupError, setFailureLookupError] =
+    useState<FailureErrorPresentation | null>(null);
+  const [promotionError, setPromotionError] =
+    useState<FailureErrorPresentation | null>(null);
+  const [promoteDialogOpen, setPromoteDialogOpen] = useState(false);
+  const [promotionBusy, setPromotionBusy] = useState(false);
 
   useEffect(() => {
     // Tauri applies its bundled icon during the Ready event in development;
@@ -167,8 +236,11 @@ function App() {
   const selectedSpanIdRef = useRef<string | null>(null);
   /** One-shot pin so deep links / MCP select survive the next refresh. */
   const pendingSelectTraceIdRef = useRef<string | null>(null);
+  const activeTraceWindowKeyRef = useRef<string | null>(null);
   const detailRequestIdRef = useRef(0);
   const traceRequestIdRef = useRef(0);
+  const failureLookupRequestIdRef = useRef(0);
+  const promotionBusyRef = useRef(false);
   /** User query revision; automatic Live window movement does not advance it. */
   const traceResultRevisionRef = useRef(traceResultRevision);
   const loadedTraceRevisionRef = useRef(-1);
@@ -248,29 +320,113 @@ function App() {
     }
   }, []);
 
+  const loadExistingFailure = useCallback(async (traceId: string) => {
+    const requestId = ++failureLookupRequestIdRef.current;
+    setFailureLookupStatus("loading");
+    setExistingFailure(null);
+    setFailureLookupError(null);
+    try {
+      const failure = await invoke<Failure | null>("get_failure_for_trace", {
+        traceId,
+      });
+      if (requestId !== failureLookupRequestIdRef.current) return;
+      setExistingFailure(failure);
+      setFailureLookupStatus("ready");
+    } catch (value) {
+      if (requestId !== failureLookupRequestIdRef.current) return;
+      const structured = coerceFailureServiceError(value);
+      setFailureLookupError(
+        structured
+          ? presentFailureError(structured)
+          : presentUnknownFailureError(),
+      );
+      setFailureLookupStatus("error");
+    }
+  }, []);
+
   const selectTrace = useCallback(
-    (traceId: string, opts?: { preserveFilters?: boolean }) => {
+    (
+      traceId: string,
+      opts?: {
+        preserveFilters?: boolean;
+        timeWindow?: TraceTimeWindow;
+      },
+    ) => {
       const tid = traceId.trim().toLowerCase();
       if (!tid) return;
       pendingSelectTraceIdRef.current = tid;
       selectedTraceIdRef.current = tid;
-      navigate({ section: "traces", traceId: tid });
-      if (!opts?.preserveFilters) {
-        invalidateTraceResults();
-        overviewUserPinnedRef.current = false;
-        setFilters((prev) => ({
-          ...prev,
-          timeRange: "all",
-          failedOnly: false,
-          customFromNs: null,
-          customToNs: null,
-        }));
-        setSelFromNs(null);
-        setSelToNs(null);
-      }
       setSelectedTraceId(tid);
       setSelectedSpanId(null);
       setDetail(null);
+
+      const routeToWindow = (window: TraceTimeWindow, replace: boolean) => {
+        activeTraceWindowKeyRef.current = `${window.since}|${window.until}`;
+        navigate(
+          {
+            section: "traces",
+            traceId: tid,
+            since: window.since,
+            until: window.until,
+          },
+          replace,
+        );
+      };
+
+      const applyFocus = (window: TraceTimeWindow, replace: boolean) => {
+        if (selectedTraceIdRef.current !== tid) return;
+        const focus = traceFocusState(tid, DEFAULT_FILTERS, window);
+        routeToWindow({ since: focus.since, until: focus.until }, replace);
+        invalidateTraceResults();
+        overviewUserPinnedRef.current = false;
+        setLiveEnabled(focus.liveEnabled);
+        setFilters(focus.filters);
+        setViewFromNs(focus.viewFromNs);
+        setViewToNs(focus.viewToNs);
+        setSqlDraft(focus.whereClause);
+        setActiveSqlWhere(focus.whereClause);
+        setSqlOpen(false);
+        setSelFromNs(null);
+        setSelToNs(null);
+      };
+
+      const traceStartNs = tracesRef.current.find(
+        (trace) => trace.traceId === tid,
+      )?.startedAtNs;
+      const knownWindow =
+        opts?.timeWindow ??
+        (traceStartNs != null && Number.isFinite(traceStartNs)
+          ? traceWindowAroundNs(traceStartNs)
+          : null);
+
+      if (knownWindow) {
+        if (opts?.preserveFilters) {
+          routeToWindow(knownWindow, false);
+        } else {
+          applyFocus(knownWindow, false);
+        }
+      } else {
+        activeTraceWindowKeyRef.current = null;
+        navigate({ section: "traces", traceId: tid });
+        if (!opts?.preserveFilters) setLiveEnabled(false);
+        void invoke<SpanRow[]>("list_spans_for_trace", { traceId: tid })
+          .then((rows) => {
+            const starts = rows
+              .map((row) => row.startTimeUnixNano)
+              .filter((value) => Number.isFinite(value));
+            if (starts.length === 0 || selectedTraceIdRef.current !== tid) {
+              return;
+            }
+            const window = traceWindowAroundNs(Math.min(...starts));
+            if (opts?.preserveFilters) {
+              routeToWindow(window, true);
+            } else {
+              applyFocus(window, true);
+            }
+          })
+          .catch(() => undefined);
+      }
+
       if (opts?.preserveFilters) {
         void loadSpans(tid);
       }
@@ -279,14 +435,34 @@ function App() {
   );
 
   useEffect(() => {
+    if (route.section !== "traces" || !route.traceId) return;
+    const routeWindow =
+      route.since && route.until
+        ? { since: route.since, until: route.until }
+        : undefined;
+    const routeWindowKey = routeWindow
+      ? `${routeWindow.since}|${routeWindow.until}`
+      : null;
     if (
-      route.section === "traces" &&
-      route.traceId &&
-      route.traceId !== selectedTraceIdRef.current
+      route.traceId !== selectedTraceIdRef.current ||
+      routeWindowKey !== activeTraceWindowKeyRef.current
     ) {
-      selectTrace(route.traceId);
+      selectTrace(route.traceId, { timeWindow: routeWindow });
     }
   }, [route, selectTrace]);
+
+  useEffect(() => {
+    setPromoteDialogOpen(false);
+    setPromotionError(null);
+    if (!selectedTraceId) {
+      failureLookupRequestIdRef.current += 1;
+      setFailureLookupStatus("idle");
+      setExistingFailure(null);
+      setFailureLookupError(null);
+      return;
+    }
+    void loadExistingFailure(selectedTraceId);
+  }, [loadExistingFailure, selectedTraceId]);
 
   /** Open a result trace without resetting filters; extend custom end if needed. */
   const openResultRun = useCallback(
@@ -528,15 +704,22 @@ function App() {
   }, [invalidateTraceResults]);
 
   useEffect(() => {
-    void refreshTraces();
-  }, [refreshTraces]);
+    if (view === "observe") void refreshTraces();
+  }, [refreshTraces, view]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    void listen<string>("select-trace", (event) => {
-      const tid = event.payload;
+    type SelectTracePayload =
+      string | { traceId: string; since?: string; until?: string };
+    void listen<SelectTracePayload>("select-trace", (event) => {
+      const payload = event.payload;
+      const tid = typeof payload === "string" ? payload : payload.traceId;
       if (!tid) return;
-      selectTrace(tid);
+      const timeWindow =
+        typeof payload !== "string" && payload.since && payload.until
+          ? { since: payload.since, until: payload.until }
+          : undefined;
+      selectTrace(tid, { timeWindow });
     }).then((fn) => {
       unlisten = fn;
     });
@@ -546,11 +729,60 @@ function App() {
   }, [selectTrace]);
 
   useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listen<unknown>("select-failure", (event) => {
+      const target = parseFailureSelection(event.payload);
+      if (!target) return;
+      const perform = () =>
+        navigate(
+          {
+            section: "failures",
+            failureId: target.failureId,
+            failureView: target.failureView,
+          },
+          target.replace,
+        );
+      if (failureLeaveGuardRef.current) {
+        void failureLeaveGuardRef.current().then((ready) => {
+          if (ready) perform();
+        });
+      } else {
+        perform();
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, [navigate]);
+
+  useEffect(() => {
     const applyUrls = (urls: string[]) => {
       for (const raw of urls) {
         const link = parseDebrixDeepLink(raw);
         if (link.kind === "trace") {
-          selectTrace(link.traceId);
+          const timeWindow =
+            link.since && link.until
+              ? { since: link.since, until: link.until }
+              : undefined;
+          selectTrace(link.traceId, { timeWindow });
+          return;
+        }
+        if (link.kind === "failure") {
+          const perform = () =>
+            navigate({
+              section: "failures",
+              failureId: link.failureId,
+              failureView: link.failureView,
+            });
+          if (failureLeaveGuardRef.current) {
+            void failureLeaveGuardRef.current().then((ready) => {
+              if (ready) perform();
+            });
+          } else {
+            perform();
+          }
           return;
         }
       }
@@ -574,7 +806,44 @@ function App() {
     return () => {
       unlisten?.();
     };
-  }, [selectTrace]);
+  }, [navigate, selectTrace]);
+
+  const confirmPromotion = useCallback(async () => {
+    const traceId = selectedTraceIdRef.current;
+    if (!traceId || promotionBusyRef.current) return;
+    promotionBusyRef.current = true;
+    setPromotionBusy(true);
+    setPromotionError(null);
+    try {
+      const result = await invoke<PromoteTraceResult>("promote_trace", {
+        traceId,
+        markFailedIfNeeded: true,
+      });
+      setPromoteDialogOpen(false);
+      if (selectedTraceIdRef.current === traceId) {
+        setExistingFailure(result.failure);
+        setFailureLookupStatus("ready");
+        navigate({
+          section: "failures",
+          failureId: result.failure.id,
+          failureView: "evidence",
+        });
+      }
+      void refreshTraces();
+    } catch (value) {
+      if (selectedTraceIdRef.current !== traceId) return;
+      const structured = coerceFailureServiceError(value);
+      setPromotionError(
+        structured
+          ? presentFailureError(structured)
+          : presentUnknownFailureError(),
+      );
+      setPromoteDialogOpen(false);
+    } finally {
+      promotionBusyRef.current = false;
+      setPromotionBusy(false);
+    }
+  }, [navigate, refreshTraces]);
 
   const refreshMocksBadge = useCallback(async () => {
     try {
@@ -582,9 +851,7 @@ function App() {
         invoke<AppSettings>("get_app_settings"),
         invoke<MockRule[]>("list_mock_rules"),
       ]);
-      setMocksBadge(
-        mocksBadgeFrom(settings.mocksEnabled ?? true, rules),
-      );
+      setMocksBadge(mocksBadgeFrom(settings.mocksEnabled ?? true, rules));
     } catch {
       /* ignore */
     }
@@ -622,7 +889,7 @@ function App() {
         let done = await invoke<ReplaySession | null>("get_replay_session", {
           id: prev.id,
         });
-        if (done?.status === "completed") {
+        if (done?.status === "completed" && !done.failureId) {
           if (!done.resultTraceId) {
             done =
               (await invoke<ReplaySession | null>(
@@ -642,10 +909,23 @@ function App() {
 
   useEffect(() => {
     void refreshReplaySession();
-    const id = window.setInterval(() => {
-      void refreshReplaySession();
-    }, 1500);
+  }, [refreshReplaySession]);
+
+  useEffect(() => {
+    if (
+      !replaySession ||
+      (replaySession.status !== "armed" && replaySession.status !== "running")
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => void refreshReplaySession(), 1_500);
     return () => window.clearInterval(id);
+  }, [refreshReplaySession, replaySession?.id, replaySession?.status]);
+
+  useEffect(() => {
+    const onFocus = () => void refreshReplaySession();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [refreshReplaySession]);
 
   // Result traces may land after the tape is exhausted — refresh the banner link.
@@ -738,7 +1018,7 @@ function App() {
   );
 
   const cancelReplay = useCallback(async () => {
-    if (!replaySession) return;
+    if (!replaySession || replaySession.failureId) return;
     setReplayBusy(true);
     try {
       await invoke("cancel_replay_session", { id: replaySession.id });
@@ -756,10 +1036,7 @@ function App() {
   // Live: slide overview to "now" for relative presets; all/custom just re-query.
   useEffect(() => {
     if (!liveEnabled || view !== "observe") return;
-    if (
-      filters.timeRange === "all" ||
-      filters.timeRange === "custom"
-    ) {
+    if (filters.timeRange === "all" || filters.timeRange === "custom") {
       const id = window.setInterval(() => {
         void refreshTracesRef.current();
       }, 2000);
@@ -840,39 +1117,63 @@ function App() {
   }, [sqlOpen]);
 
   const selectedTrace = traces.find((t) => t.traceId === selectedTraceId);
+  const failureAction = failureActionState(
+    selectedTraceId != null,
+    failureLookupStatus,
+    existingFailure,
+    promotionBusy,
+  );
+  const visibleFailureError = failureLookupError ?? promotionError;
 
   const leftCol = layout.leftCollapsed ? LEFT_RAIL : layout.leftWidth;
   const rightCol =
     layout.rightCollapsed || narrowInspector ? 0 : layout.rightWidth;
 
   const viewMeta =
-    view === "observe"
+    view === "failures"
       ? {
-          title: "Traces",
-          description: "Run inbox, timing evidence, payloads, and replay.",
+          title: "Failures",
+          description:
+            "Durable investigations, ownership, and recorded evidence.",
         }
-      : view === "mocks"
+      : view === "observe"
         ? {
-            title: "Tool Mocks",
-            description: "Reusable deterministic responses for tools and MCP.",
+            title: "Traces",
+            description: "Run inbox, timing evidence, payloads, and replay.",
           }
-        : view === "ide"
+        : view === "mocks"
           ? {
-              title: "Connections",
-              description: "SDK, OTLP, MCP, ports, health, and setup.",
+              title: "Tool Mocks",
+              description:
+                "Reusable deterministic responses for tools and MCP.",
             }
-          : view === "appearance"
+          : view === "ide"
             ? {
-                title: "Appearance",
-                description: "Theme and color-scheme preferences.",
+                title: "Connections",
+                description: "SDK, OTLP, MCP, ports, health, and setup.",
               }
-            : {
-                title: "Data & Capture",
-                description: "Local payload storage and retention controls.",
-              };
+            : view === "appearance"
+              ? {
+                  title: "Appearance",
+                  description: "Theme and color-scheme preferences.",
+                }
+              : {
+                  title: "Data & Capture",
+                  description: "Local payload storage and retention controls.",
+                };
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <div className="relative flex h-full overflow-hidden">
+      <a
+        href={`#${WORKSPACE_HEADING_ID}`}
+        onClick={(event) => {
+          event.preventDefault();
+          focusWorkspaceHeading(document);
+        }}
+        className="fixed top-3 left-1/2 z-[var(--z-toast)] -translate-x-1/2 -translate-y-20 rounded-md border border-ring bg-bg px-3 py-2 text-sm font-medium text-fg shadow-high transition-transform focus:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+      >
+        Skip to workspace
+      </a>
       <AppSidebar
         view={view}
         onViewChange={setView}
@@ -886,19 +1187,23 @@ function App() {
               : "down"
         }
         mcpState={
-          ports?.mcp.busy
-            ? "busy"
-            : ports?.mcp.listening
-              ? "listening"
-              : "down"
+          ports?.mcp.busy ? "busy" : ports?.mcp.listening ? "listening" : "down"
         }
       />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main
+        id="workspace-content"
+        aria-labelledby={WORKSPACE_HEADING_ID}
+        className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none"
+      >
         <header className="border-b border-border px-4 py-2.5">
           <div className="flex flex-wrap items-start gap-3">
             <div className="min-w-0">
-              <h1 className="font-display text-base font-semibold tracking-tight text-foreground">
+              <h1
+                id={WORKSPACE_HEADING_ID}
+                tabIndex={-1}
+                className="rounded-sm font-display text-base font-semibold tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              >
                 {viewMeta.title}
               </h1>
               <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1063,14 +1368,40 @@ function App() {
           </p>
         ) : null}
 
-        {view === "appearance" ? (
-          <main
+        {view === "failures" ? (
+          <FailureInbox
+            failureId={
+              route.section === "failures" ? route.failureId : undefined
+            }
+            failureView={
+              route.section === "failures"
+                ? (route.failureView ?? "evidence")
+                : "evidence"
+            }
+            onNavigateFailure={navigateFailure}
+            onOpenTrace={(traceId, startedAtNs) =>
+              selectTrace(
+                traceId,
+                startedAtNs == null
+                  ? undefined
+                  : { timeWindow: traceWindowAroundNs(startedAtNs) },
+              )
+            }
+            onOpenTraces={() => setView("observe")}
+            onRegisterLeaveGuard={(guard) => {
+              failureLeaveGuardRef.current = guard;
+            }}
+            activeReplay={replaySession}
+            onReplayStateChanged={refreshReplaySession}
+          />
+        ) : view === "appearance" ? (
+          <section
             id="panel-appearance"
             aria-label="Appearance settings"
             className="min-h-0 flex-1"
           >
             <AppearancePanel />
-          </main>
+          </section>
         ) : view === "memory" ? (
           <div
             id="panel-memory"
@@ -1231,11 +1562,7 @@ function App() {
                     if (prev.leftCollapsed) return prev;
                     return {
                       ...prev,
-                      leftWidth: clamp(
-                        prev.leftWidth + dx,
-                        LEFT_MIN,
-                        LEFT_MAX,
-                      ),
+                      leftWidth: clamp(prev.leftWidth + dx, LEFT_MIN, LEFT_MAX),
                     };
                   });
                 }}
@@ -1254,10 +1581,44 @@ function App() {
                           "trace"}
                       </p>
                     ) : (
-                      <p className="text-sm text-muted-foreground">No trace selected</p>
+                      <p className="text-sm text-muted-foreground">
+                        No trace selected
+                      </p>
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
+                    {failureAction.kind !== "hidden" ? (
+                      <Button
+                        size="sm"
+                        variant={
+                          failureAction.kind === "promote"
+                            ? "primary"
+                            : "secondary"
+                        }
+                        disabled={failureAction.disabled}
+                        onClick={() => {
+                          if (
+                            failureAction.kind === "retry" &&
+                            selectedTraceId
+                          ) {
+                            void loadExistingFailure(selectedTraceId);
+                          } else if (
+                            failureAction.kind === "open" &&
+                            existingFailure
+                          ) {
+                            navigate({
+                              section: "failures",
+                              failureId: existingFailure.id,
+                            });
+                          } else if (failureAction.kind === "promote") {
+                            setPromotionError(null);
+                            setPromoteDialogOpen(true);
+                          }
+                        }}
+                      >
+                        {failureAction.label}
+                      </Button>
+                    ) : null}
                     {replaySession ? (
                       <>
                         <span
@@ -1272,15 +1633,32 @@ function App() {
                             ? ` · LLM ${replaySession.llmPinned ?? 0}/${replaySession.llmTotal}`
                             : ""}
                         </span>
-                        <button
-                          type="button"
-                          disabled={replayBusy}
-                          onClick={() => void cancelReplay()}
-                          className={softBtnMuted}
-                          title="Cancel active replay session"
-                        >
-                          Cancel
-                        </button>
+                        {replaySession.failureId &&
+                        isFailureId(replaySession.failureId) ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate({
+                                section: "failures",
+                                failureId: replaySession.failureId as FailureId,
+                                failureView: "reproductions",
+                              })
+                            }
+                            className={softBtnMuted}
+                          >
+                            Open Failure
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={replayBusy}
+                            onClick={() => void cancelReplay()}
+                            className={softBtnMuted}
+                            title="Cancel active replay session"
+                          >
+                            Cancel
+                          </button>
+                        )}
                       </>
                     ) : selectedTraceId ? (
                       <button
@@ -1330,6 +1708,41 @@ function App() {
                     ) : null}
                   </div>
                 </div>
+                {visibleFailureError ? (
+                  <StatusBanner
+                    tone="failure"
+                    className="flex items-center gap-3 border-x-0 border-t-0"
+                    aria-live="polite"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium">
+                        {visibleFailureError.title}
+                      </span>
+                      <span className="ml-1 text-xs">
+                        {visibleFailureError.message}
+                      </span>
+                    </span>
+                    {failureLookupError && selectedTraceId ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          void loadExistingFailure(selectedTraceId)
+                        }
+                      >
+                        Retry check
+                      </Button>
+                    ) : promotionError?.retryable ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setPromoteDialogOpen(true)}
+                      >
+                        Retry promotion
+                      </Button>
+                    ) : null}
+                  </StatusBanner>
+                ) : null}
                 {replayBanner ? (
                   <div className="flex items-center justify-between gap-2 border-b border-kind-tool/30 bg-kind-tool/10 px-3 py-1.5 text-xs text-fg">
                     <span className="min-w-0 truncate">
@@ -1412,7 +1825,19 @@ function App() {
             </div>
           </div>
         )}
-      </div>
+      </main>
+      <PromoteFailureDialog
+        open={promoteDialogOpen}
+        busy={promotionBusy}
+        marksTraceFailed={
+          selectedTrace?.hasError !== true &&
+          selectedTrace?.manualFailed !== true
+        }
+        onCancel={() => {
+          if (!promotionBusy) setPromoteDialogOpen(false);
+        }}
+        onContinue={() => void confirmPromotion()}
+      />
       <ReplayArmModal
         open={replayArmOpen}
         hasLlmTape={selectedHasLlmTape}
@@ -1435,9 +1860,7 @@ function App() {
         }
         detail={detail}
         loading={detailLoading}
-        onClose={() =>
-          persistLayout({ ...layout, rightCollapsed: true })
-        }
+        onClose={() => persistLayout({ ...layout, rightCollapsed: true })}
         onAddMock={(from: AddMockFromSpan) => {
           setMockPrefill({
             kind: from.kind,

@@ -1,6 +1,7 @@
 import {
   Activity,
   Cable,
+  CircleAlert,
   Database,
   PanelLeftClose,
   Palette,
@@ -19,7 +20,7 @@ import { cn } from "./ui/cn";
 type ServiceState = "listening" | "busy" | "down";
 
 type Props = {
-  view: AppView;
+  view: AppView | null;
   onViewChange: (view: AppView) => void;
   payloadsBytes: number;
   mocksBadge?: string;
@@ -35,6 +36,12 @@ type NavItem = {
 };
 
 const PRIMARY_NAV: NavItem[] = [
+  {
+    view: "failures",
+    label: "Failures",
+    shortcut: shortcutLabelForView("failures"),
+    icon: CircleAlert,
+  },
   {
     view: "observe",
     label: "Traces",

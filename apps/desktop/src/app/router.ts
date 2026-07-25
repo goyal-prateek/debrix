@@ -1,20 +1,33 @@
 import { useCallback, useEffect, useState } from "react";
+import { parseTraceTimeWindow } from "../lib/traceFocus";
+
+export type FailureWorkspaceView = "evidence" | "notebook" | "reproductions";
 
 export type AppRoute =
-  | { section: "failures"; failureId?: string }
-  | { section: "traces"; traceId?: string }
+  | {
+      section: "failures";
+      failureId?: string;
+      failureView?: FailureWorkspaceView;
+    }
+  | {
+      section: "traces";
+      traceId?: string;
+      since?: string;
+      until?: string;
+    }
   | { section: "mocks" }
   | { section: "connections" }
   | { section: "settings"; page: "appearance" | "data" };
 
 export type AppView =
+  | "failures"
   | "observe"
   | "mocks"
   | "ide"
   | "appearance"
   | "memory";
 
-const DEFAULT_ROUTE: AppRoute = { section: "traces" };
+const DEFAULT_ROUTE: AppRoute = { section: "failures" };
 
 function cleanSegments(hash: string): string[] {
   return hash
@@ -35,14 +48,28 @@ export function parseHashRoute(hash: string): AppRoute {
   const [section, idOrPage] = cleanSegments(hash);
 
   if (section === "failures") {
-    return idOrPage
-      ? { section: "failures", failureId: idOrPage }
-      : { section: "failures" };
+    if (!idOrPage) return { section: "failures" };
+    const query = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";
+    const requestedView = new URLSearchParams(query).get("view");
+    const view =
+      requestedView === "notebook" || requestedView === "reproductions"
+        ? requestedView
+        : "evidence";
+    return { section: "failures", failureId: idOrPage, failureView: view };
   }
   if (section === "traces") {
-    return idOrPage
-      ? { section: "traces", traceId: idOrPage.toLowerCase() }
-      : { section: "traces" };
+    if (!idOrPage) return { section: "traces" };
+    const query = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";
+    const params = new URLSearchParams(query);
+    const window = parseTraceTimeWindow(
+      params.get("since"),
+      params.get("until"),
+    );
+    return {
+      section: "traces",
+      traceId: idOrPage.toLowerCase(),
+      ...(window ?? {}),
+    };
   }
   if (section === "tools" && idOrPage === "mocks") {
     return { section: "mocks" };
@@ -61,13 +88,21 @@ export function parseHashRoute(hash: string): AppRoute {
 export function routeToHash(route: AppRoute): string {
   switch (route.section) {
     case "failures":
-      return route.failureId
-        ? `#/failures/${encodeURIComponent(route.failureId)}`
-        : "#/failures";
+      if (!route.failureId) return "#/failures";
+      return route.failureView === "notebook" ||
+        route.failureView === "reproductions"
+        ? `#/failures/${encodeURIComponent(route.failureId)}?view=${route.failureView}`
+        : `#/failures/${encodeURIComponent(route.failureId)}`;
     case "traces":
-      return route.traceId
-        ? `#/traces/${encodeURIComponent(route.traceId)}`
-        : "#/traces";
+      if (!route.traceId) return "#/traces";
+      if (route.since && route.until) {
+        const params = new URLSearchParams({
+          since: route.since,
+          until: route.until,
+        });
+        return `#/traces/${encodeURIComponent(route.traceId)}?${params}`;
+      }
+      return `#/traces/${encodeURIComponent(route.traceId)}`;
     case "mocks":
       return "#/tools/mocks";
     case "connections":
@@ -86,8 +121,7 @@ export function routeToView(route: AppRoute): AppView {
     case "settings":
       return route.page === "appearance" ? "appearance" : "memory";
     case "failures":
-      // Failure routes are reserved for the functional FW-v1 cutover.
-      return "observe";
+      return "failures";
     case "traces":
       return "observe";
   }
@@ -95,6 +129,8 @@ export function routeToView(route: AppRoute): AppView {
 
 export function routeForView(view: AppView): AppRoute {
   switch (view) {
+    case "failures":
+      return { section: "failures" };
     case "mocks":
       return { section: "mocks" };
     case "ide":

@@ -84,6 +84,56 @@ body {
   box-shadow: inset 2px 0 0 0 var(--verify);
 }
 
+.failure-markdown > :first-child {
+  margin-top: 0;
+}
+
+.failure-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.failure-markdown p,
+.failure-markdown ul,
+.failure-markdown ol,
+.failure-markdown pre,
+.failure-markdown table {
+  margin: 0.7rem 0;
+}
+
+.failure-markdown ul {
+  list-style: disc;
+  padding-left: 1.35rem;
+}
+
+.failure-markdown ol {
+  list-style: decimal;
+  padding-left: 1.35rem;
+}
+
+.failure-markdown li + li {
+  margin-top: 0.2rem;
+}
+
+.failure-markdown pre {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  background: var(--background);
+  padding: 0.65rem;
+}
+
+.failure-markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.failure-markdown del {
+  color: var(--muted-foreground);
+}
+
+.failure-markdown input[type="checkbox"] {
+  margin-right: 0.4rem;
+}
+
 button,
 a,
 input,

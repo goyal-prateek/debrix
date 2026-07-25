@@ -115,7 +115,7 @@ wheels = [
 
 [[package]]
 name = "debrix"
-version = "0.1.0a3"
+version = "0.1.0a4"
 source = { editable = "../../../debrix-sdk" }
 dependencies = [
     { name = "opentelemetry-api" },

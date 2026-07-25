@@ -3,13 +3,44 @@ import { parseHashRoute, routeForView, routeToHash, routeToView } from "./router
 
 describe("hash routing", () => {
   it("parses all public routes", () => {
-    expect(parseHashRoute("#/failures/failure-17")).toEqual({
+    expect(
+      parseHashRoute("#/failures/failure_01arz3ndektsv4rrffq69g5fav"),
+    ).toEqual({
       section: "failures",
-      failureId: "failure-17",
+      failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+      failureView: "evidence",
+    });
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=notebook",
+      ),
+    ).toEqual({
+      section: "failures",
+      failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+      failureView: "notebook",
+    });
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=reproductions",
+      ),
+    ).toEqual({
+      section: "failures",
+      failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+      failureView: "reproductions",
     });
     expect(parseHashRoute("#/traces/AABBCCDD00112233")).toEqual({
       section: "traces",
       traceId: "aabbccdd00112233",
+    });
+    expect(
+      parseHashRoute(
+        "#/traces/AABBCCDD00112233?since=2026-07-23T01%3A11%3A31.000Z&until=2026-07-23T02%3A11%3A31.000Z",
+      ),
+    ).toEqual({
+      section: "traces",
+      traceId: "aabbccdd00112233",
+      since: "2026-07-23T01:11:31.000Z",
+      until: "2026-07-23T02:11:31.000Z",
     });
     expect(parseHashRoute("#/tools/mocks")).toEqual({ section: "mocks" });
     expect(parseHashRoute("#/connections")).toEqual({
@@ -25,25 +56,86 @@ describe("hash routing", () => {
     });
   });
 
-  it("falls back to traces for unknown paths", () => {
-    expect(parseHashRoute("#/not-a-route")).toEqual({ section: "traces" });
-    expect(parseHashRoute("")).toEqual({ section: "traces" });
+  it("falls back to Failures for empty and unknown paths", () => {
+    expect(parseHashRoute("#/not-a-route")).toEqual({ section: "failures" });
+    expect(parseHashRoute("")).toEqual({ section: "failures" });
   });
 
   it("round-trips detail routes", () => {
     expect(
-      routeToHash({ section: "traces", traceId: "77a2460fdd6f9c2b" }),
-    ).toBe("#/traces/77a2460fdd6f9c2b");
+      routeToHash({
+        section: "traces",
+        traceId: "77a2460fdd6f9c2b",
+        since: "2026-07-23T01:11:31.000Z",
+        until: "2026-07-23T02:11:31.000Z",
+      }),
+    ).toBe(
+      "#/traces/77a2460fdd6f9c2b?since=2026-07-23T01%3A11%3A31.000Z&until=2026-07-23T02%3A11%3A31.000Z",
+    );
     expect(
-      routeToHash({ section: "failures", failureId: "failure/with space" }),
-    ).toBe("#/failures/failure%2Fwith%20space");
+      routeToHash({
+        section: "failures",
+        failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+        failureView: "notebook",
+      }),
+    ).toBe(
+      "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=notebook",
+    );
+    expect(
+      routeToHash({
+        section: "failures",
+        failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+        failureView: "reproductions",
+      }),
+    ).toBe(
+      "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=reproductions",
+    );
+    expect(
+      routeToHash({
+        section: "failures",
+        failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+        failureView: "evidence",
+      }),
+    ).toBe("#/failures/failure_01arz3ndektsv4rrffq69g5fav");
   });
 
   it("maps shipped views without changing their behavior", () => {
+    expect(routeToView(routeForView("failures"))).toBe("failures");
     expect(routeToView(routeForView("observe"))).toBe("observe");
     expect(routeToView(routeForView("mocks"))).toBe("mocks");
     expect(routeToView(routeForView("ide"))).toBe("ide");
     expect(routeToView(routeForView("appearance"))).toBe("appearance");
     expect(routeToView(routeForView("memory"))).toBe("memory");
+    expect(
+      routeToView({
+        section: "failures",
+        failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+        failureView: "evidence",
+      }),
+    ).toBe("failures");
+  });
+
+  it("falls back to Evidence for absent and unknown Failure views", () => {
+    expect(
+      parseHashRoute("#/failures/failure_01arz3ndektsv4rrffq69g5fav"),
+    ).toMatchObject({ failureView: "evidence" });
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=future",
+      ),
+    ).toMatchObject({ failureView: "evidence" });
+  });
+
+  it("ignores incomplete or invalid trace windows", () => {
+    expect(
+      parseHashRoute(
+        "#/traces/aabbccdd00112233?since=not-a-time&until=2026-07-23T02%3A11%3A31.000Z",
+      ),
+    ).toEqual({ section: "traces", traceId: "aabbccdd00112233" });
+    expect(
+      parseHashRoute(
+        "#/traces/aabbccdd00112233?since=2026-07-23T01%3A11%3A31.000Z",
+      ),
+    ).toEqual({ section: "traces", traceId: "aabbccdd00112233" });
   });
 });

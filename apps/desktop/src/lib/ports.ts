@@ -13,6 +13,22 @@ export type PortsStatus = {
   needsClientUpdate: boolean;
 };
 
+export function hasPortProblem(status: PortsStatus | null): boolean {
+  return Boolean(
+    status?.otlp.busy ||
+      status?.mcp.busy ||
+      status?.otlp.lastError ||
+      status?.mcp.lastError,
+  );
+}
+
+export function shouldShowPortRetry(
+  status: PortsStatus | null,
+  portsDirty: boolean,
+): boolean {
+  return hasPortProblem(status) && !portsDirty;
+}
+
 export function mcpConfigJson(mcpUrl: string, style: "cursor" | "claude"): string {
   if (style === "claude") {
     return `{

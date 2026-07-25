@@ -3,6 +3,7 @@
 //! Keep protocol adapters (`lib.rs` commands, `mcp/tools.rs`) thin — business
 //! rules and orchestration live here. Persistence stays in `db.rs`.
 
+pub mod failures;
 pub mod memory;
 pub mod mocks;
 pub mod replay;

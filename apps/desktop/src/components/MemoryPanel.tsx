@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import {
+  DELETE_EVERYTHING_CONFIRMATION,
+  memoryRetentionConfirmation,
+  type MemoryPendingAction,
+} from "../lib/memoryRetention";
 import { formatConversationWhen } from "../lib/time";
 import {
   formatBytes,
@@ -15,16 +20,6 @@ type MemoryOpResult = {
   bytesBefore: number;
   bytesAfter: number;
 };
-
-type Pending =
-  | { kind: "truncate-agent"; agentName: string }
-  | { kind: "delete-agent"; agentName: string }
-  | { kind: "truncate-conversation"; traceId: string }
-  | {
-      kind: "delete-conversation";
-      traceId: string;
-      deleteTrace: boolean;
-    };
 
 const softBtnMuted =
   "cursor-pointer rounded border border-border px-2.5 py-1.5 text-sm text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
@@ -55,7 +50,7 @@ export function MemoryPanel() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [pending, setPending] = useState<MemoryPendingAction | null>(null);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [howOpen, setHowOpen] = useState(false);
 
@@ -194,45 +189,7 @@ export function MemoryPanel() {
     );
   };
 
-  const pendingCopy = (() => {
-    if (!pending) return null;
-    if (pending.kind === "truncate-agent") {
-      return {
-        title: `Truncate agent “${pending.agentName}”?`,
-        body: "Not recursive — only this agent’s payloads. Contents are shortened and marked [TRUNCATED by Debrix]. IDE / Failure-to-Eval may be incomplete afterward.",
-        confirm: "Truncate",
-        danger: false as boolean,
-        toggleTrace: false as boolean,
-      };
-    }
-    if (pending.kind === "delete-agent") {
-      return {
-        title: `Delete agent “${pending.agentName}”?`,
-        body: "Removes payloads and traces for this agent. This cannot be undone.",
-        confirm: "Delete",
-        danger: true,
-        toggleTrace: false,
-      };
-    }
-    if (pending.kind === "truncate-conversation") {
-      return {
-        title: "Truncate conversation?",
-        body: "Message contents will be shortened and marked [TRUNCATED by Debrix].",
-        confirm: "Truncate",
-        danger: false,
-        toggleTrace: false,
-      };
-    }
-    return {
-      title: "Delete conversation payloads?",
-      body: pending.deleteTrace
-        ? "Payloads and the trace skeleton (spans) will be removed."
-        : "Payloads will be removed; the span tree is kept.",
-      confirm: "Delete",
-      danger: true,
-      toggleTrace: true,
-    };
-  })();
+  const pendingCopy = pending ? memoryRetentionConfirmation(pending) : null;
 
   const agentCount = summary?.agents.length ?? 0;
 
@@ -578,9 +535,7 @@ export function MemoryPanel() {
               Delete everything?
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              Permanently removes all traces and conversation payloads from this
-              machine. Connection and mock settings are kept. This cannot be
-              undone.
+              {DELETE_EVERYTHING_CONFIRMATION}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button

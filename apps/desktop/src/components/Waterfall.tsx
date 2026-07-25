@@ -9,6 +9,7 @@ type Props = {
   onSelectSpan: (spanId: string) => void;
   /** When a trace is selected but has no spans. */
   hasSelectedTrace?: boolean;
+  mode?: "live" | "recorded";
 };
 
 function kindClass(kind: string | null | undefined): string {
@@ -31,6 +32,7 @@ export function Waterfall({
   selectedSpanId,
   onSelectSpan,
   hasSelectedTrace = false,
+  mode = "live",
 }: Props) {
   const rows = useMemo(() => {
     const roots = buildWaterfallTree(spans);
@@ -61,7 +63,14 @@ export function Waterfall({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="grid grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] gap-2 border-b border-border px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground">
-        <span>Span</span>
+        <span className="flex items-center gap-2">
+          Span
+          {mode === "recorded" ? (
+            <span className="rounded border border-border-strong bg-surface px-1.5 py-0.5 text-[9px] normal-case tracking-normal text-muted-foreground">
+              Recorded
+            </span>
+          ) : null}
+        </span>
         <span>Timeline</span>
         <span className="text-right">Dur</span>
       </div>
@@ -112,7 +121,9 @@ export function Waterfall({
                   </span>
                   {inFlight ? (
                     <span className="shrink-0 rounded bg-warning/20 px-1 py-0.5 text-[9px] uppercase tracking-wide text-warning-fg">
-                      in flight
+                      {mode === "recorded"
+                        ? "Incomplete at capture"
+                        : "in flight"}
                     </span>
                   ) : null}
                   {span.stub === "mock" ? (
@@ -132,14 +143,20 @@ export function Waterfall({
                       errored
                         ? "absolute top-0 h-full rounded bg-danger/80"
                         : inFlight
-                          ? "absolute top-0 h-full animate-pulse rounded bg-warning/70"
+                          ? mode === "recorded"
+                            ? "absolute top-0 h-full rounded bg-warning/70"
+                            : "absolute top-0 h-full animate-pulse rounded bg-warning/70"
                           : "absolute top-0 h-full rounded bg-accent/80"
                     }
                     style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
                   />
                 </div>
                 <span className="text-right font-mono text-xs text-muted-foreground">
-                  {inFlight ? "…" : formatDurationNs(duration)}
+                  {inFlight
+                    ? mode === "recorded"
+                      ? "—"
+                      : "…"
+                    : formatDurationNs(duration)}
                 </span>
               </button>
             </li>

@@ -1,5 +1,7 @@
 pub mod app_icon;
 pub mod db;
+mod failure_commands;
+pub mod failures;
 pub mod health;
 pub mod mcp;
 pub mod mocks;
@@ -14,6 +16,17 @@ use app_icon::AppIconPreference;
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
     ReplaySession, ReplayTapeEntry, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
+};
+use failure_commands::{desktop_failure_actor, ListFailuresCommandInput};
+use failures::{
+    CancelFailureReproductionInput, CreateExperimentPlanInput, CreateHypothesisInput,
+    CreateNoteInput, DeleteArtifactInput, DeleteResult, Failure, FailureDetail,
+    FailureExperimentPlan, FailureHypothesis, FailureId, FailureMutationResult, FailureNote,
+    FailurePayloadChunk, FailurePayloadChunkInput, FailureReproductionAttempt,
+    FailureReproductionPreview, FailureServiceError, ListFailuresPage,
+    PreviewFailureReproductionInput, PromoteTraceInput, PromoteTraceResult,
+    StartFailureReproductionInput, UpdateExperimentPlanInput, UpdateFailureInput,
+    UpdateHypothesisInput, UpdateNoteInput,
 };
 use health::{Health, HealthSnapshot};
 use mcp::{McpState, McpStatus};
@@ -339,7 +352,10 @@ fn delete_conversation_payloads(
     }
     let n = shas.len();
     let orphans = if delete_trace.unwrap_or(false) {
-        state.db.delete_trace(&trace_id).map_err(|e| e.to_string())?
+        state
+            .db
+            .delete_trace(&trace_id)
+            .map_err(|e| e.to_string())?
     } else {
         state
             .db
@@ -409,10 +425,14 @@ fn delete_all_data(state: tauri::State<'_, IngestState>) -> Result<MemoryOpResul
         if let Ok(Some(meta)) = state.db.get_payload_meta(sha) {
             bytes_before += meta.bytes;
         }
-        let _ = state.blobs.delete_file(sha);
     }
     let n = shas.len();
-    state.db.delete_everything().map_err(|e| e.to_string())?;
+    let deleted_shas = state.db.delete_everything().map_err(|e| e.to_string())?;
+    for sha in deleted_shas {
+        if let Err(error) = state.blobs.delete_file(&sha) {
+            eprintln!("[debrix/memory] deferred orphan cleanup: {error}");
+        }
+    }
     state.refresh_disk_stats();
     println!("[debrix/memory] delete everything payloads={n}");
     Ok(MemoryOpResult {
@@ -424,11 +444,7 @@ fn delete_all_data(state: tauri::State<'_, IngestState>) -> Result<MemoryOpResul
 }
 
 /// Returns true when content was shortened (hash/bytes changed).
-fn truncate_one_blob(
-    state: &IngestState,
-    sha: &str,
-    max_chars: usize,
-) -> Result<bool, String> {
+fn truncate_one_blob(state: &IngestState, sha: &str, max_chars: usize) -> Result<bool, String> {
     let meta = state
         .db
         .get_payload_meta(sha)
@@ -453,11 +469,13 @@ fn truncate_one_blob(
         .to_string_lossy()
         .to_string();
     if new_sha != sha {
-        state
+        let reclaim_old = state
             .db
             .replace_payload_sha(sha, &new_sha, &path, new_bytes as i64, original_bytes)
             .map_err(|e| e.to_string())?;
-        state.blobs.delete_file(sha)?;
+        if reclaim_old {
+            state.blobs.delete_file(sha)?;
+        }
     } else {
         state
             .db
@@ -653,13 +671,7 @@ fn set_ports(
     settings.mcp_port = mcp_port;
     save_settings(&ingest.data_dir, &settings)?;
     rebind_servers(
-        &ingest,
-        &mcp,
-        &ports,
-        &handles,
-        otlp_port,
-        mcp_port,
-        changed,
+        &ingest, &mcp, &ports, &handles, otlp_port, mcp_port, changed,
     );
     // Brief yield so bind tasks can update status before we snapshot.
     std::thread::sleep(std::time::Duration::from_millis(50));
@@ -688,13 +700,7 @@ fn find_free_ports(
     settings.mcp_port = mcp_port;
     save_settings(&ingest.data_dir, &settings)?;
     rebind_servers(
-        &ingest,
-        &mcp,
-        &ports,
-        &handles,
-        otlp_port,
-        mcp_port,
-        changed,
+        &ingest, &mcp, &ports, &handles, otlp_port, mcp_port, changed,
     );
     std::thread::sleep(std::time::Duration::from_millis(80));
     Ok(ports.snapshot())
@@ -713,6 +719,191 @@ fn set_trace_manual_failed(
     failed: bool,
 ) -> Result<bool, String> {
     services::traces::set_manual_failed(&state.db, &trace_id, failed)
+}
+
+#[tauri::command]
+fn promote_trace(
+    state: tauri::State<'_, IngestState>,
+    trace_id: String,
+    mark_failed_if_needed: bool,
+) -> Result<PromoteTraceResult, FailureServiceError> {
+    services::failures::promote_trace(
+        &state.db,
+        &state.blobs,
+        PromoteTraceInput {
+            trace_id,
+            mark_failed_if_needed,
+        },
+        desktop_failure_actor(),
+    )
+}
+
+#[tauri::command]
+fn get_failure_for_trace(
+    state: tauri::State<'_, IngestState>,
+    trace_id: String,
+) -> Result<Option<Failure>, FailureServiceError> {
+    services::failures::get_failure_for_trace(&state.db, &trace_id)
+}
+
+#[tauri::command]
+fn get_failure(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+) -> Result<FailureDetail, FailureServiceError> {
+    let failure_id = FailureId::parse(failure_id)?;
+    services::failures::get_failure(&state.db, &state.blobs, &failure_id)
+}
+
+#[tauri::command]
+fn get_failure_payload_chunk(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+    blob_ref: String,
+    offset: Option<u64>,
+    limit: Option<u64>,
+) -> Result<FailurePayloadChunk, FailureServiceError> {
+    services::failures::get_failure_payload_chunk(
+        &state.db,
+        &state.blobs,
+        FailurePayloadChunkInput {
+            failure_id: FailureId::parse(failure_id)?,
+            blob_ref,
+            offset,
+            limit,
+        },
+    )
+}
+
+#[tauri::command]
+fn list_failures(
+    state: tauri::State<'_, IngestState>,
+    input: ListFailuresCommandInput,
+) -> Result<ListFailuresPage, FailureServiceError> {
+    services::failures::list_failures(&state.db, input.into_domain()?)
+}
+
+#[tauri::command]
+fn update_failure(
+    state: tauri::State<'_, IngestState>,
+    input: UpdateFailureInput,
+) -> Result<FailureMutationResult<Failure>, FailureServiceError> {
+    services::failures::update_failure(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn create_failure_note(
+    state: tauri::State<'_, IngestState>,
+    input: CreateNoteInput,
+) -> Result<FailureMutationResult<FailureNote>, FailureServiceError> {
+    services::failures::create_note(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn update_failure_note(
+    state: tauri::State<'_, IngestState>,
+    input: UpdateNoteInput,
+) -> Result<FailureMutationResult<FailureNote>, FailureServiceError> {
+    services::failures::update_note(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn delete_failure_note(
+    state: tauri::State<'_, IngestState>,
+    input: DeleteArtifactInput,
+) -> Result<FailureMutationResult<DeleteResult>, FailureServiceError> {
+    services::failures::delete_note(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn create_failure_hypothesis(
+    state: tauri::State<'_, IngestState>,
+    input: CreateHypothesisInput,
+) -> Result<FailureMutationResult<FailureHypothesis>, FailureServiceError> {
+    services::failures::create_hypothesis(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn update_failure_hypothesis(
+    state: tauri::State<'_, IngestState>,
+    input: UpdateHypothesisInput,
+) -> Result<FailureMutationResult<FailureHypothesis>, FailureServiceError> {
+    services::failures::update_hypothesis(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn delete_failure_hypothesis(
+    state: tauri::State<'_, IngestState>,
+    input: DeleteArtifactInput,
+) -> Result<FailureMutationResult<DeleteResult>, FailureServiceError> {
+    services::failures::delete_hypothesis(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn create_failure_experiment_plan(
+    state: tauri::State<'_, IngestState>,
+    input: CreateExperimentPlanInput,
+) -> Result<FailureMutationResult<FailureExperimentPlan>, FailureServiceError> {
+    services::failures::create_experiment_plan(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn update_failure_experiment_plan(
+    state: tauri::State<'_, IngestState>,
+    input: UpdateExperimentPlanInput,
+) -> Result<FailureMutationResult<FailureExperimentPlan>, FailureServiceError> {
+    services::failures::update_experiment_plan(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn delete_failure_experiment_plan(
+    state: tauri::State<'_, IngestState>,
+    input: DeleteArtifactInput,
+) -> Result<FailureMutationResult<DeleteResult>, FailureServiceError> {
+    services::failures::delete_experiment_plan(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn preview_failure_reproduction(
+    state: tauri::State<'_, IngestState>,
+    input: PreviewFailureReproductionInput,
+) -> Result<FailureReproductionPreview, FailureServiceError> {
+    services::failures::preview_failure_reproduction(
+        &state.db,
+        &state.blobs,
+        &state.data_dir,
+        input,
+    )
+}
+
+#[tauri::command]
+fn start_failure_reproduction(
+    state: tauri::State<'_, IngestState>,
+    input: StartFailureReproductionInput,
+) -> Result<FailureReproductionAttempt, FailureServiceError> {
+    services::failures::start_failure_reproduction(
+        &state.db,
+        &state.blobs,
+        &state.data_dir,
+        input,
+        desktop_failure_actor(),
+    )
+}
+
+#[tauri::command]
+fn list_failure_reproductions(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+) -> Result<Vec<FailureReproductionAttempt>, FailureServiceError> {
+    services::failures::list_failure_reproductions(&state.db, &FailureId::parse(failure_id)?)
+}
+
+#[tauri::command]
+fn cancel_failure_reproduction(
+    state: tauri::State<'_, IngestState>,
+    input: CancelFailureReproductionInput,
+) -> Result<FailureReproductionAttempt, FailureServiceError> {
+    services::failures::cancel_failure_reproduction(&state.db, input, desktop_failure_actor())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -751,8 +942,16 @@ pub fn run() {
             println!("[debrix/db] opening {}", db_path.display());
             let db = Db::open(&db_path).map_err(|e| e.to_string())?;
             let payloads_dir = data_dir.join("payloads");
-            let blobs =
-                BlobStore::open(payloads_dir, DEFAULT_MAX_PAYLOAD_BYTES).map_err(|e| e.to_string())?;
+            let blobs = BlobStore::open(payloads_dir, DEFAULT_MAX_PAYLOAD_BYTES)
+                .map_err(|e| e.to_string())?;
+            let referenced_shas = db.list_all_payload_shas().map_err(|e| e.to_string())?;
+            match blobs.sweep_orphans(&referenced_shas) {
+                Ok(removed) if removed > 0 => {
+                    println!("[debrix/payloads] reclaimed {removed} orphan blob(s)")
+                }
+                Ok(_) => {}
+                Err(error) => eprintln!("[debrix/payloads] orphan sweep deferred: {error}"),
+            }
             let health = Health::new();
             let ingest = IngestState::new(db.clone(), blobs.clone(), health, data_dir.clone());
             // Ensure settings file exists with defaults
@@ -776,16 +975,11 @@ pub fn run() {
                 blobs,
                 health: ingest.health.clone(),
                 data_dir: data_dir.clone(),
-                app: app.handle().clone(),
+                app: Some(app.handle().clone()),
                 ports: ports.clone(),
             };
             app.manage(mcp.clone());
-            otlp::spawn_receiver(
-                ingest,
-                ports.clone(),
-                handles.clone(),
-                settings.otlp_port,
-            );
+            otlp::spawn_receiver(ingest, ports.clone(), handles.clone(), settings.otlp_port);
             mcp::spawn_server(mcp, ports, handles, settings.mcp_port);
             Ok(())
         })
@@ -834,6 +1028,25 @@ pub fn run() {
             find_free_ports,
             dismiss_ports_client_update,
             set_trace_manual_failed,
+            promote_trace,
+            get_failure_for_trace,
+            get_failure,
+            get_failure_payload_chunk,
+            list_failures,
+            update_failure,
+            create_failure_note,
+            update_failure_note,
+            delete_failure_note,
+            create_failure_hypothesis,
+            update_failure_hypothesis,
+            delete_failure_hypothesis,
+            create_failure_experiment_plan,
+            update_failure_experiment_plan,
+            delete_failure_experiment_plan,
+            preview_failure_reproduction,
+            start_failure_reproduction,
+            list_failure_reproductions,
+            cancel_failure_reproduction,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,11 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Check, Copy } from "lucide-react";
+import {
+  acceptFailurePayloadChunk,
+  beginFailurePayloadRequest,
+  initialFailurePayloadState,
+  rejectFailurePayloadRequest,
+} from "../lib/failurePayload";
+import {
+  coerceFailureServiceError,
+  presentFailureError,
+  presentUnknownFailureError,
+} from "../lib/failureUi";
 import { filterVisibleSpanAttributes } from "../lib/presentation";
 import { formatDurationNs } from "../lib/time";
 import {
   STATUS_ERROR,
   formatBytes,
+  type FailurePayloadChunk,
   type SpanDetail as SpanDetailData,
 } from "../lib/types";
 
@@ -22,7 +34,16 @@ type Props = {
   loading: boolean;
   onClose: () => void;
   onAddMock?: (prefill: AddMockFromSpan) => void;
+  evidenceMode?: "live" | "recorded";
+  payloadLoader?: (
+    blobRef: string,
+    offset: number,
+    limit: number,
+  ) => Promise<FailurePayloadChunk>;
+  onEvidenceError?: (error: unknown) => void;
 };
+
+const FAILURE_PAYLOAD_CHUNK_BYTES = 256 * 1024;
 
 const PRETTY_KEYS = new Set([
   "debrix.messages",
@@ -137,6 +158,9 @@ function PayloadSection({
   bytes,
   captureError,
   truncated,
+  evidenceMode,
+  payloadLoader,
+  onEvidenceError,
 }: {
   title: string;
   legacy?: string;
@@ -145,18 +169,34 @@ function PayloadSection({
   bytes?: string;
   captureError?: string;
   truncated?: string;
+  evidenceMode: "live" | "recorded";
+  payloadLoader?: Props["payloadLoader"];
+  onEvidenceError?: Props["onEvidenceError"];
 }) {
   const [full, setFull] = useState<string | null>(null);
   const [loadingFull, setLoadingFull] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [recorded, setRecorded] = useState(() =>
+    initialFailurePayloadState(blobRef ?? ""),
+  );
+  const requestId = useRef(0);
+  const recordedRequestInFlight = useRef(false);
 
   useEffect(() => {
     setFull(null);
     setLoadError(null);
+    requestId.current += 1;
+    recordedRequestInFlight.current = false;
+    setRecorded(initialFailurePayloadState(blobRef ?? ""));
   }, [blobRef, legacy, preview]);
 
-  // Prefer full blob, then legacy inline body, then preview.
+  // Recorded chunks and inline values are both from the frozen snapshot.
   const display =
+    (recorded.text
+      ? recorded.done
+        ? prettyValue("debrix.messages", recorded.text)
+        : recorded.text
+      : null) ??
     full ??
     (legacy
       ? prettyValue("debrix.messages", legacy)
@@ -164,12 +204,63 @@ function PayloadSection({
         ? prettyValue("debrix.messages.preview", preview)
         : null);
 
-  // Only fetch blob when we don't already have a full inline body (small payloads).
   const needsBlob =
-    Boolean(blobRef) && !full && (!legacy || truncated === "true");
+    Boolean(blobRef) &&
+    (evidenceMode === "recorded"
+      ? Boolean(payloadLoader) && !recorded.done
+      : !full && (!legacy || truncated === "true"));
 
   const loadFull = async () => {
     if (!blobRef) return;
+    if (evidenceMode === "recorded") {
+      if (
+        !payloadLoader ||
+        recorded.loading ||
+        recorded.done ||
+        recordedRequestInFlight.current
+      ) {
+        return;
+      }
+      const nextRequestId = ++requestId.current;
+      const offset = recorded.nextOffset;
+      recordedRequestInFlight.current = true;
+      setRecorded((current) =>
+        beginFailurePayloadRequest(current, nextRequestId),
+      );
+      try {
+        const chunk = await payloadLoader(
+          blobRef,
+          offset,
+          FAILURE_PAYLOAD_CHUNK_BYTES,
+        );
+        setRecorded((current) =>
+          acceptFailurePayloadChunk(current, nextRequestId, chunk),
+        );
+      } catch (error) {
+        if (requestId.current !== nextRequestId) return;
+        const structured = coerceFailureServiceError(error);
+        if (structured?.code === "EVIDENCE_CORRUPT") {
+          setRecorded(initialFailurePayloadState(blobRef));
+          onEvidenceError?.(structured);
+          return;
+        }
+        const presentation = structured
+          ? presentFailureError(structured)
+          : presentUnknownFailureError();
+        setRecorded((current) =>
+          rejectFailurePayloadRequest(
+            current,
+            nextRequestId,
+            presentation.message,
+          ),
+        );
+      } finally {
+        if (requestId.current === nextRequestId) {
+          recordedRequestInFlight.current = false;
+        }
+      }
+      return;
+    }
     setLoadingFull(true);
     setLoadError(null);
     try {
@@ -199,6 +290,14 @@ function PayloadSection({
             {formatBytes(Number(bytes) || 0)}
           </span>
         ) : null}
+        {evidenceMode === "recorded" && recorded.nextOffset > 0 ? (
+          <span className="text-[10px] text-muted-foreground">
+            Loaded {formatBytes(recorded.nextOffset)}
+            {recorded.totalBytes != null
+              ? ` of ${formatBytes(recorded.totalBytes)}`
+              : ""}
+          </span>
+        ) : null}
         {truncated === "true" ? (
           <span className="rounded border border-warning-border px-1.5 py-0.5 text-[10px] text-warning-fg">
             truncated
@@ -208,18 +307,28 @@ function PayloadSection({
           <button
             type="button"
             onClick={() => void loadFull()}
-            disabled={loadingFull}
+            disabled={loadingFull || recorded.loading}
             className="rounded border border-border-strong px-2 py-0.5 text-[11px] text-fg hover:border-ring disabled:opacity-50"
           >
-            {loadingFull ? "Loading…" : "Load full"}
+            {loadingFull || recorded.loading
+              ? "Loading…"
+              : evidenceMode === "recorded"
+                ? recorded.error
+                  ? "Retry"
+                  : recorded.nextOffset > 0
+                    ? "Load more"
+                    : "Load recorded payload"
+                : "Load full"}
           </button>
         ) : null}
       </div>
       {captureError ? (
         <p className="mb-2 text-xs text-warning-fg">Capture: {captureError}</p>
       ) : null}
-      {loadError ? (
-        <p className="mb-2 text-xs text-danger-fg">{loadError}</p>
+      {loadError || recorded.error ? (
+        <p className="mb-2 text-xs text-danger-fg">
+          {recorded.error ?? loadError}
+        </p>
       ) : null}
       {display ? (
         <pre className="max-h-[40vh] overflow-auto rounded bg-surface-deep p-3 font-mono text-xs text-fg whitespace-pre-wrap">
@@ -227,7 +336,12 @@ function PayloadSection({
         </pre>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Preview unavailable. {blobRef ? "Use Load full." : null}
+          Preview unavailable.{" "}
+          {blobRef
+            ? evidenceMode === "recorded"
+              ? "Load the recorded payload."
+              : "Use Load full."
+            : null}
         </p>
       )}
     </section>
@@ -265,7 +379,15 @@ function buildAddMockPrefill(
   };
 }
 
-export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
+export function SpanDetail({
+  detail,
+  loading,
+  onClose,
+  onAddMock,
+  evidenceMode = "live",
+  payloadLoader,
+  onEvidenceError,
+}: Props) {
   const [tab, setTab] = useState<"details" | "raw">("details");
 
   if (loading) {
@@ -322,12 +444,16 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
           <p className="mt-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">
             {span.debrixKind ?? "span"} · {statusLabel(span.statusCode)} ·{" "}
             {formatDurationNs(duration)}
+            {evidenceMode === "recorded" ? " · Recorded" : ""}
             {stub === "mock" ? " · mocked" : ""}
             {stub === "replay" ? " · replayed" : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {mockPrefill && onAddMock && stub == null ? (
+          {evidenceMode === "live" &&
+          mockPrefill &&
+          onAddMock &&
+          stub == null ? (
             <button
               type="button"
               onClick={() => onAddMock(mockPrefill)}
@@ -437,6 +563,9 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
               bytes={attr(attributes, "debrix.messages.bytes")}
               captureError={attr(attributes, "debrix.messages.capture_error")}
               truncated={attr(attributes, "debrix.messages.truncated")}
+              evidenceMode={evidenceMode}
+              payloadLoader={payloadLoader}
+              onEvidenceError={onEvidenceError}
             />
 
             <PayloadSection
@@ -447,6 +576,9 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
               bytes={attr(attributes, "debrix.response.bytes")}
               captureError={attr(attributes, "debrix.response.capture_error")}
               truncated={attr(attributes, "debrix.response.truncated")}
+              evidenceMode={evidenceMode}
+              payloadLoader={payloadLoader}
+              onEvidenceError={onEvidenceError}
             />
 
             <section className="mb-4">
@@ -457,8 +589,8 @@ export function SpanDetail({ detail, loading, onClose, onAddMock }: Props) {
                 <p className="text-sm text-muted-foreground">None</p>
               ) : (
                 <dl className="space-y-2">
-                  {otherAttrs.map((a) => (
-                    <div key={a.key}>
+                  {otherAttrs.map((a, index) => (
+                    <div key={`${a.ordinal ?? index}-${a.key}-${index}`}>
                       <dt className="font-mono text-[11px] text-muted-foreground">
                         {a.key}
                       </dt>
