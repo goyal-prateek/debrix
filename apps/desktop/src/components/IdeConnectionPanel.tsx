@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import {
   CLAUDE_PLUGIN_INSTALL,
   CODEX_PLUGIN_INSTALL,
@@ -11,9 +11,11 @@ import {
   cursorMcpInstallLinkForUrl,
 } from "../lib/mcpInstall";
 import {
+  hasPortProblem,
   mcpConfigJson,
   otlpConfigureSnippet,
   otlpEnvSnippet,
+  shouldShowPortRetry,
   type PortsStatus,
 } from "../lib/ports";
 
@@ -212,16 +214,12 @@ export function IdeConnectionPanel({
   };
 
   const mcpListening = status?.mcp.listening ?? false;
-  const portProblem = Boolean(
-    status?.otlp.busy ||
-    status?.mcp.busy ||
-    status?.otlp.lastError ||
-    status?.mcp.lastError,
-  );
   const portsDirty =
     status != null &&
     (otlpDraft !== String(status.otlp.port) ||
       mcpDraft !== String(status.mcp.port));
+  const portProblem = hasPortProblem(status);
+  const showPortRetry = shouldShowPortRetry(status, portsDirty);
 
   const portsSectionClass = portProblem
     ? "border-b border-danger-border bg-danger-bg px-4 py-3"
@@ -455,8 +453,8 @@ export function IdeConnectionPanel({
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Defaults are uncommon local ports to avoid clashes. If a port is
-            busy, change it or find free ones — then update your app endpoint
-            and reconnect MCP.
+            busy, free it and retry the binding, or choose different ports —
+            then update your app endpoint and reconnect MCP.
           </p>
 
           <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -490,6 +488,17 @@ export function IdeConnectionPanel({
             >
               Save &amp; rebind
             </button>
+            {showPortRetry ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void savePorts()}
+                className={`${softBtn} inline-flex items-center gap-1.5`}
+              >
+                <RefreshCw size={14} aria-hidden />
+                Retry binding
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={saving}

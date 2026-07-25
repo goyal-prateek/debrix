@@ -61,12 +61,7 @@ pub fn start(
     let mode = normalize_mode(mode)?;
     ensure_llm_allowed(data_dir, mode)?;
     let reader = blob_reader(blobs);
-    db.start_replay_session(
-        source_trace_id,
-        mode,
-        llm_enabled_span_ids,
-        Some(&reader),
-    )
+    db.start_replay_session(source_trace_id, mode, llm_enabled_span_ids, Some(&reader))
 }
 
 pub fn cancel(db: &Db, id: &str) -> Result<Option<ReplaySession>, String> {
@@ -74,10 +69,7 @@ pub fn cancel(db: &Db, id: &str) -> Result<Option<ReplaySession>, String> {
 }
 
 /// Cancel by id, or the current active session when `id` is None.
-pub fn cancel_active_or_id(
-    db: &Db,
-    id: Option<&str>,
-) -> Result<Option<ReplaySession>, String> {
+pub fn cancel_active_or_id(db: &Db, id: Option<&str>) -> Result<Option<ReplaySession>, String> {
     if let Some(id) = id.filter(|s| !s.is_empty()) {
         return cancel(db, id);
     }
@@ -107,11 +99,7 @@ pub fn trace_has_tape(db: &Db, trace_id: &str) -> Result<bool, String> {
     db.trace_has_replay_tape(trace_id)
 }
 
-pub fn trace_has_llm_tape(
-    db: &Db,
-    blobs: &BlobStore,
-    trace_id: &str,
-) -> Result<bool, String> {
+pub fn trace_has_llm_tape(db: &Db, blobs: &BlobStore, trace_id: &str) -> Result<bool, String> {
     let reader = blob_reader(blobs);
     db.trace_has_llm_replay_tape(trace_id, Some(&reader))
 }

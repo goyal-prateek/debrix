@@ -7,6 +7,7 @@ type BadgeTone =
   | "edited"
   | "live"
   | "failed"
+  | "warning"
   | "verified";
 
 const tones: Record<BadgeTone, string> = {
@@ -15,6 +16,7 @@ const tones: Record<BadgeTone, string> = {
   edited: "border-warning-border bg-edited text-edited-foreground",
   live: "border-live/40 bg-live/10 text-live-foreground",
   failed: "border-danger-border bg-danger-bg text-danger-fg",
+  warning: "border-warning-border bg-warning-bg text-warning-fg",
   verified: "border-verify/40 bg-success-bg text-success-fg",
 };
 

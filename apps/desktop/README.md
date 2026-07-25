@@ -2,7 +2,12 @@
 
 macOS Tauri + React app (proprietary).
 
-Receives OTLP/HTTP on `127.0.0.1:17418` (`POST /v1/traces`) and MCP on `:17419` by default (canonical: [`packages/ports.json`](../../packages/ports.json)). Ports are configurable in the IDE panel when busy. Persists into SQLite (`debrix.db` in the app data directory). Phase 1 Observe UI: trace list, nested waterfall, span detail (attributes / messages / errors), and basic filters.
+Receives OTLP/HTTP on `127.0.0.1:17418` (`POST /v1/traces`) and MCP on `:17419` by default (canonical: [`packages/ports.json`](../../packages/ports.json)). Ports are configurable in Connections when busy. Persists into SQLite (`debrix.db` in the app data directory).
+
+The desktop opens on the Failure Workspace: durable immutable evidence,
+investigation notebooks, activity provenance, and reproduction history. Traces
+remains the standalone run inbox and promotion source. Tool Mocks, Connections,
+Appearance, and Data & Capture remain independent workspaces.
 
 See Notion → Engineering → APIs → OTLP Contract (root `AGENTS.md`) and [examples/basic-agent](../../examples/basic-agent/).
 
@@ -26,4 +31,5 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
-See Notion → Product → Roadmap Phase 1 (Observe).
+See Notion → Product → Roadmap and Product → Architecture → Failure Workspace
+Domain Model.

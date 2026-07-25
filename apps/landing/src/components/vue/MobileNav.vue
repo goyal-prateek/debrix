@@ -5,6 +5,8 @@ import { Menu, X } from '@lucide/vue'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/body-scroll-lock'
 import { openWaitlistDialog } from '@/lib/waitlist-open'
 
+const debrixLogoSrc = debrixLogoLight.src
+
 defineProps<{
   links: readonly { label: string; href: string }[]
   ctaLabel: string
@@ -144,7 +146,7 @@ onUnmounted(() => {
             <div class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
               <a href="/" class="inline-flex items-center gap-2.5" aria-label="Debrix home" @click="close(false)">
                 <img
-                  :src="debrixLogoLight"
+                  :src="debrixLogoSrc"
                   alt=""
                   width="28"
                   height="28"

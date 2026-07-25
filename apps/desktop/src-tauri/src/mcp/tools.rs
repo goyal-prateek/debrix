@@ -5,15 +5,18 @@
 
 use std::sync::OnceLock;
 
+use chrono::{SecondsFormat, TimeZone, Utc};
 use serde_json::{json, Value};
 
 use crate::db::{FindSpansFilter, MockRuleUpsert, TraceListFilter};
+use crate::failures::FailureServiceError;
 use crate::semconv;
 use crate::services;
 use crate::services::status::AppSettingsPublic;
 
+use super::failure_tools;
 use super::schema;
-use super::time_util::{resolve_time_window, now_ns};
+use super::time_util::{now_ns, resolve_time_window};
 use super::{
     McpState, MCP_DEFAULT_LOOKBACK_SECS, MCP_FIND_SPANS_LIMIT, MCP_MAX_TRACES, MCP_QUERY_LIMIT,
 };
@@ -28,8 +31,48 @@ pub struct ToolContext<'a> {
     pub state: &'a McpState,
 }
 
+#[derive(Debug)]
+pub enum ToolError {
+    Message(String),
+    Failure(FailureServiceError),
+}
+
+impl ToolError {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Message(message) => message.clone(),
+            Self::Failure(error) => error.message.clone(),
+        }
+    }
+
+    pub fn structured_content(&self) -> Option<Value> {
+        match self {
+            Self::Message(_) => None,
+            Self::Failure(error) => Some(failure_tools::public_error(error)),
+        }
+    }
+}
+
+impl From<String> for ToolError {
+    fn from(value: String) -> Self {
+        Self::Message(value)
+    }
+}
+
+impl From<&str> for ToolError {
+    fn from(value: &str) -> Self {
+        Self::Message(value.to_owned())
+    }
+}
+
+impl From<FailureServiceError> for ToolError {
+    fn from(value: FailureServiceError) -> Self {
+        Self::Failure(value)
+    }
+}
+
 pub fn tool_defs() -> Vec<Value> {
-    vec![
+    let mut defs = vec![
         tool(
             "list_traces",
             "List recent Debrix agent traces with optional filters.",
@@ -279,7 +322,9 @@ pub fn tool_defs() -> Vec<Value> {
             "Disk / payload usage summary by agent (read-only).",
             json!({ "type": "object", "properties": {} }),
         ),
-    ]
+    ];
+    defs.extend(failure_tools::tool_defs());
+    defs
 }
 
 fn tool(name: &str, description: &str, input_schema: Value) -> Value {
@@ -290,40 +335,47 @@ fn tool(name: &str, description: &str, input_schema: Value) -> Value {
     })
 }
 
-pub fn call_tool(ctx: &ToolContext<'_>, name: &str, args: &Value) -> Result<Value, String> {
+pub fn call_tool(ctx: &ToolContext<'_>, name: &str, args: &Value) -> Result<Value, ToolError> {
+    if failure_tools::is_failure_tool(name) {
+        return failure_tools::call_tool(ctx, name, args);
+    }
     match name {
-        "list_traces" => list_traces(ctx, args),
-        "get_trace" => get_trace(ctx, args),
-        "get_latest_failed_trace" => get_latest_failed_trace(ctx, args),
-        "find_spans" => find_spans(ctx, args),
-        "get_span_messages" => get_span_messages(ctx, args),
-        "get_trace_link" => get_trace_link(ctx, args),
+        "list_traces" => list_traces(ctx, args).map_err(Into::into),
+        "get_trace" => get_trace(ctx, args).map_err(Into::into),
+        "get_latest_failed_trace" => get_latest_failed_trace(ctx, args).map_err(Into::into),
+        "find_spans" => find_spans(ctx, args).map_err(Into::into),
+        "get_span_messages" => get_span_messages(ctx, args).map_err(Into::into),
+        "get_trace_link" => get_trace_link(ctx, args).map_err(Into::into),
         "query_schema" => Ok(json!({ "handbook": schema::handbook() })),
-        "query" => query(ctx, args),
-        "get_status" => get_status(ctx),
-        "get_settings" => get_settings(ctx),
-        "mark_trace_failed" => mark_trace_failed(ctx, args),
-        "list_mocks" => list_mocks(ctx),
-        "upsert_mock" => upsert_mock(ctx, args),
-        "set_mock_enabled" => set_mock_enabled(ctx, args),
-        "delete_mock" => delete_mock(ctx, args),
-        "set_mocks_enabled" => set_mocks_enabled(ctx, args),
-        "discover_tools" => discover_tools(ctx, args),
-        "preview_replay" => preview_replay(ctx, args),
-        "start_replay" => start_replay(ctx, args),
-        "cancel_replay" => cancel_replay(ctx, args),
-        "get_replay_status" => get_replay_status(ctx),
-        "memory_summary" => memory_summary(ctx),
-        other => Err(format!("unknown tool: {other}")),
+        "query" => query(ctx, args).map_err(Into::into),
+        "get_status" => get_status(ctx).map_err(Into::into),
+        "get_settings" => get_settings(ctx).map_err(Into::into),
+        "mark_trace_failed" => mark_trace_failed(ctx, args).map_err(Into::into),
+        "list_mocks" => list_mocks(ctx).map_err(Into::into),
+        "upsert_mock" => upsert_mock(ctx, args).map_err(Into::into),
+        "set_mock_enabled" => set_mock_enabled(ctx, args).map_err(Into::into),
+        "delete_mock" => delete_mock(ctx, args).map_err(Into::into),
+        "set_mocks_enabled" => set_mocks_enabled(ctx, args).map_err(Into::into),
+        "discover_tools" => discover_tools(ctx, args).map_err(Into::into),
+        "preview_replay" => preview_replay(ctx, args).map_err(Into::into),
+        "start_replay" => start_replay(ctx, args).map_err(Into::into),
+        "cancel_replay" => cancel_replay(ctx, args).map_err(Into::into),
+        "get_replay_status" => get_replay_status(ctx).map_err(Into::into),
+        "memory_summary" => memory_summary(ctx).map_err(Into::into),
+        other => Err(ToolError::Message(format!("unknown tool: {other}"))),
     }
 }
 
 fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty())
+    args.get(key)
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
 }
 
 fn arg_i64(args: &Value, key: &str) -> Option<i64> {
-    args.get(key).and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|u| u as i64)))
+    args.get(key)
+        .and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|u| u as i64)))
 }
 
 fn arg_bool(args: &Value, key: &str) -> Option<bool> {
@@ -434,9 +486,8 @@ fn build_trace_detail(ctx: &ToolContext<'_>, trace_id: &str) -> Result<Value, St
             .map_err(|e| e.to_string())?;
         // Compact attributes: drop huge legacy message bodies from tree (use get_span_messages).
         if let Some(mut d) = detail {
-            d.attributes.retain(|a| {
-                a.key != semconv::attr::MESSAGES && a.key != semconv::attr::RESPONSE
-            });
+            d.attributes
+                .retain(|a| a.key != semconv::attr::MESSAGES && a.key != semconv::attr::RESPONSE);
             details.push(d);
         }
     }
@@ -605,14 +656,46 @@ fn get_trace_link(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> 
     if spans.is_empty() {
         return Err(format!("trace not found: {trace_id}"));
     }
-    ctx.state.emit_select_trace(trace_id);
+    let trace_start_ns = spans
+        .iter()
+        .map(|span| span.start_time_unix_nano)
+        .min()
+        .ok_or_else(|| format!("trace has no timestamp: {trace_id}"))?;
+    let (since, until) = trace_link_window(trace_start_ns)?;
+    ctx.state.emit_select_trace(trace_id, &since, &until);
     Ok(json!({
         "trace_id": trace_id,
-        "uri": format!("debrix://trace/{trace_id}"),
+        "uri": trace_deep_link(trace_id, &since, &until),
+        "since": since,
+        "until": until,
         "hint": "Open the uri (debrix://trace/…) to focus Debrix on this trace. If the app is already running, it was selected via MCP.",
         "mcp_url": ctx.state.snapshot().url,
         "selected_at_ns": now_ns(),
     }))
+}
+
+fn trace_deep_link(trace_id: &str, since: &str, until: &str) -> String {
+    let encoded_since = since.replace(':', "%3A");
+    let encoded_until = until.replace(':', "%3A");
+    format!("debrix://trace/{trace_id}?since={encoded_since}&until={encoded_until}")
+}
+
+fn trace_link_window(trace_start_ns: i64) -> Result<(String, String), String> {
+    const HALF_WINDOW_NS: i64 = 30 * 60 * 1_000_000_000;
+
+    let format_ns = |value: i64| {
+        let seconds = value.div_euclid(1_000_000_000);
+        let nanos = value.rem_euclid(1_000_000_000) as u32;
+        Utc.timestamp_opt(seconds, nanos)
+            .single()
+            .map(|timestamp| timestamp.to_rfc3339_opts(SecondsFormat::Millis, true))
+            .ok_or_else(|| "trace timestamp is outside the supported range".to_string())
+    };
+
+    Ok((
+        format_ns(trace_start_ns.saturating_sub(HALF_WINDOW_NS))?,
+        format_ns(trace_start_ns.saturating_add(HALF_WINDOW_NS))?,
+    ))
 }
 
 fn query(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
@@ -765,7 +848,18 @@ fn cancel_replay(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, String> {
 
 fn get_replay_status(ctx: &ToolContext<'_>) -> Result<Value, String> {
     let session = services::replay::status(&ctx.state.db)?;
-    Ok(json!({ "session": session }))
+    if let Some(active) = session
+        .as_ref()
+        .filter(|active| active.failure_id.is_some())
+    {
+        return Ok(json!({
+            "session": active,
+            "scope": "failure",
+            "failure_id": active.failure_id,
+            "hint": "This session belongs to a Failure. Use list_failure_reproductions or cancel_failure_reproduction with its Failure id."
+        }));
+    }
+    Ok(json!({ "session": session, "scope": "standalone" }))
 }
 
 fn memory_summary(ctx: &ToolContext<'_>) -> Result<Value, String> {
@@ -819,7 +913,7 @@ fn json_field_to_string(args: &Value, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::tool_defs;
+    use super::{tool_defs, trace_deep_link, trace_link_window};
 
     #[test]
     fn tool_catalog_has_no_capture_policy_mutation() {
@@ -829,5 +923,32 @@ mod tests {
             .collect::<Vec<_>>();
 
         assert!(!names.iter().any(|name| name == "set_capture_policy"));
+        assert!(names.iter().any(|name| name == "list_failures"));
+        assert!(names.iter().any(|name| name == "get_failure"));
+        assert!(names
+            .iter()
+            .any(|name| name == "start_failure_reproduction"));
+        assert!(!names.iter().any(|name| name == "delete_failure"));
+        assert!(!names.iter().any(|name| name == "delete_failure_artifact"));
+    }
+
+    #[test]
+    fn trace_link_window_is_one_hour_centered_on_trace_start() {
+        let (since, until) = trace_link_window(1_784_770_891_000_000_000).unwrap();
+
+        assert_eq!(since, "2026-07-23T01:11:31.000Z");
+        assert_eq!(until, "2026-07-23T02:11:31.000Z");
+    }
+
+    #[test]
+    fn trace_deep_link_includes_the_time_window() {
+        assert_eq!(
+            trace_deep_link(
+                "abc123",
+                "2026-07-23T01:11:31.000Z",
+                "2026-07-23T02:11:31.000Z",
+            ),
+            "debrix://trace/abc123?since=2026-07-23T01%3A11%3A31.000Z&until=2026-07-23T02%3A11%3A31.000Z",
+        );
     }
 }

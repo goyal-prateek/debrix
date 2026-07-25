@@ -8,10 +8,11 @@ import {
 describe("application view shortcuts", () => {
   it("follows the visible navigation order", () => {
     expect(APP_VIEW_SHORTCUTS).toEqual([
-      { key: "1", label: "⌘1", view: "observe" },
-      { key: "2", label: "⌘2", view: "mocks" },
-      { key: "3", label: "⌘3", view: "ide" },
-      { key: "4", label: "⌘4", view: "memory" },
+      { key: "1", label: "⌘1", view: "failures" },
+      { key: "2", label: "⌘2", view: "observe" },
+      { key: "3", label: "⌘3", view: "mocks" },
+      { key: "4", label: "⌘4", view: "ide" },
+      { key: "5", label: "⌘5", view: "memory" },
     ]);
   });
 
@@ -21,7 +22,7 @@ describe("application view shortcuts", () => {
       expect(shortcutLabelForView(shortcut.view)).toBe(shortcut.label);
     }
 
-    expect(viewForShortcutKey("5")).toBeNull();
+    expect(viewForShortcutKey("6")).toBeNull();
     expect(shortcutLabelForView("appearance")).toBeUndefined();
   });
 });

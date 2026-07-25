@@ -1,10 +1,10 @@
 # basic-agent
 
-Polished Phase 1 demo agent for Debrix Observe.
+Polished local demo agent for Debrix Traces and the Failure Workspace.
 
 Uses `@trace_agent` / `@trace_tool`, a shared `complete()` helper with
 `record_messages` / `record_response`, and an intentional failure path for
-failed-trace demos (Phase 2 MCP).
+failed-trace promotion, notebook, and reproduction demos.
 
 ## Prerequisites
 
@@ -62,7 +62,21 @@ Produces a trace with ERROR status (bad `lookup` topic):
 uv run python fail_run.py
 ```
 
-In Debrix, enable **Failed only** to filter to this run.
+In Debrix, open **Traces** (⌘2), enable **Failed only**, and promote the run
+to a durable Failure.
+
+## Replayable error result
+
+Produces an ERROR trace after a tool output has been recorded, so it can prove
+that tape exhaustion means a completed reproduction even when the result trace
+is errored:
+
+```bash
+uv run python replay_error_run.py
+```
+
+Promote the first run, arm a Tools-only reproduction, then run the same command
+again. The attempt should finish **Completed**, never Failed or Verified.
 
 ## Sub-agents
 
@@ -80,7 +94,7 @@ is required.
 
 ## Tool Mocker chaos (Phase 3)
 
-1. In Debrix → **Tool Mocks** (⌘4): mock `lookup` with match args `{"topic":"otlp"}`, mode **Timeout**
+1. In Debrix → **Tool Mocks** (⌘3): mock `lookup` with match args `{"topic":"otlp"}`, mode **Timeout**
 2. Run:
 
 ```bash
@@ -109,4 +123,4 @@ uv run python briefing_run.py
 | `src/basic_agent/failing.py` | Intentional tool-crash agent |
 | `src/basic_agent/subagents.py` | Coordinator with two instrumented sub-agents |
 | `src/basic_agent/briefing.py` | Product briefing agent (live LLM) |
-| `run.py` / `fail_run.py` / `subagents_run.py` / `briefing_run.py` / `mock_chaos_run.py` | CLI entrypoints |
+| `run.py` / `fail_run.py` / `replay_error_run.py` / `subagents_run.py` / `briefing_run.py` / `mock_chaos_run.py` | CLI entrypoints |

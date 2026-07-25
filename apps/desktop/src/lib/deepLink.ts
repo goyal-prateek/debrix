@@ -1,12 +1,26 @@
+import { isFailureId } from "./failureUi";
+import { parseTraceTimeWindow, type TraceTimeWindow } from "./traceFocus";
+import type { FailureWorkspaceView } from "../app/router";
+
 /** Debrix custom-scheme deep links, e.g. `debrix://trace/<trace_id>`. */
 
 export type DebrixDeepLink =
-  | { kind: "trace"; traceId: string }
-  | { kind: "failure"; failureId: string }
+  | ({ kind: "trace"; traceId: string } & Partial<TraceTimeWindow>)
+  | {
+      kind: "failure";
+      failureId: string;
+      failureView: FailureWorkspaceView;
+    }
   | { kind: "unknown"; raw: string };
 
 const TRACE_ID_RE = /^[a-fA-F0-9]{16,64}$/;
-const FAILURE_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+
+function failureView(url: URL): FailureWorkspaceView {
+  const requested = url.searchParams.get("view");
+  return requested === "notebook" || requested === "reproductions"
+    ? requested
+    : "evidence";
+}
 
 /**
  * Parse a Debrix deep-link URL.
@@ -35,33 +49,51 @@ export function parseDebrixDeepLink(raw: string): DebrixDeepLink {
     if (host === "trace" && segments.length >= 1) {
       const traceId = segments[0];
       if (TRACE_ID_RE.test(traceId)) {
-        return { kind: "trace", traceId: traceId.toLowerCase() };
+        const window = parseTraceTimeWindow(
+          url.searchParams.get("since"),
+          url.searchParams.get("until"),
+        );
+        return {
+          kind: "trace",
+          traceId: traceId.toLowerCase(),
+          ...(window ?? {}),
+        };
       }
     }
 
     if (host === "failure" && segments.length >= 1) {
       const failureId = segments[0];
-      if (FAILURE_ID_RE.test(failureId)) {
-        return { kind: "failure", failureId };
+      if (isFailureId(failureId)) {
+        return { kind: "failure", failureId, failureView: failureView(url) };
       }
     }
 
     // debrix:///trace/<id> → host empty, path=/trace/<id>
-    if ((host === "" || host === "localhost") && segments[0]?.toLowerCase() === "trace") {
+    if (
+      (host === "" || host === "localhost") &&
+      segments[0]?.toLowerCase() === "trace"
+    ) {
       const traceId = segments[1];
       if (traceId && TRACE_ID_RE.test(traceId)) {
-        return { kind: "trace", traceId: traceId.toLowerCase() };
+        const window = parseTraceTimeWindow(
+          url.searchParams.get("since"),
+          url.searchParams.get("until"),
+        );
+        return {
+          kind: "trace",
+          traceId: traceId.toLowerCase(),
+          ...(window ?? {}),
+        };
       }
     }
-
 
     if (
       (host === "" || host === "localhost") &&
       segments[0]?.toLowerCase() === "failure"
     ) {
       const failureId = segments[1];
-      if (failureId && FAILURE_ID_RE.test(failureId)) {
-        return { kind: "failure", failureId };
+      if (failureId && isFailureId(failureId)) {
+        return { kind: "failure", failureId, failureView: failureView(url) };
       }
     }
 
@@ -71,10 +103,19 @@ export function parseDebrixDeepLink(raw: string): DebrixDeepLink {
   }
 }
 
-export function traceDeepLink(traceId: string): string {
-  return `debrix://trace/${traceId}`;
+export function traceDeepLink(traceId: string, window?: TraceTimeWindow): string {
+  const base = `debrix://trace/${traceId}`;
+  if (!window) return base;
+  const params = new URLSearchParams(window);
+  return `${base}?${params}`;
 }
 
-export function failureDeepLink(failureId: string): string {
-  return `debrix://failure/${failureId}`;
+export function failureDeepLink(
+  failureId: string,
+  view: FailureWorkspaceView = "evidence",
+): string {
+  const base = `debrix://failure/${failureId}`;
+  return view === "notebook" || view === "reproductions"
+    ? `${base}?view=${view}`
+    : base;
 }

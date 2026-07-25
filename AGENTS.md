@@ -30,9 +30,29 @@ page conflicts with the thesis, update the KB page — or revise the thesis
 deliberately. Do not dump old local markdown into Notion; synthesize into the
 right page.
 
+### Decision precedence and freshness
+
+Notion is the durable source of truth, but implementation context is
+freshness-aware. Before planning or implementing a scoped phase, read these
+together in this order:
+
+1. The latest explicit user decisions and approved plan in the active chat.
+2. The active Working Doc, delivery tracker, RFC, and sub-phase plan linked to
+   the work.
+3. The Product Thesis and derived Knowledge Base pages as the strategic
+   baseline and broader constraint set.
+
+A newer deliberate decision in the chat or active plan takes precedence for
+its stated scope. Do not silently replace it with older canonical wording.
+Capture the decision in the relevant Working Doc/RFC, then reconcile the
+Knowledge Base so Notion becomes current durable truth. Newer scoped decisions
+do not implicitly override unrelated product constraints.
+
 When you need product/design context, **fetch the matching Notion page via the
-Notion MCP** before inventing or copying from memory. For strategy questions,
-start with the Product Thesis, then the specific KB page.
+Notion MCP** and read the active chat/approved plan plus linked planning pages
+before inventing or copying from memory. For strategy questions, use the
+Product Thesis and specific KB page as the baseline, then apply newer deliberate
+decisions from the active planning chain.
 
 ### Structure
 
@@ -48,7 +68,8 @@ Debrix
 │   │   │   └── Deterministic Replay
 │   │   ├── SDK
 │   │   ├── Architecture
-│   │   │   └── Semantic Model
+│   │   │   ├── Semantic Model
+│   │   │   └── Failure Workspace Domain Model
 │   │   ├── Roadmap
 │   │   └── FAQs
 │   │
@@ -79,7 +100,8 @@ Debrix
     │   └── Product Thesis — Interactive Debugger
     ├── Experiments
     ├── Meeting Notes
-    └── Launch Plans
+    ├── Launch Plans
+    └── Deferred Scope Register
 ```
 
 ### Where to look (quick map)
@@ -87,11 +109,14 @@ Debrix
 | Need | Notion path |
 | ---- | ----------- |
 | Canonical thesis / strategy | Working Docs → Research → Product Thesis |
+| Current scoped decisions | Active chat + approved plan + linked Working Docs / RFCs |
+| Deferred scope / decisions | Working Docs → Deferred Scope Register |
 | One-liner / GTM / anti-messages | Knowledge Base → Product → Positioning (also Brand → Messaging) |
 | Full product idea & workflow | Knowledge Base → Product → Features |
 | Strategy / moats | Knowledge Base → Product → Vision |
 | Build order / FW versions / Gate | Knowledge Base → Product → Roadmap |
 | MVP system shape | Knowledge Base → Product → Architecture |
+| Failure aggregate / immutable evidence | Knowledge Base → Product → Architecture → Failure Workspace Domain Model |
 | Span kinds / `debrix.*` attrs | Knowledge Base → Product → Architecture → Semantic Model |
 | SDK layering | Knowledge Base → Product → SDK |
 | OTLP wire contract | Knowledge Base → Engineering → APIs → OTLP Contract |
@@ -107,6 +132,35 @@ Debrix
 2. Do **not** recreate a local `docs/` tree for product specs.
 3. When a Working Doc is finalized, promote it into the Knowledge Base.
 4. Never mirror private Notion content into public `debrix-plugin` skills.
+
+### Deferral protocol
+
+Use the [Deferred Scope Register](https://app.notion.com/p/cfda446d09574370ac248d48a99bf93e)
+for deliberate scope exclusions, postponed decisions, and cross-version work
+that could otherwise be forgotten. Do not duplicate ordinary work that is
+already sequenced in a later sub-phase unless the active plan explicitly
+defers or excludes it.
+
+When making a deferral, create or update its register row immediately with:
+
+- What is deferred and where it was deferred from.
+- Planned pickup stage and mandatory next review gate.
+- Reason, impact, dependencies, and concrete pickup criteria.
+- Source and destination links plus any constraints or comments.
+- Status and last-reviewed date; append dated review history in the row page.
+
+Before marking **any product version** complete, query every open row (`Deferred`
+or `Review now`) and decide one of the following for each item:
+
+1. **Pick up:** set `Picked up`, link the destination plan, and add the work to
+   that plan's scope and completion gates.
+2. **Carry forward:** keep `Deferred`, update planned pickup, next review gate,
+   last-reviewed date, and append the rationale to review history.
+3. **Drop:** set `Dropped` and record why it is no longer wanted.
+
+The version-completion milestone must link the register and summarize the
+review. Do not mark the version complete until every open item has a documented
+disposition for that gate.
 
 ## Public surface rules (critical)
 
@@ -151,6 +205,214 @@ artifacts, third-party agents only need:
 
 ## Decision log
 
+### 2026-07-26 — FW v1 Failure Workspace is complete
+
+**Context:** FW1.0–FW1.7 established durable Failure identity, immutable
+evidence, the investigation notebook, reproduction history, and desktop/MCP
+parity. FW1.8 finishes the navigation cutover and automated v1 quality gate
+without treating automation as a substitute for full-app acceptance.
+
+**Decision:** With no explicit valid destination, the desktop opens bare
+`#/failures`; unknown routes recover there with history replacement. Explicit
+trace and Failure hashes and both custom-link forms continue to win. The shell
+owns the single main-content landmark and keyboard-visible **Skip to
+workspace** control, while Failure routes continue to stop trace polling.
+Agent/conversation cleanup must disclose that promoted snapshots and pinned
+evidence remain preserved. Delete Everything must disclose that Failures,
+notebooks, activity, reproduction history, traces, and payloads are removed
+while connection and mock settings remain.
+
+FW1.8 adds no individual Failure hard-delete UI and introduces no later-phase
+concepts. Repository-wide formatting, all-target, strict-Clippy, library,
+desktop, SDK, plugin, and diff checks passed before manual acceptance. The user
+completed the full-app checklist on 26 July 2026; FW1.8 is Done, FW v1 is 9/9,
+and Checkpoint D is complete. The next product-planning task is **Plan FW v2 —
+Controlled Branches**.
+
+### 2026-07-26 — Failure MCP parity uses the shared durable aggregate
+
+**Context:** IDE agents could inspect mutable traces and manage standalone
+replay, but they could not reopen a durable Failure, inspect its frozen
+evidence, maintain investigation context, or manage a Failure-owned
+reproduction after restart.
+
+**Decision:** FW1.7 exposes the shipped Failure Workspace through the same
+shared services used by the desktop. Public MCP arguments and response fields
+are snake_case; activity `before`/`after` values retain canonical camelCase.
+Failure errors remain structured and sanitized. MCP mutations always attribute
+the trusted `{ kind: "ide_agent", label: "IDE agent" }` actor, fail-closed
+promotion never marks a trace implicitly, and optimistic concurrency remains
+mandatory.
+
+The public boundary provides list/detail, layered frozen span and pinned-payload
+reads, return-and-focus links, Failure and artifact create/edit operations, and
+the full snapshot-backed reproduction lifecycle. Artifact deletion and Failure
+hard deletion remain desktop-only. Standalone replay cannot cancel a
+Failure-owned session. Public plugin copy must use bounded language such as
+“hypothesis” and “reproduction completed,” and must not imply root cause,
+verification, regression safety, or outcome satisfaction. Traces remains the
+startup route until the FW1.8 cutover.
+
+### 2026-07-22 — Deferred scope has a shared register and completion gate
+
+**Context:** Deferred work was spread across roadmap sections, scope fences,
+RFC assumptions, and chat decisions. Items could be intentionally excluded from
+one version and then disappear from later planning.
+
+**Decision:** Working Docs → Deferred Scope Register is the durable ledger for
+deliberate deferrals. Record each deferral when it is made, including pickup
+stage, review gate, rationale, dependencies, criteria, links, and comments.
+Before completing any product version, review every open item and either pick
+it up, carry it forward with a new gate and dated rationale, or drop it with a
+reason. The version cannot be marked complete until that review is documented
+in its milestone.
+
+### 2026-07-22 — Failures freeze normalized snapshots and pin payload blobs
+
+**Context:** OTLP ingestion upserts mutable trace/span rows, while normal trace,
+agent, and conversation cleanup can remove or truncate trace-owned payloads. A
+durable Failure cannot rely on those mutable rows without silently changing or
+losing its original evidence.
+
+**Decision:** Promoting a failed trace creates one idempotent Failure with a
+normalized, immutable evidence snapshot and a canonical SHA-256 digest. The
+snapshot copies trace, span, attribute, and event rows, while Failure-owned pins
+retain the existing content-addressed payload blobs. Trace cleanup and payload
+truncation preserve pinned evidence through copy-on-write; individual Failure
+deletion removes its snapshot and pins without deleting the source trace, and a
+blob is reclaimed only when neither a trace nor another Failure references it.
+The full SQL, lifecycle, service, error, and future outcome-contract rules live
+in Notion → Product → Architecture → Failure Workspace Domain Model and its
+accepted FW1.0 RFC. FW v1 exposes outcome-contract state only as “Not defined”;
+authoring, validators, Verified/Fixed, and regressions remain FW v3.
+
+### 2026-07-22 — Desktop Failure promotion is confirmed and atomic
+
+**Context:** Traces remain mutable working telemetry, while promoting one
+creates a durable Failure and freezes evidence. OTel-OK traces also need an
+explicit failure signal before the Failure contract accepts them.
+
+**Decision:** A selected trace with no source-linked Failure always offers
+**Promote to Failure** behind a warning dialog. Confirming passes
+`markFailedIfNeeded: true`; for an unmarked OTel-OK trace, the desktop marks
+`manual_failed` and creates the Failure in the same `BEGIN IMMEDIATE`
+transaction, so validation or evidence failure rolls both changes back.
+Existing source-linked Failures open immediately without a warning or writes.
+FW1.2 activates strict `failure_<lowercase-crockford-ulid>` hash routes and both
+`debrix://failure/<id>` URL forms, but the sidebar and Failure inbox remain
+gated on FW1.3.
+
+### 2026-07-23 — Trace links open a stable focused query
+
+**Context:** Selecting a trace from a URL while Live polling remained active
+left unrelated traces in the inbox and allowed the surrounding result set to
+change underneath the linked trace. Logfire's link behavior demonstrated a
+clearer inspection context.
+
+**Decision:** Opening a trace through its hash route, custom `debrix://trace/`
+link, external select event, or a Failure source link activates the exact SQL
+predicate `trace_id = '<id>'`, pauses Live refresh, clears competing trace
+filters, and sets a one-hour custom window centered on the trace start. Trace
+hashes and custom links carry the window as RFC3339 `since` and `until` query
+parameters; legacy links without them derive the same window from stored trace
+evidence and replace the hash with its timestamped form. The SQL query remains
+visible and removable. Selecting a row already in Traces preserves the user's
+current filters and Live state while keeping its route shareable with the same
+time parameters.
+
+### 2026-07-23 — Failure inbox ships before the default-route cutover
+
+**Context:** FW1.2 made individual Failures reopenable, but durable
+investigations still disappeared from ordinary navigation after restart. The
+older design staging held the sidebar entry until the full Failure workflow was
+complete, which prevented FW1.3 from proving discovery and route cohesion.
+
+**Decision:** FW1.3 makes **Failures** the first sidebar destination while
+keeping Traces as the startup/default route until FW1.8. Shortcuts follow the
+visible order: Failures, Traces, Tool Mocks, Connections, then Data & Capture.
+The inbox defaults to Investigating + Paused, keeps status/owner filters
+session-local, uses cursor pagination without polling, and lets direct Failure
+links minimally broaden those filters. Explicit row choices push history;
+automatic newest/filter selection replaces it. Desktop uses a split
+list/receipt workspace, while narrow widths and 200% zoom use a one-pane receipt
+with an accessible **Browse Failures** drawer. The FW1.2 receipt remains
+read-only; immutable evidence inspection, notebook mutations, reproduction
+history, and MCP access stay in their sequenced later phases.
+
+### 2026-07-25 — Failure evidence reads only the immutable snapshot
+
+**Context:** A promoted Failure must remain trustworthy after source-trace
+re-ingestion, truncation, or deletion. Reusing live trace queries or the generic
+payload reader inside the Failure workspace would silently cross that
+immutability boundary.
+
+**Decision:** FW1.4 renders trace timing, waterfall rows, attributes, events,
+and Raw span records only from the validated `FailureDetail.snapshot`.
+Recorded evidence never falls back to mutable trace rows, timeline buckets, or
+polling. The Original investigation rail is explicitly **Recorded** with
+neutral provenance styling and no mutation, mock, replay, branch, or
+verification action.
+
+Pinned payload bodies use the private read-only
+`get_failure_payload_chunk` service/Tauri path. It requires a payload SHA owned
+by the selected Failure, revalidates pin and blob byte/hash integrity, and
+returns bounded UTF-8-safe chunks. An integrity failure blocks the entire
+evidence workspace instead of rendering partially trusted content. This
+command is not an SDK, plugin, or public MCP surface.
+
+### 2026-07-25 — Failure notebooks autosave versioned Markdown with exact provenance
+
+**Context:** Immutable evidence explains what was captured, but an investigation
+also needs durable mutable reasoning that survives restart without silently
+overwriting concurrent desktop work.
+
+**Decision:** FW1.5 adds reloadable Evidence / Notebook views, with
+`?view=notebook` as the canonical notebook query. Failure title and owner share
+one serialized autosave queue, while each note, hypothesis, and experiment plan
+uses its own optimistic-concurrency queue. Valid edits save after roughly 700 ms
+or on blur; pending writes flush before navigation or window close, and invalid
+or failed writes block the transition with Retry/Revert controls. Version
+conflicts always preserve the local draft and require an explicit **Use latest**
+or **Save my edit** choice. Background autosave never changes an active artifact
+editor into preview mode: newly created notes, hypotheses, and experiment plans
+remain editable after persistence until the user chooses **Done**. An untouched
+blank draft may still be discarded when abandoned.
+
+Artifact text remains normalized Markdown source in the existing versioned
+records. Notebook previews render safe CommonMark/GFM without raw HTML, remote
+images, or interactive task-list controls; HTTP(S) links open externally only
+after user activation. Activity remains append-only, presents the trusted actor
+and exact sequence/subject metadata, and exposes the complete unrendered
+before/after values, including deleted content. Dismissed Failures remain
+editable. These commands stay private to Tauri; FW1.5 adds no SDK, plugin, or
+MCP surface.
+
+### 2026-07-25 — Failure reproductions replay only frozen evidence
+
+**Context:** A durable Failure must remain reproducible after its mutable source
+trace is re-ingested or deleted, and result association must never guess which
+concurrent trace consumed a replay tape.
+
+**Decision:** FW1.6 adds durable Failure-owned reproduction attempts with the
+explicit lifecycle Armed → Running → Completed, Cancelled, or Failed.
+Completion means only that the frozen tape was consumed; an errored result trace
+is still Completed and no reproduction implies a branch, fix, verification, or
+regression. Starting builds the tape exclusively from the validated immutable
+snapshot and Failure-pinned blobs, works while the Failure is Dismissed or its
+source trace is gone, advances `lastActivityAt` without incrementing
+`Failure.version`, and records every lifecycle transition in append-only
+activity.
+
+Failure-linked mock-resolution requests carry the current lowercase OTel trace
+ID from `debrix-sdk`. The first valid consuming trace binds the attempt; other
+trace IDs pass through, and older SDK requests without a trace ID fail the
+attempt with upgrade guidance instead of using the standalone replay heuristic.
+The result link survives mutable trace deletion, while availability controls
+navigation. One app-level replay controller enforces the existing single global
+active replay. The Reproductions tab and its Tauri operations remain private;
+public replay MCP tools continue to cover standalone trace replay only, and
+Failure MCP parity remains FW1.7.
+
 ### 2026-07-22 — Full local capture is the only capture mode
 
 **Context:** Preview/Off settings did not apply to replay attributes, so the
@@ -193,14 +455,13 @@ means recorded, amber means edited/diagnostic, blue means live, and red means
 failed; text labels remain mandatory.
 
 The desktop shell uses hash routes and a collapsible labelled sidebar for
-Traces, Tool Mocks, Connections, Appearance, and Data & Capture. At narrow
-desktop widths the sidebar collapses and evidence opens in a drawer. Keep
-Failures absent from navigation until FW-v1 promotion, persistence, navigation,
-and investigation history are functional; then make Failures the default and
-use “Promote to Failure” as the Traces bridge. The landing layout and messaging
-remain unchanged, but its investigation demo uses the same provenance and
-status tokens. The authoritative detail lives in Notion → Brand → Design
-System.
+Failures, Traces, Tool Mocks, Connections, Appearance, and Data & Capture. At
+narrow desktop widths the sidebar collapses and evidence opens in a drawer.
+Failures entered navigation with the FW1.3 inbox and became the startup/default
+destination in FW1.8; “Promote to Failure” remains the bridge from the
+standalone Traces run inbox. The landing layout and messaging remain unchanged,
+but its investigation demo uses the same provenance and status tokens. The
+authoritative detail lives in Notion → Brand → Design System.
 
 ### 2026-07-21 — Gate-ready landing tells the complete Failure → Fix story
 
@@ -292,7 +553,7 @@ debugger for AI agents.”** North-star phrase: **“From production failure to
 verified fix in minutes.”** Do not lead with “AI observability platform.”
 Shareable docs: Notion → Product → Positioning and Features. Roadmap adds
 Phase 7 Interactive/span-level replay as the research-backed differentiator
-after Failure-to-Eval + early access.
+after Failure Workspace + early access.
 
 ### 2026-07-20 — Early access Gate before desktop binary
 

@@ -21,9 +21,8 @@ use opentelemetry_proto::tonic::collector::trace::v1::{
 use prost::Message;
 use tokio::net::TcpListener;
 
-use crate::db::Db;
+use crate::db::{Db, PayloadUpsert, ReplayConsume};
 use crate::health::Health;
-use crate::db::ReplayConsume;
 use crate::mocks::{
     replay_response_from_output, resolve_response, select_rule, ResolveRequest, ResolveResponse,
 };
@@ -276,21 +275,19 @@ async fn export_payload(
     let health = state.health.clone();
 
     let result = tokio::task::spawn_blocking(move || {
-        store.put_with_claimed_sha(&body, gzip_encoded, &claimed)
+        store
+            .put_with_claimed_sha(&body, gzip_encoded, &claimed)
             .and_then(|(sha, bytes)| {
-                let path = store
-                    .path_for_sha(&sha)
-                    .to_string_lossy()
-                    .to_string();
-                db.upsert_payload(
-                    &sha,
-                    &path,
-                    bytes as i64,
-                    kind.as_deref(),
-                    service_name.as_deref(),
-                    agent_name.as_deref(),
-                    trace_id.as_deref(),
-                )
+                let path = store.path_for_sha(&sha).to_string_lossy().to_string();
+                db.upsert_payload(PayloadUpsert {
+                    sha256: &sha,
+                    path: &path,
+                    bytes: bytes as i64,
+                    kind: kind.as_deref(),
+                    service_name: service_name.as_deref(),
+                    agent_name: agent_name.as_deref(),
+                    trace_id: trace_id.as_deref(),
+                })
                 .map_err(|e| e.to_string())?;
                 Ok((sha, bytes))
             })
@@ -334,22 +331,24 @@ async fn resolve_mock(
     let kind = req.kind.trim();
     let name = req.name.trim();
     if kind.is_empty() || name.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(ResolveResponse::Passthrough),
-        );
+        return (StatusCode::BAD_REQUEST, Json(ResolveResponse::Passthrough));
     }
     let server = req
         .server
         .as_ref()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let trace_id = req
+        .trace_id
+        .as_ref()
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty());
 
     // Deterministic Replay takes priority when a session is armed/running.
     // Disabled LLM slots return Passthrough and skip mock rules (live provider).
     match state
         .db
-        .try_consume_replay(kind, name, server.as_deref())
+        .try_consume_replay_with_trace(kind, name, server.as_deref(), trace_id)
     {
         Ok(ReplayConsume::Replay(output_json)) => {
             return (
@@ -406,9 +405,7 @@ pub fn router(state: IngestState) -> Router {
 /// Bind and serve OTLP/HTTP until the future is dropped / process exits.
 pub async fn serve(addr: SocketAddr, state: IngestState) -> Result<(), std::io::Error> {
     let listener = TcpListener::bind(addr).await?;
-    println!(
-        "[debrix/otlp] listening on http://{addr}/v1/traces, /v1/payloads, /mocks/resolve"
-    );
+    println!("[debrix/otlp] listening on http://{addr}/v1/traces, /v1/payloads, /mocks/resolve");
     axum::serve(listener, router(state)).await
 }
 

@@ -3,19 +3,37 @@
 //! Schema: `traces`, `spans`, `attributes`, `events`. Migrations run on open.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::any_value::Value as AnyValueKind;
 use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::semconv;
 
+mod failures;
+pub(crate) mod reproductions;
+
 /// OTel StatusCode::Error (proto enum value).
 const STATUS_ERROR: i32 = 2;
+
+#[derive(Debug, Clone, Copy)]
+pub struct PayloadUpsert<'a> {
+    pub sha256: &'a str,
+    pub path: &'a str,
+    pub bytes: i64,
+    pub kind: Option<&'a str>,
+    pub service_name: Option<&'a str>,
+    pub agent_name: Option<&'a str>,
+    pub trace_id: Option<&'a str>,
+}
+
+pub type ReplayBlobReader<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
 const MIGRATION_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -190,6 +208,17 @@ FROM spans s;
 #[derive(Clone)]
 pub struct Db {
     conn: Arc<Mutex<Connection>>,
+    aggregate_delete_authorized: Arc<AtomicBool>,
+}
+
+pub(super) struct AggregateDeleteAuthorization<'a> {
+    flag: &'a AtomicBool,
+}
+
+impl Drop for AggregateDeleteAuthorization<'_> {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::SeqCst);
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -307,6 +336,14 @@ pub struct PayloadMeta {
     pub trace_id: Option<String>,
     pub truncated: bool,
 }
+
+type PayloadOwnership = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+type PayloadTraceRef = (String, Option<String>, Option<String>, Option<String>);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -433,9 +470,13 @@ pub enum ReplayConsume {
 pub struct ReplaySession {
     pub id: String,
     pub source_trace_id: String,
+    pub failure_id: Option<String>,
+    pub source_snapshot_id: Option<String>,
+    pub source_evidence_digest: Option<String>,
     pub mode: String,
     pub status: String,
     pub result_trace_id: Option<String>,
+    pub result_seen_at: Option<String>,
     pub agent_name: Option<String>,
     pub tape: Vec<ReplayTapeEntry>,
     /// Per-tool consumed counts keyed by `kind|name|server`.
@@ -448,11 +489,17 @@ pub struct ReplaySession {
     pub llm_total: usize,
     pub diff_json: Option<String>,
     pub created_at: String,
+    pub started_at: Option<String>,
     pub updated_at: String,
     pub completed_at: Option<String>,
+    pub failure_code: Option<String>,
+    pub failure_message: Option<String>,
 }
 
-fn rusqlite_value_to_json(row: &rusqlite::Row<'_>, idx: usize) -> Result<serde_json::Value, String> {
+fn rusqlite_value_to_json(
+    row: &rusqlite::Row<'_>,
+    idx: usize,
+) -> Result<serde_json::Value, String> {
     use rusqlite::types::ValueRef;
     match row.get_ref(idx).map_err(|e| e.to_string())? {
         ValueRef::Null => Ok(serde_json::Value::Null),
@@ -511,7 +558,13 @@ pub fn validate_readonly_select(sql: &str) -> Result<(), String> {
     }
     // Must reference at least one allowlisted relation.
     const ALLOWED: &[&str] = &[
-        "RECORDS", "SPANS", "TRACES", "ATTRIBUTES", "EVENTS", "PAYLOADS", "PAYLOAD_REFS",
+        "RECORDS",
+        "SPANS",
+        "TRACES",
+        "ATTRIBUTES",
+        "EVENTS",
+        "PAYLOADS",
+        "PAYLOAD_REFS",
     ];
     let has_allowed = ALLOWED.iter().any(|t| upper.contains(t));
     if !has_allowed {
@@ -573,24 +626,49 @@ impl Db {
             std::fs::create_dir_all(parent).ok();
         }
         let conn = Connection::open(path)?;
-        let db = Self {
-            conn: Arc::new(Mutex::new(conn)),
-        };
+        let db = Self::from_connection(conn)?;
         db.migrate()?;
         Ok(db)
     }
 
     pub fn open_in_memory() -> Result<Self, rusqlite::Error> {
         let conn = Connection::open_in_memory()?;
-        let db = Self {
-            conn: Arc::new(Mutex::new(conn)),
-        };
+        let db = Self::from_connection(conn)?;
         db.migrate()?;
         Ok(db)
     }
 
+    fn from_connection(conn: Connection) -> Result<Self, rusqlite::Error> {
+        let aggregate_delete_authorized = Arc::new(AtomicBool::new(false));
+        let function_flag = aggregate_delete_authorized.clone();
+        conn.create_scalar_function(
+            "debrix_failure_aggregate_delete_authorized",
+            0,
+            FunctionFlags::SQLITE_UTF8,
+            move |_| {
+                Ok(if function_flag.load(Ordering::SeqCst) {
+                    1i64
+                } else {
+                    0i64
+                })
+            },
+        )?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+            aggregate_delete_authorized,
+        })
+    }
+
+    pub(super) fn authorize_aggregate_delete(&self) -> AggregateDeleteAuthorization<'_> {
+        self.aggregate_delete_authorized
+            .store(true, Ordering::SeqCst);
+        AggregateDeleteAuthorization {
+            flag: &self.aggregate_delete_authorized,
+        }
+    }
+
     fn migrate(&self) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().expect("db lock");
+        let mut conn = self.conn.lock().expect("db lock");
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         conn.execute_batch(MIGRATION_V1)?;
         let applied_v1: Option<i64> = conn
@@ -669,13 +747,42 @@ impl Db {
             conn.execute_batch(MIGRATION_V7)?;
             conn.execute("INSERT INTO schema_migrations (version) VALUES (7)", [])?;
         }
+        let applied_v8: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 8",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v8.is_none() {
+            let tx = conn.transaction()?;
+            tx.execute_batch(failures::MIGRATION_V8)?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES (8)", [])?;
+            tx.commit()?;
+        }
+        let applied_v9: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 9",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v9.is_none() {
+            let tx = conn.transaction()?;
+            tx.execute_batch(reproductions::MIGRATION_V9)?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES (9)", [])?;
+            tx.commit()?;
+        }
         conn.execute_batch(RECORDS_VIEW)?;
-        println!("[debrix/db] migrations ok (v1–v7 + records view)");
+        println!("[debrix/db] migrations ok (v1–v9 + records view)");
         Ok(())
     }
 
     /// Insert all spans from an OTLP export request. Returns number of spans written.
-    pub fn ingest_export(&self, request: &ExportTraceServiceRequest) -> Result<u64, rusqlite::Error> {
+    pub fn ingest_export(
+        &self,
+        request: &ExportTraceServiceRequest,
+    ) -> Result<u64, rusqlite::Error> {
         let mut conn = self.conn.lock().expect("db lock");
         let tx = conn.transaction()?;
         let mut written = 0u64;
@@ -755,8 +862,23 @@ impl Db {
                         ],
                     )?;
 
+                    tx.execute(
+                        r#"
+                        UPDATE replay_sessions
+                        SET result_seen_at = COALESCE(
+                          result_seen_at,
+                          strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                        )
+                        WHERE result_trace_id = ?1
+                        "#,
+                        params![trace_id],
+                    )?;
+
                     // Replace attributes / events for this span (idempotent re-export)
-                    tx.execute("DELETE FROM attributes WHERE span_id = ?1", params![span_id])?;
+                    tx.execute(
+                        "DELETE FROM attributes WHERE span_id = ?1",
+                        params![span_id],
+                    )?;
                     tx.execute("DELETE FROM events WHERE span_id = ?1", params![span_id])?;
 
                     for attr in &span.attributes {
@@ -785,12 +907,7 @@ impl Db {
                             INSERT INTO events (span_id, name, time_unix_nano, attributes_json)
                             VALUES (?1, ?2, ?3, ?4)
                             "#,
-                            params![
-                                span_id,
-                                event.name,
-                                event.time_unix_nano as i64,
-                                attrs_json,
-                            ],
+                            params![span_id, event.name, event.time_unix_nano as i64, attrs_json,],
                         )?;
                     }
 
@@ -1064,9 +1181,8 @@ impl Db {
             return Ok(None);
         };
 
-        let mut attr_stmt = conn.prepare(
-            "SELECT key, value FROM attributes WHERE span_id = ?1 ORDER BY id ASC",
-        )?;
+        let mut attr_stmt =
+            conn.prepare("SELECT key, value FROM attributes WHERE span_id = ?1 ORDER BY id ASC")?;
         let attributes = attr_stmt
             .query_map(params![span_id], |row| {
                 Ok(AttributeRow {
@@ -1227,10 +1343,16 @@ impl Db {
             }
             let time_pred = parts.join(" AND ");
             // Insert before ORDER BY / LIMIT / GROUP BY / HAVING when present.
-            let cut = [" ORDER BY ", " GROUP BY ", " HAVING ", " LIMIT ", " OFFSET "]
-                .iter()
-                .filter_map(|kw| upper.find(kw).map(|i| (i, *kw)))
-                .min_by_key(|(i, _)| *i);
+            let cut = [
+                " ORDER BY ",
+                " GROUP BY ",
+                " HAVING ",
+                " LIMIT ",
+                " OFFSET ",
+            ]
+            .iter()
+            .filter_map(|kw| upper.find(kw).map(|i| (i, *kw)))
+            .min_by_key(|(i, _)| *i);
             let (head, tail) = if let Some((idx, _)) = cut {
                 (&trimmed[..idx], &trimmed[idx..])
             } else {
@@ -1323,16 +1445,16 @@ impl Db {
         Ok(buckets)
     }
 
-    pub fn upsert_payload(
-        &self,
-        sha256: &str,
-        path: &str,
-        bytes: i64,
-        kind: Option<&str>,
-        service_name: Option<&str>,
-        agent_name: Option<&str>,
-        trace_id: Option<&str>,
-    ) -> Result<(), rusqlite::Error> {
+    pub fn upsert_payload(&self, payload: PayloadUpsert<'_>) -> Result<(), rusqlite::Error> {
+        let PayloadUpsert {
+            sha256,
+            path,
+            bytes,
+            kind,
+            service_name,
+            agent_name,
+            trace_id,
+        } = payload;
         let conn = self.conn.lock().expect("db lock");
         // Blob index (content-addressed). Do not let a later identical upload
         // erase earlier trace linkage — that lives in payload_refs.
@@ -1425,12 +1547,18 @@ impl Db {
         path: &str,
         new_bytes: i64,
         original_bytes: i64,
-    ) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().expect("db lock");
+    ) -> Result<bool, rusqlite::Error> {
+        let mut conn = self.conn.lock().expect("db lock");
+        let tx = conn.transaction()?;
+        let pinned: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1",
+            params![old_sha],
+            |row| row.get(0),
+        )?;
         // Update span attribute refs pointing at old blob
         let old_ref = format!("sha256:{old_sha}");
         let new_ref = format!("sha256:{new_sha}");
-        conn.execute(
+        tx.execute(
             r#"
             UPDATE attributes SET value = ?2
             WHERE key IN ('debrix.messages.blob_ref', 'debrix.response.blob_ref')
@@ -1438,7 +1566,7 @@ impl Db {
             "#,
             params![old_ref, new_ref],
         )?;
-        conn.execute(
+        tx.execute(
             r#"
             UPDATE attributes SET value = 'true'
             WHERE key IN ('debrix.messages.truncated', 'debrix.response.truncated')
@@ -1451,21 +1579,15 @@ impl Db {
             params![new_ref],
         )?;
         // Move index row
-        let row: Option<(
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        )> = conn
+        let row: Option<PayloadOwnership> = tx
             .query_row(
                 "SELECT kind, service_name, agent_name, trace_id FROM payloads WHERE sha256 = ?1",
                 params![old_sha],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        conn.execute("DELETE FROM payloads WHERE sha256 = ?1", params![old_sha])?;
         if let Some((kind, service_name, agent_name, trace_id)) = row {
-            conn.execute(
+            tx.execute(
                 r#"
                 INSERT INTO payloads (sha256, path, bytes, original_bytes, kind, service_name, agent_name, trace_id, truncated)
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)
@@ -1488,21 +1610,21 @@ impl Db {
             )?;
         }
         // Move all per-trace refs to the new content hash.
-        let mut stmt = conn.prepare(
+        let mut stmt = tx.prepare(
             "SELECT trace_id, kind, service_name, agent_name FROM payload_refs WHERE sha256 = ?1",
         )?;
-        let refs: Vec<(String, Option<String>, Option<String>, Option<String>)> = stmt
+        let refs: Vec<PayloadTraceRef> = stmt
             .query_map(params![old_sha], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         drop(stmt);
-        conn.execute(
+        tx.execute(
             "DELETE FROM payload_refs WHERE sha256 = ?1",
             params![old_sha],
         )?;
         for (tid, kind, service_name, agent_name) in refs {
-            conn.execute(
+            tx.execute(
                 r#"
                 INSERT INTO payload_refs (sha256, trace_id, kind, service_name, agent_name, bytes)
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -1515,14 +1637,25 @@ impl Db {
                 params![new_sha, tid, kind, service_name, agent_name, new_bytes],
             )?;
         }
-        Ok(())
+        if pinned == 0 {
+            tx.execute("DELETE FROM payloads WHERE sha256 = ?1", params![old_sha])?;
+        } else {
+            tx.execute(
+                "UPDATE payloads SET trace_id = NULL WHERE sha256 = ?1",
+                params![old_sha],
+            )?;
+        }
+        tx.commit()?;
+        Ok(pinned == 0)
     }
 
-    pub fn list_payload_shas_for_trace(&self, trace_id: &str) -> Result<Vec<String>, rusqlite::Error> {
+    pub fn list_payload_shas_for_trace(
+        &self,
+        trace_id: &str,
+    ) -> Result<Vec<String>, rusqlite::Error> {
         let conn = self.conn.lock().expect("db lock");
-        let mut stmt = conn.prepare(
-            "SELECT DISTINCT sha256 FROM payload_refs WHERE trace_id = ?1",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT DISTINCT sha256 FROM payload_refs WHERE trace_id = ?1")?;
         let rows = stmt.query_map(params![trace_id], |row| row.get(0))?;
         rows.collect()
     }
@@ -1578,7 +1711,11 @@ impl Db {
         let mut removed = Vec::new();
         for sha in shas {
             let refs: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM payload_refs WHERE sha256 = ?1",
+                r#"
+                SELECT
+                  (SELECT COUNT(*) FROM payload_refs WHERE sha256 = ?1) +
+                  (SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1)
+                "#,
                 params![sha],
                 |row| row.get(0),
             )?;
@@ -1592,11 +1729,25 @@ impl Db {
 
     /// Backward-compatible helper used by older call sites: force-delete payload rows.
     pub fn delete_payload_rows(&self, shas: &[String]) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().expect("db lock");
+        let mut conn = self.conn.lock().expect("db lock");
+        let tx = conn.transaction()?;
         for sha in shas {
-            conn.execute("DELETE FROM payload_refs WHERE sha256 = ?1", params![sha])?;
-            conn.execute("DELETE FROM payloads WHERE sha256 = ?1", params![sha])?;
+            tx.execute("DELETE FROM payload_refs WHERE sha256 = ?1", params![sha])?;
+            let pins: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1",
+                params![sha],
+                |row| row.get(0),
+            )?;
+            if pins == 0 {
+                tx.execute("DELETE FROM payloads WHERE sha256 = ?1", params![sha])?;
+            } else {
+                tx.execute(
+                    "UPDATE payloads SET trace_id = NULL WHERE sha256 = ?1",
+                    params![sha],
+                )?;
+            }
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1606,9 +1757,8 @@ impl Db {
         trace_id: &str,
     ) -> Result<Vec<String>, rusqlite::Error> {
         let conn = self.conn.lock().expect("db lock");
-        let mut stmt = conn.prepare(
-            "SELECT DISTINCT sha256 FROM payload_refs WHERE trace_id = ?1",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT DISTINCT sha256 FROM payload_refs WHERE trace_id = ?1")?;
         let shas: Vec<String> = stmt
             .query_map(params![trace_id], |row| row.get(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -1670,10 +1820,21 @@ impl Db {
         Ok(orphaned)
     }
 
-    pub fn delete_everything(&self) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().expect("db lock");
-        conn.execute_batch(
+    pub fn delete_everything(&self) -> Result<Vec<String>, rusqlite::Error> {
+        let mut conn = self.conn.lock().expect("db lock");
+        let _authorization = self.authorize_aggregate_delete();
+        let tx = conn.transaction()?;
+        let shas = {
+            let mut stmt = tx.prepare("SELECT sha256 FROM payloads ORDER BY sha256")?;
+            let rows = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            rows
+        };
+        tx.execute_batch(
             r#"
+            DELETE FROM replay_sessions;
+            DELETE FROM failures;
             DELETE FROM events;
             DELETE FROM attributes;
             DELETE FROM spans;
@@ -1682,7 +1843,8 @@ impl Db {
             DELETE FROM payloads;
             "#,
         )?;
-        Ok(())
+        tx.commit()?;
+        Ok(shas)
     }
 
     pub fn memory_summary(
@@ -2033,7 +2195,7 @@ impl Db {
         &self,
         trace_id: &str,
         mode: &str,
-        read_blob: Option<&dyn Fn(&str) -> Option<String>>,
+        read_blob: Option<&ReplayBlobReader<'_>>,
     ) -> Result<Vec<ReplayTapeEntry>, String> {
         let include_llm = mode == "with_llm";
         let conn = self.conn.lock().expect("db lock");
@@ -2148,11 +2310,7 @@ impl Db {
                 continue;
             };
 
-            let name = if kind == "llm" {
-                span_name
-            } else {
-                tool_name
-            };
+            let name = if kind == "llm" { span_name } else { tool_name };
             let sequence_index = seq_raw
                 .as_deref()
                 .and_then(|s| s.trim().parse::<i64>().ok())
@@ -2191,7 +2349,7 @@ impl Db {
     pub fn trace_has_llm_replay_tape(
         &self,
         trace_id: &str,
-        read_blob: Option<&dyn Fn(&str) -> Option<String>>,
+        read_blob: Option<&ReplayBlobReader<'_>>,
     ) -> Result<bool, String> {
         let tape = self.build_replay_tape(trace_id, "with_llm", read_blob)?;
         Ok(tape.iter().any(|e| e.kind == "llm"))
@@ -2202,7 +2360,7 @@ impl Db {
         &self,
         source_trace_id: &str,
         mode: &str,
-        read_blob: Option<&dyn Fn(&str) -> Option<String>>,
+        read_blob: Option<&ReplayBlobReader<'_>>,
     ) -> Result<Vec<ReplayTapeEntry>, String> {
         let mode = normalize_replay_mode(mode)?;
         let tape = self.build_replay_tape(source_trace_id, mode, read_blob)?;
@@ -2211,8 +2369,7 @@ impl Db {
         }
         if mode == "with_llm" && !tape.iter().any(|e| e.kind == "llm") {
             return Err(
-                "trace has no LLM spans with recorded responses (need full capture)"
-                    .into(),
+                "trace has no LLM spans with recorded responses (need full capture)".into(),
             );
         }
         Ok(tape)
@@ -2223,20 +2380,17 @@ impl Db {
         source_trace_id: &str,
         mode: &str,
         llm_enabled_span_ids: Option<Vec<String>>,
-        read_blob: Option<&dyn Fn(&str) -> Option<String>>,
+        read_blob: Option<&ReplayBlobReader<'_>>,
     ) -> Result<ReplaySession, String> {
         let mode = normalize_replay_mode(mode)?;
         let mut tape = self.build_replay_tape(source_trace_id, mode, read_blob)?;
         if tape.is_empty() {
-            return Err(
-                "trace has no tool/MCP spans with recorded replay output".into(),
-            );
+            return Err("trace has no tool/MCP spans with recorded replay output".into());
         }
         if mode == "with_llm" {
             if !tape.iter().any(|e| e.kind == "llm") {
                 return Err(
-                    "trace has no LLM spans with recorded responses (need full capture)"
-                        .into(),
+                    "trace has no LLM spans with recorded responses (need full capture)".into(),
                 );
             }
             if let Some(ref enabled_ids) = llm_enabled_span_ids {
@@ -2300,10 +2454,20 @@ impl Db {
               tape_json, cursor_json, diff_json, created_at, updated_at, completed_at
             ) VALUES (
               ?1, ?2, ?3, 'armed', NULL, ?4,
-              ?5, ?6, NULL, datetime('now'), datetime('now'), NULL
+              ?5, ?6, NULL,
+              strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+              strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+              NULL
             )
             "#,
-            params![id, source_trace_id, mode, agent_name, tape_json, cursor_json],
+            params![
+                id,
+                source_trace_id,
+                mode,
+                agent_name,
+                tape_json,
+                cursor_json
+            ],
         )
         .map_err(|e| e.to_string())?;
         drop(conn);
@@ -2338,8 +2502,11 @@ impl Db {
         let row = conn
             .query_row(
                 r#"
-                SELECT id, source_trace_id, mode, status, result_trace_id, agent_name,
-                       tape_json, cursor_json, diff_json, created_at, updated_at, completed_at
+                SELECT id, source_trace_id, failure_id, source_snapshot_id,
+                       source_evidence_digest, mode, status, result_trace_id,
+                       result_seen_at, agent_name, tape_json, cursor_json, diff_json,
+                       created_at, started_at, updated_at, completed_at,
+                       failure_code, failure_message
                 FROM replay_sessions WHERE id = ?1
                 "#,
                 params![id],
@@ -2347,16 +2514,23 @@ impl Db {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
                         row.get::<_, Option<String>>(4)?,
-                        row.get::<_, Option<String>>(5)?,
+                        row.get::<_, String>(5)?,
                         row.get::<_, String>(6)?,
                         row.get::<_, Option<String>>(7)?,
                         row.get::<_, Option<String>>(8)?,
-                        row.get::<_, String>(9)?,
+                        row.get::<_, Option<String>>(9)?,
                         row.get::<_, String>(10)?,
                         row.get::<_, Option<String>>(11)?,
+                        row.get::<_, Option<String>>(12)?,
+                        row.get::<_, String>(13)?,
+                        row.get::<_, Option<String>>(14)?,
+                        row.get::<_, String>(15)?,
+                        row.get::<_, Option<String>>(16)?,
+                        row.get::<_, Option<String>>(17)?,
+                        row.get::<_, Option<String>>(18)?,
                     ))
                 },
             )
@@ -2365,16 +2539,23 @@ impl Db {
         let Some((
             id,
             source_trace_id,
+            failure_id,
+            source_snapshot_id,
+            source_evidence_digest,
             mode,
             status,
             result_trace_id,
+            result_seen_at,
             agent_name,
             tape_json,
             cursor_json,
             diff_json,
             created_at,
+            started_at,
             updated_at,
             completed_at,
+            failure_code,
+            failure_message,
         )) = row
         else {
             return Ok(None);
@@ -2385,16 +2566,17 @@ impl Db {
         let consumed = cursor_consumed(&cursor);
         let tape_len = tape.len();
         let llm_total = tape.iter().filter(|e| e.kind == "llm").count();
-        let llm_pinned = tape
-            .iter()
-            .filter(|e| e.kind == "llm" && e.enabled)
-            .count();
+        let llm_pinned = tape.iter().filter(|e| e.kind == "llm" && e.enabled).count();
         Ok(Some(ReplaySession {
             id,
             source_trace_id,
+            failure_id,
+            source_snapshot_id,
+            source_evidence_digest,
             mode,
             status,
             result_trace_id,
+            result_seen_at,
             agent_name,
             tape,
             cursor,
@@ -2404,8 +2586,11 @@ impl Db {
             llm_total,
             diff_json,
             created_at,
+            started_at,
             updated_at,
             completed_at,
+            failure_code,
+            failure_message,
         }))
     }
 
@@ -2438,14 +2623,24 @@ impl Db {
     }
 
     pub fn cancel_replay_session(&self, id: &str) -> Result<Option<ReplaySession>, String> {
+        if self
+            .get_replay_session(id)?
+            .and_then(|session| session.failure_id)
+            .is_some()
+        {
+            return Err(
+                "Failure-linked reproductions must be cancelled with cancel_failure_reproduction"
+                    .into(),
+            );
+        }
         let conn = self.conn.lock().expect("db lock");
         let n = conn
             .execute(
                 r#"
                 UPDATE replay_sessions
                 SET status = 'cancelled',
-                    updated_at = datetime('now'),
-                    completed_at = datetime('now')
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                 WHERE id = ?1 AND status IN ('armed', 'running')
                 "#,
                 params![id],
@@ -2468,10 +2663,23 @@ impl Db {
         name: &str,
         server: Option<&str>,
     ) -> Result<ReplayConsume, String> {
+        self.try_consume_replay_with_trace(kind, name, server, None)
+    }
+
+    pub fn try_consume_replay_with_trace(
+        &self,
+        kind: &str,
+        name: &str,
+        server: Option<&str>,
+        trace_id: Option<&str>,
+    ) -> Result<ReplayConsume, String> {
         let active = match self.get_active_replay_session()? {
             Some(s) => s,
             None => return Ok(ReplayConsume::Miss),
         };
+        if active.failure_id.is_some() {
+            return self.consume_failure_reproduction(&active, kind, name, server, trace_id);
+        }
         let key = replay_tool_key(kind, name, server);
         let want_idx = active.cursor.get(&key).copied().unwrap_or(0);
         let mut seen = 0usize;
@@ -2514,8 +2722,12 @@ impl Db {
                 UPDATE replay_sessions
                 SET status = ?1,
                     cursor_json = ?2,
-                    updated_at = datetime('now'),
-                    completed_at = datetime('now')
+                    started_at = COALESCE(
+                      started_at,
+                      strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                    ),
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                 WHERE id = ?3
                 "#,
                 params![new_status, cursor_json, active.id],
@@ -2527,7 +2739,11 @@ impl Db {
                 UPDATE replay_sessions
                 SET status = ?1,
                     cursor_json = ?2,
-                    updated_at = datetime('now')
+                    started_at = COALESCE(
+                      started_at,
+                      strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                    ),
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                 WHERE id = ?3
                 "#,
                 params![new_status, cursor_json, active.id],
@@ -2576,8 +2792,11 @@ impl Db {
             SET status = 'completed',
                 result_trace_id = COALESCE(?1, result_trace_id),
                 diff_json = ?2,
-                updated_at = datetime('now'),
-                completed_at = COALESCE(completed_at, datetime('now'))
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                completed_at = COALESCE(
+                  completed_at,
+                  strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                )
             WHERE id = ?3
             "#,
             params![result_trace_id, diff_json, id],
@@ -2709,10 +2928,7 @@ impl Db {
 
     /// Refresh result link for a completed session that may have finished before
     /// the result trace was ingested (best-effort UI poll).
-    pub fn refresh_replay_session_result(
-        &self,
-        id: &str,
-    ) -> Result<Option<ReplaySession>, String> {
+    pub fn refresh_replay_session_result(&self, id: &str) -> Result<Option<ReplaySession>, String> {
         let session = match self.get_replay_session(id)? {
             Some(s) => s,
             None => return Ok(None),
@@ -3021,9 +3237,7 @@ mod tests {
         db.ingest_export(&sample_request()).unwrap();
         db.ingest_export(&nested_agent_request()).unwrap();
 
-        let all = db
-            .list_traces(10, TraceListFilter::default())
-            .unwrap();
+        let all = db.list_traces(10, TraceListFilter::default()).unwrap();
         assert_eq!(all.len(), 2);
 
         let failed = db
@@ -3060,9 +3274,7 @@ mod tests {
         db.ingest_export(&sample_request()).unwrap();
         db.ingest_export(&nested_agent_request()).unwrap();
 
-        let all = db
-            .list_traces(10, TraceListFilter::default())
-            .unwrap();
+        let all = db.list_traces(10, TraceListFilter::default()).unwrap();
         assert_eq!(all.len(), 2, "null from/to must return every trace");
 
         let recent_only = db
@@ -3076,10 +3288,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(recent_only.len(), 1);
-        assert_eq!(
-            recent_only[0].agent_name.as_deref(),
-            Some("research_agent")
-        );
+        assert_eq!(recent_only[0].agent_name.as_deref(), Some("research_agent"));
 
         let early_only = db
             .list_traces(
@@ -3128,9 +3337,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         db.ingest_export(&nested_agent_request()).unwrap();
 
-        let traces = db
-            .list_traces(1, TraceListFilter::default())
-            .unwrap();
+        let traces = db.list_traces(1, TraceListFilter::default()).unwrap();
         let trace_id = &traces[0].trace_id;
 
         let spans = db.list_spans_for_trace(trace_id).unwrap();
@@ -3144,12 +3351,10 @@ mod tests {
         assert_eq!(spans[2].status_code, STATUS_ERROR);
 
         let detail = db.get_span_detail(&spans[2].span_id).unwrap().unwrap();
-        assert!(
-            detail
-                .attributes
-                .iter()
-                .any(|a| a.key == semconv::attr::MESSAGES && a.value.contains("hi"))
-        );
+        assert!(detail
+            .attributes
+            .iter()
+            .any(|a| a.key == semconv::attr::MESSAGES && a.value.contains("hi")));
     }
 
     #[test]
@@ -3162,10 +3367,10 @@ mod tests {
 
     #[test]
     fn validate_readonly_select_allows_records() {
-        assert!(validate_readonly_select(
-            "SELECT trace_id, name FROM records WHERE has_error = 1"
-        )
-        .is_ok());
+        assert!(
+            validate_readonly_select("SELECT trace_id, name FROM records WHERE has_error = 1")
+                .is_ok()
+        );
         assert!(validate_readonly_select("DELETE FROM spans").is_err());
         assert!(validate_readonly_select("SELECT * FROM sqlite_master").is_err());
     }
@@ -3252,25 +3457,25 @@ mod tests {
     #[test]
     fn payload_index_and_memory_summary() {
         let db = Db::open_in_memory().unwrap();
-        db.upsert_payload(
-            "abc",
-            "/tmp/abc.json.gz",
-            100,
-            Some("messages"),
-            Some("basic-agent"),
-            Some("research_agent"),
-            Some("trace-1"),
-        )
+        db.upsert_payload(PayloadUpsert {
+            sha256: "abc",
+            path: "/tmp/abc.json.gz",
+            bytes: 100,
+            kind: Some("messages"),
+            service_name: Some("basic-agent"),
+            agent_name: Some("research_agent"),
+            trace_id: Some("trace-1"),
+        })
         .unwrap();
-        db.upsert_payload(
-            "def",
-            "/tmp/def.json.gz",
-            50,
-            Some("response"),
-            Some("basic-agent"),
-            Some("research_agent"),
-            Some("trace-1"),
-        )
+        db.upsert_payload(PayloadUpsert {
+            sha256: "def",
+            path: "/tmp/def.json.gz",
+            bytes: 50,
+            kind: Some("response"),
+            service_name: Some("basic-agent"),
+            agent_name: Some("research_agent"),
+            trace_id: Some("trace-1"),
+        })
         .unwrap();
         let summary = db.memory_summary(800, 1024).unwrap();
         assert_eq!(summary.total_payload_bytes, 150);
@@ -3295,25 +3500,25 @@ mod tests {
     #[test]
     fn delete_agent_removes_payloads_and_traces() {
         let db = Db::open_in_memory().unwrap();
-        db.upsert_payload(
-            "sha-a",
-            "/tmp/a.json.gz",
-            100,
-            Some("messages"),
-            Some("svc"),
-            Some("agent_x"),
-            Some("trace-a"),
-        )
+        db.upsert_payload(PayloadUpsert {
+            sha256: "sha-a",
+            path: "/tmp/a.json.gz",
+            bytes: 100,
+            kind: Some("messages"),
+            service_name: Some("svc"),
+            agent_name: Some("agent_x"),
+            trace_id: Some("trace-a"),
+        })
         .unwrap();
-        db.upsert_payload(
-            "sha-b",
-            "/tmp/b.json.gz",
-            50,
-            Some("messages"),
-            Some("svc"),
-            Some("agent_y"),
-            Some("trace-b"),
-        )
+        db.upsert_payload(PayloadUpsert {
+            sha256: "sha-b",
+            path: "/tmp/b.json.gz",
+            bytes: 50,
+            kind: Some("messages"),
+            service_name: Some("svc"),
+            agent_name: Some("agent_y"),
+            trace_id: Some("trace-b"),
+        })
         .unwrap();
 
         let shas = db.list_payload_shas_for_agent("agent_x").unwrap();
@@ -3321,7 +3526,10 @@ mod tests {
 
         let orphans = db.delete_agent("agent_x").unwrap();
         assert_eq!(orphans, vec!["sha-a".to_string()]);
-        assert!(db.list_payload_shas_for_agent("agent_x").unwrap().is_empty());
+        assert!(db
+            .list_payload_shas_for_agent("agent_x")
+            .unwrap()
+            .is_empty());
         assert_eq!(db.list_payload_shas_for_agent("agent_y").unwrap().len(), 1);
 
         let summary = db.memory_summary(0, 0).unwrap();
@@ -3333,45 +3541,45 @@ mod tests {
     fn identical_payloads_across_runs_are_separate_conversations() {
         let db = Db::open_in_memory().unwrap();
         // Same content hash uploaded for two different traces (content-addressed dedupe).
-        db.upsert_payload(
-            "same-msg",
-            "/tmp/same-msg.json.gz",
-            100,
-            Some("messages"),
-            Some("basic-agent"),
-            Some("research_agent"),
-            Some("trace-run-1"),
-        )
+        db.upsert_payload(PayloadUpsert {
+            sha256: "same-msg",
+            path: "/tmp/same-msg.json.gz",
+            bytes: 100,
+            kind: Some("messages"),
+            service_name: Some("basic-agent"),
+            agent_name: Some("research_agent"),
+            trace_id: Some("trace-run-1"),
+        })
         .unwrap();
-        db.upsert_payload(
-            "same-msg",
-            "/tmp/same-msg.json.gz",
-            100,
-            Some("messages"),
-            Some("basic-agent"),
-            Some("research_agent"),
-            Some("trace-run-2"),
-        )
+        db.upsert_payload(PayloadUpsert {
+            sha256: "same-msg",
+            path: "/tmp/same-msg.json.gz",
+            bytes: 100,
+            kind: Some("messages"),
+            service_name: Some("basic-agent"),
+            agent_name: Some("research_agent"),
+            trace_id: Some("trace-run-2"),
+        })
         .unwrap();
-        db.upsert_payload(
-            "same-resp",
-            "/tmp/same-resp.json.gz",
-            50,
-            Some("response"),
-            Some("basic-agent"),
-            Some("research_agent"),
-            Some("trace-run-1"),
-        )
+        db.upsert_payload(PayloadUpsert {
+            sha256: "same-resp",
+            path: "/tmp/same-resp.json.gz",
+            bytes: 50,
+            kind: Some("response"),
+            service_name: Some("basic-agent"),
+            agent_name: Some("research_agent"),
+            trace_id: Some("trace-run-1"),
+        })
         .unwrap();
-        db.upsert_payload(
-            "same-resp",
-            "/tmp/same-resp.json.gz",
-            50,
-            Some("response"),
-            Some("basic-agent"),
-            Some("research_agent"),
-            Some("trace-run-2"),
-        )
+        db.upsert_payload(PayloadUpsert {
+            sha256: "same-resp",
+            path: "/tmp/same-resp.json.gz",
+            bytes: 50,
+            kind: Some("response"),
+            service_name: Some("basic-agent"),
+            agent_name: Some("research_agent"),
+            trace_id: Some("trace-run-2"),
+        })
         .unwrap();
 
         // Only 2 unique blobs on disk / in payloads index.
@@ -3595,12 +3803,7 @@ mod tests {
         // Our build includes tools+mcp+llm; if only llm, tape is non-empty. Good.
 
         let session = db
-            .start_replay_session(
-                &trace_id,
-                "with_llm",
-                Some(vec![llm0, llm2]),
-                None,
-            )
+            .start_replay_session(&trace_id, "with_llm", Some(vec![llm0, llm2]), None)
             .unwrap();
         assert_eq!(session.llm_total, 3);
         assert_eq!(session.llm_pinned, 2);

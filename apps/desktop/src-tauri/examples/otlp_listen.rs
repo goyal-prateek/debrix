@@ -8,14 +8,14 @@
 
 use debrix_lib::db::Db;
 use debrix_lib::health::Health;
-use debrix_lib::otlp::{serve, IngestState, DEFAULT_ADDR};
+use debrix_lib::otlp::{serve, IngestState};
 use debrix_lib::payloads::{BlobStore, DEFAULT_MAX_PAYLOAD_BYTES};
-use std::net::SocketAddr;
+use debrix_lib::ports::{default_otlp_port, socket_addr};
 use std::path::PathBuf;
 
 #[tokio::main]
 async fn main() {
-    let addr: SocketAddr = DEFAULT_ADDR.parse().expect("valid DEFAULT_ADDR");
+    let addr = socket_addr(default_otlp_port());
     let data_dir = PathBuf::from(".");
     let db_path = data_dir.join("debrix-otlp-listen.db");
     let db = Db::open(&db_path).expect("open sqlite db");

@@ -1,5 +1,6 @@
 //! Content-addressed payload blob store for conversation bodies.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -134,6 +135,34 @@ impl BlobStore {
         }
         total
     }
+
+    /// Remove completed content-addressed files that no longer have a database row.
+    /// Temporary and unrecognized files are left untouched.
+    pub fn sweep_orphans(&self, referenced_shas: &[String]) -> Result<usize, String> {
+        let referenced: HashSet<&str> = referenced_shas.iter().map(String::as_str).collect();
+        let entries = fs::read_dir(&self.root).map_err(|e| e.to_string())?;
+        let mut removed = 0usize;
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let Some(sha) = name.strip_suffix(".json.gz") else {
+                continue;
+            };
+            if sha.len() != 64
+                || !sha
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                || referenced.contains(sha)
+            {
+                continue;
+            }
+            fs::remove_file(entry.path()).map_err(|e| e.to_string())?;
+            removed += 1;
+        }
+        Ok(removed)
+    }
 }
 
 pub fn sha256_hex(data: &[u8]) -> String {
@@ -230,5 +259,22 @@ mod tests {
         assert!(content.starts_with("abcd"));
         assert!(content.contains("TRUNCATED by Debrix"));
         assert_eq!(parsed[1]["content"], "ok");
+    }
+
+    #[test]
+    fn orphan_sweep_only_removes_unreferenced_content_blobs() {
+        let dir = env::temp_dir().join(format!("debrix-blob-sweep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = BlobStore::open(dir.clone(), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        let (kept, _) = store.put_uncompressed(b"kept").unwrap();
+        let (orphaned, _) = store.put_uncompressed(b"orphaned").unwrap();
+        fs::write(dir.join("notes.txt"), b"leave me").unwrap();
+
+        assert_eq!(store.sweep_orphans(std::slice::from_ref(&kept)).unwrap(), 1);
+        assert!(store.exists(&kept));
+        assert!(!store.exists(&orphaned));
+        assert!(dir.join("notes.txt").exists());
+        assert_eq!(store.sweep_orphans(&[kept]).unwrap(), 0);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

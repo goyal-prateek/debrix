@@ -16,6 +16,10 @@ pub struct ResolveRequest {
     pub server: Option<String>,
     #[serde(default)]
     pub arguments: Option<Value>,
+    /// Current OpenTelemetry trace ID. Failure-linked replay requires this
+    /// deterministic signal; older SDKs may omit it for standalone replay.
+    #[serde(default)]
+    pub trace_id: Option<String>,
 }
 
 /// Response body for `POST /mocks/resolve`.
@@ -166,10 +170,7 @@ pub fn resolve_response(rule: Option<&MockRule>) -> ResolveResponse {
 
     let error = match rule.mode.as_str() {
         "error" | "timeout" => Some(MockErrorBody {
-            kind: rule
-                .error_kind
-                .clone()
-                .unwrap_or_else(|| rule.mode.clone()),
+            kind: rule.error_kind.clone().unwrap_or_else(|| rule.mode.clone()),
             message: rule.error_message.clone().or_else(|| {
                 if rule.mode == "timeout" {
                     Some("mocked tool timeout".into())
@@ -187,7 +188,7 @@ pub fn resolve_response(rule: Option<&MockRule>) -> ResolveResponse {
         rule.result_json
             .as_deref()
             .and_then(|s| serde_json::from_str(s).ok())
-            .or_else(|| {
+            .or({
                 // Partial / fixed with empty body still mocks with null result.
                 if matches!(rule.mode.as_str(), "fixed" | "delay" | "partial") {
                     Some(Value::Null)
@@ -210,12 +211,7 @@ pub fn resolve_response(rule: Option<&MockRule>) -> ResolveResponse {
 mod tests {
     use super::*;
 
-    fn rule(
-        id: &str,
-        match_args: Option<&str>,
-        updated_at: &str,
-        enabled: bool,
-    ) -> MockRule {
+    fn rule(id: &str, match_args: Option<&str>, updated_at: &str, enabled: bool) -> MockRule {
         MockRule {
             id: id.into(),
             kind: "tool".into(),
@@ -258,12 +254,7 @@ mod tests {
     fn more_keys_more_specific() {
         let rules = vec![
             rule("a", Some(r#"{"topic":"otlp"}"#), "t2", true),
-            rule(
-                "b",
-                Some(r#"{"topic":"otlp","extra":1}"#),
-                "t1",
-                true,
-            ),
+            rule("b", Some(r#"{"topic":"otlp","extra":1}"#), "t1", true),
         ];
         let args = serde_json::json!({"topic": "otlp", "extra": 1});
         assert_eq!(select_rule(&rules, Some(&args)).unwrap().id, "b");

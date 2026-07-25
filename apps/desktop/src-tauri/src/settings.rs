@@ -98,8 +98,10 @@ mod tests {
 
     #[test]
     fn app_icon_round_trips_and_defaults_for_existing_settings() {
-        let mut settings = AppSettings::default();
-        settings.app_icon = AppIconPreference::Light;
+        let settings = AppSettings {
+            app_icon: AppIconPreference::Light,
+            ..AppSettings::default()
+        };
         let raw = serde_json::to_string(&settings).unwrap();
         let decoded: AppSettings = serde_json::from_str(&raw).unwrap();
         assert_eq!(decoded.app_icon, AppIconPreference::Light);

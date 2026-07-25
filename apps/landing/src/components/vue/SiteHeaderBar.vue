@@ -4,6 +4,8 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import MobileNav from '@/components/vue/MobileNav.vue'
 import { openWaitlistDialog } from '@/lib/waitlist-open'
 
+const debrixLogoSrc = debrixLogoLight.src
+
 const props = withDefaults(
   defineProps<{
     revealAfterHero?: boolean
@@ -87,7 +89,7 @@ watch(visible, (isVisible) => {
       <a href="/" class="text-base" aria-label="Debrix home">
         <span class="inline-flex items-center gap-2.5">
           <img
-            :src="debrixLogoLight"
+            :src="debrixLogoSrc"
             alt=""
             width="28"
             height="28"

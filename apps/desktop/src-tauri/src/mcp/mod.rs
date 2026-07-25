@@ -4,6 +4,7 @@
 //! trace tools to Cursor / Claude / Codex.
 //! Transport: JSON-RPC over HTTP POST `/mcp` (Streamable HTTP subset, localhost-only).
 
+mod failure_tools;
 mod protocol;
 mod schema;
 mod time_util;
@@ -18,7 +19,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::net::TcpListener;
 
 use std::path::PathBuf;
@@ -84,7 +85,7 @@ pub struct McpState {
     pub blobs: BlobStore,
     pub health: Health,
     pub data_dir: PathBuf,
-    pub app: AppHandle,
+    pub app: Option<AppHandle>,
     pub ports: PortsState,
 }
 
@@ -93,18 +94,39 @@ impl McpState {
         McpStatus::from_ports(&self.ports)
     }
 
-    pub fn emit_select_trace(&self, trace_id: &str) {
-        let _ = self.app.emit("select-trace", trace_id.to_string());
+    pub fn emit_select_trace(&self, trace_id: &str, since: &str, until: &str) {
+        if let Some(app) = &self.app {
+            let _ = app.emit(
+                "select-trace",
+                serde_json::json!({
+                    "traceId": trace_id,
+                    "since": since,
+                    "until": until,
+                }),
+            );
+        }
+    }
+
+    pub fn emit_select_failure(&self, failure_id: &str, view: &str) {
+        if let Some(app) = &self.app {
+            let _ = app.emit(
+                "select-failure",
+                serde_json::json!({
+                    "failureId": failure_id,
+                    "view": view,
+                }),
+            );
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
     }
 }
 
 /// Spawn (or re-spawn) the MCP server on the given port.
-pub fn spawn_server(
-    state: McpState,
-    ports: PortsState,
-    handles: Arc<ServerHandles>,
-    port: u16,
-) {
+pub fn spawn_server(state: McpState, ports: PortsState, handles: Arc<ServerHandles>, port: u16) {
     let addr = socket_addr(port);
     let gen = ports.begin_mcp();
     ports.set_mcp(gen, port, false, false, None);
@@ -159,11 +181,7 @@ async fn mcp_get() -> impl IntoResponse {
     )
 }
 
-async fn mcp_post(
-    State(state): State<McpState>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+async fn mcp_post(State(state): State<McpState>, headers: HeaderMap, body: Bytes) -> Response {
     // Localhost-only soft check via Host / forwarded headers is imperfect behind
     // proxies; the bind address is 127.0.0.1 so remote clients cannot connect.
     let _ = headers;
@@ -236,7 +254,7 @@ async fn handle_request(
                 "name": "debrix",
                 "version": env!("CARGO_PKG_VERSION")
             },
-            "instructions": "Debrix local AI agent debugger. Observe: get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Control: get_status, get_settings, mark_trace_failed, list_mocks/upsert_mock, preview_replay/start_replay/cancel_replay."
+            "instructions": "Debrix local AI agent debugger. Continue durable investigations with list_failures → get_failure → get_failure_span/get_failure_payload_chunk; use versioned Failure and artifact mutations, and Failure-specific reproduction tools. Observe standalone traces with get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Control: get_status, get_settings, mark_trace_failed, mocks, and standalone replay."
         })),
         "ping" => Ok(serde_json::json!({})),
         "tools/list" => Ok(serde_json::json!({
@@ -269,15 +287,107 @@ async fn handle_request(
                     "structuredContent": value,
                     "isError": false
                 })),
-                Err(msg) => Ok(serde_json::json!({
-                    "content": [{
-                        "type": "text",
-                        "text": msg
-                    }],
-                    "isError": true
-                })),
+                Err(error) => {
+                    let mut result = serde_json::json!({
+                        "content": [{
+                            "type": "text",
+                            "text": error.text()
+                        }],
+                        "isError": true
+                    });
+                    if let Some(structured) = error.structured_content() {
+                        result["structuredContent"] = structured;
+                    }
+                    Ok(result)
+                }
             }
         }
         other => Err(JsonRpcError::method_not_found(other)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    fn test_state() -> (McpState, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "debrix-mcp-protocol-{}-{}",
+            std::process::id(),
+            ulid::Ulid::new().to_string().to_ascii_lowercase()
+        ));
+        let state = McpState {
+            db: Db::open_in_memory().unwrap(),
+            blobs: BlobStore::open(root.join("blobs"), 1024 * 1024).unwrap(),
+            health: Health::new(),
+            data_dir: root.clone(),
+            app: None,
+            ports: PortsState::new(17_418, 17_419),
+        };
+        (state, root)
+    }
+
+    #[tokio::test]
+    async fn failure_tool_errors_include_sanitized_structured_content() {
+        let (state, root) = test_state();
+        let request = JsonRpcRequest {
+            jsonrpc: Some("2.0".into()),
+            method: "tools/call".into(),
+            params: Some(serde_json::json!({
+                "name": "get_failure",
+                "arguments": { "failure_id": "not-a-failure" }
+            })),
+            id: Some(serde_json::json!(1)),
+        };
+
+        let result = handle_request(&state, &request).await.unwrap();
+        assert_eq!(result["isError"], true);
+        assert_eq!(result["structuredContent"]["code"], "VALIDATION_ERROR");
+        assert_eq!(
+            result["structuredContent"]["message"],
+            "The Failure request is invalid."
+        );
+        assert_eq!(
+            result["content"][0]["text"],
+            "The Failure request is invalid."
+        );
+        assert!(!result.to_string().contains(root.to_string_lossy().as_ref()));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn initialization_and_catalog_advertise_failure_workflow() {
+        let (state, root) = test_state();
+        let initialize = JsonRpcRequest {
+            jsonrpc: Some("2.0".into()),
+            method: "initialize".into(),
+            params: None,
+            id: Some(serde_json::json!(1)),
+        };
+        let initialized = handle_request(&state, &initialize).await.unwrap();
+        assert!(initialized["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("list_failures"));
+
+        let list = JsonRpcRequest {
+            jsonrpc: Some("2.0".into()),
+            method: "tools/list".into(),
+            params: None,
+            id: Some(serde_json::json!(2)),
+        };
+        let catalog = handle_request(&state, &list).await.unwrap();
+        let names = catalog["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&"get_failure"));
+        assert!(names.contains(&"start_failure_reproduction"));
+        assert!(!names.contains(&"delete_failure"));
+        let _ = fs::remove_dir_all(root);
     }
 }

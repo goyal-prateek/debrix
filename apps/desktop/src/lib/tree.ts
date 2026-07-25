@@ -19,7 +19,9 @@ export function buildWaterfallTree(spans: SpanRow[]): WaterfallNode[] {
 
   const sortRecursive = (nodes: WaterfallNode[]) => {
     nodes.sort(
-      (a, b) => a.span.startTimeUnixNano - b.span.startTimeUnixNano,
+      (a, b) =>
+        a.span.startTimeUnixNano - b.span.startTimeUnixNano ||
+        a.span.spanId.localeCompare(b.span.spanId),
     );
     for (const n of nodes) sortRecursive(n.children);
   };

@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
-import type { ReplayMode, ReplayTapeEntry } from "../lib/types";
+import type {
+  FailureReproductionPreviewEntry,
+  ReplayMode,
+  ReplayTapeEntry,
+} from "../lib/types";
 
 type Props = {
   open: boolean;
   hasLlmTape: boolean;
   advancedReplayEnabled: boolean;
   loading: boolean;
-  llmEntries: ReplayTapeEntry[];
+  llmEntries: Array<ReplayTapeEntry | FailureReproductionPreviewEntry>;
+  title?: string;
+  description?: string;
+  confirmLabel?: string;
   onClose: () => void;
   onConfirm: (mode: ReplayMode, llmEnabledSpanIds: string[] | null) => void;
   onLoadLlmPreview: () => Promise<void>;
@@ -21,6 +28,9 @@ export function ReplayArmModal({
   onClose,
   onConfirm,
   onLoadLlmPreview,
+  title = "Arm Deterministic Replay",
+  description = "Re-run your agent while Debrix feeds recorded tool outputs. Tools + LLM can also pin specific LLM responses.",
+  confirmLabel = "Arm replay",
 }: Props) {
   const [mode, setMode] = useState<ReplayMode>("tools_only");
   const [checked, setChecked] = useState<Record<string, boolean>>({});
@@ -65,7 +75,7 @@ export function ReplayArmModal({
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h2 id="replay-arm-title" className="text-sm font-medium text-fg">
-            Arm Deterministic Replay
+            {title}
           </h2>
           <button
             type="button"
@@ -79,8 +89,7 @@ export function ReplayArmModal({
 
         <div className="space-y-3 px-4 py-3">
           <p className="text-xs text-muted-foreground">
-            Re-run your agent while Debrix feeds recorded tool outputs. Mode B
-            can also pin specific LLM responses.
+            {description}
           </p>
 
           <fieldset className="space-y-2">
@@ -179,7 +188,10 @@ export function ReplayArmModal({
                                 #{i + 1} {e.name}
                               </span>
                               <span className="mt-0.5 block truncate text-fg">
-                                {e.preview || e.outputJson.slice(0, 80)}
+                                {e.preview ||
+                                  ("outputJson" in e
+                                    ? e.outputJson.slice(0, 80)
+                                    : "Recorded LLM response")}
                               </span>
                             </span>
                           </label>
@@ -216,7 +228,7 @@ export function ReplayArmModal({
             }
             className="cursor-pointer rounded border border-ring/40 bg-accent/15 px-3 py-1.5 text-[11px] text-fg hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Arm replay
+            {confirmLabel}
           </button>
         </div>
       </div>

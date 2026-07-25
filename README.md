@@ -41,7 +41,7 @@ pnpm dev:desktop
 ```
 
 OTLP ingest: `http://127.0.0.1:17418`  
-MCP: `http://127.0.0.1:17419/mcp` (see **IDE** rail in the app, ⌘3)
+MCP: `http://127.0.0.1:17419/mcp` (see **Connections** in the app, ⌘4)
 
 ### 2. Connect Cursor
 
@@ -49,7 +49,7 @@ MCP: `http://127.0.0.1:17419/mcp` (see **IDE** rail in the app, ⌘3)
 
 [![Add Debrix MCP to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=debrix&config=eyJ1cmwiOiJodHRwOi8vMTI3LjAuMC4xOjE3NDE5L21jcCJ9)
 
-Or open Debrix → **IDE** (⌘3) → **Add to Cursor**.
+Or open Debrix → **Connections** (⌘4) → **Add to Cursor**.
 
 **Plugin** (MCP + skills): use the sibling [debrix-plugin](https://github.com/goyal-prateek/debrix-plugin) repo, or submit that URL to the [Cursor Marketplace](https://cursor.com/marketplace/publish).
 
@@ -69,7 +69,9 @@ From the workspace root (sibling SDK checked out):
 cd debrix-app/examples/basic-agent && uv sync && uv run python fail_run.py
 ```
 
-In Cursor: *“Read the latest failed Debrix trace, explain the failure, suggest a fix.”*
+In Debrix, open **Traces** (⌘2), promote the run, then reopen it from
+**Failures** (⌘1). In Cursor: *“List my Debrix Failures and reopen the latest
+investigation.”*
 
 ### Python SDK
 
@@ -94,12 +96,14 @@ Authoritative product docs: [Debrix Notion](https://app.notion.com/p/Debrix-3a33
 | SDK strategy | Knowledge Base → Product → SDK |
 | Tool Mocker | Knowledge Base → Product → Features → Tool Mocker |
 | Replay | Knowledge Base → Product → Features → Deterministic Replay |
+| Failure Workspace | Knowledge Base → Product → Architecture → Failure Workspace Domain Model |
 
 ## Status
 
-Phase 0 — Foundation ✅ · Phase 1 — Observe ✅ · Phase 2 — IDE MCP + IDE plugins ✅ · Phase 3 — Tool Mocker ✅ · Phase 4 — Deterministic Replay (Mode A + Mode B) ✅
-
-Next up: Phase 5 — Failure-to-Eval.
+Foundation, Traces, IDE MCP, Tool Mocks, Deterministic Replay, and the FW v1
+Failure Workspace are implemented. FW v1 completed automated and full-app
+manual acceptance on 26 July 2026. The next product-planning task is **FW v2 —
+Controlled Branches**.
 
 ### OTLP → SQLite smoke test (receiver only)
 

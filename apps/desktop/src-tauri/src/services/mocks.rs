@@ -41,5 +41,6 @@ pub fn set_master_enabled(data_dir: &Path, enabled: bool) -> Result<AppSettings,
 }
 
 pub fn discover(db: &Db, limit: i64) -> Result<Vec<DiscoveredTool>, String> {
-    db.discover_tools_from_spans(limit).map_err(|e| e.to_string())
+    db.discover_tools_from_spans(limit)
+        .map_err(|e| e.to_string())
 }
