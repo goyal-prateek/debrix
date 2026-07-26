@@ -1,5 +1,5 @@
 ---
-import HeroWaitlistCta from '@/components/vue/HeroWaitlistCta.vue'
+import HeroWaitlistCta from '@/components/landing/HeroWaitlistCta.astro'
 import InvestigationMap from '@/components/landing/InvestigationMap.astro'
 import { messaging } from '@/config/messaging'
 ---
@@ -22,7 +22,7 @@ import { messaging } from '@/config/messaging'
       </p>
 
       <div class="mt-10 max-w-md">
-        <HeroWaitlistCta client:load label={messaging.ctaLabel} />
+        <HeroWaitlistCta label={messaging.ctaLabel} />
         <p class="mt-4 text-xs leading-relaxed text-muted-foreground">
           {messaging.offerShort}
         </p>
