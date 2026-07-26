@@ -8,6 +8,8 @@
 :root {
   --hero-plane: oklch(0.96 0.012 220);
   --hero-ink: oklch(0.28 0.03 255);
+  /* Preserve the live-event hue while clearing WCAG AA on pale live surfaces. */
+  --live-foreground: oklch(0.49 0.15 250);
 }
 
 [data-color-scheme="dark"],

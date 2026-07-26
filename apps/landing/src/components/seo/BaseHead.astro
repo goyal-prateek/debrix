@@ -1,4 +1,6 @@
 ---
+import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
+import syneLatin from '@fontsource-variable/syne/files/syne-latin-wght-normal.woff2?url'
 import { siteConfig } from '@/config/site'
 
 interface Props {
@@ -46,6 +48,8 @@ const robots = noindex ? 'noindex, nofollow' : 'index, follow'
 <meta name="robots" content={robots} />
 <meta name="generator" content={Astro.generator} />
 <link rel="canonical" href={canonicalUrl} />
+<link rel="preload" href={geistLatin} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={syneLatin} as="font" type="font/woff2" crossorigin />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.ico" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

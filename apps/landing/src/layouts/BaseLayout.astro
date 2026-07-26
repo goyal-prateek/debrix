@@ -3,7 +3,6 @@ import BaseHead from '@/components/seo/BaseHead.astro'
 import JsonLd from '@/components/seo/JsonLd.astro'
 import SiteHeader from '@/components/landing/SiteHeader.astro'
 import SiteFooter from '@/components/landing/SiteFooter.astro'
-import WaitlistDialog from '@/components/vue/WaitlistDialog.vue'
 import { organizationJsonLd, websiteJsonLd, type JsonLd as JsonLdType } from '@/lib/seo'
 import '@/styles/global.css'
 
@@ -59,6 +58,9 @@ const {
       <slot />
     </main>
     <SiteFooter />
-    <WaitlistDialog client:load />
+    <div id="waitlist-dialog-root"></div>
+    <script>
+      import '@/lib/waitlist-dialog-loader'
+    </script>
   </body>
 </html>
