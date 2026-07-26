@@ -16,7 +16,6 @@
   "dependencies": {
     "@debrix/design-system": "workspace:*",
     "@astrojs/sitemap": "^3.7.3",
-    "@astrojs/vercel": "^11.0.3",
     "@astrojs/vue": "^7.0.1",
     "@lucide/vue": "^1.25.0",
     "@tailwindcss/vite": "^4.3.3",

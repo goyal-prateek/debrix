@@ -25,7 +25,8 @@ permissions:
 
 concurrency:
   group: landing-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Supersede stale PR checks, but never interrupt a production S3 sync.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -56,3 +57,67 @@ jobs:
 
       - name: Build landing page
         run: pnpm --filter debrix-landing build
+
+      - name: Upload verified static build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: landing-dist-${{ github.sha }}
+          path: apps/landing/dist
+          if-no-files-found: error
+          retention-days: 30
+
+  deploy:
+    name: Deploy to AWS
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ap-south-1
+      AWS_ROLE_ARN: arn:aws:iam::390445022785:role/debrix-landing-github-deploy
+      S3_BUCKET: debrix-landing
+      CLOUDFRONT_DISTRIBUTION_ID: E3UUZCUURPLGZT
+
+    steps:
+      - name: Download verified static build
+        uses: actions/download-artifact@v8
+        with:
+          name: landing-dist-${{ github.sha }}
+          path: landing-dist
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: landing-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy revalidated documents
+        run: |
+          aws s3 sync landing-dist "s3://${S3_BUCKET}/" \
+            --delete \
+            --exclude "_astro/*" \
+            --cache-control "public,max-age=0,must-revalidate"
+
+      - name: Deploy immutable assets
+        run: |
+          aws s3 sync landing-dist/_astro "s3://${S3_BUCKET}/_astro/" \
+            --delete \
+            --cache-control "public,max-age=31536000,immutable"
+
+      - name: Invalidate CloudFront
+        run: |
+          invalidation_id="$(
+            aws cloudfront create-invalidation \
+              --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
+              --paths "/*" \
+              --query "Invalidation.Id" \
+              --output text
+          )"
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
+            --id "${invalidation_id}"

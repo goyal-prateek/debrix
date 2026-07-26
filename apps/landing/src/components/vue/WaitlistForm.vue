@@ -5,8 +5,13 @@ import { toTypedSchema } from "@vee-validate/zod";
 import {
   FRAMEWORK_OPTIONS,
   FRAMEWORK_OTHER,
+  toWaitlistPayload,
   waitlistSchema,
 } from "@/lib/waitlist-schema";
+import {
+  DEFAULT_DEBRIX_API_BASE_URL,
+  joinDebrixApiUrl,
+} from "@/lib/debrix-api";
 
 const props = defineProps<{
   initialEmail?: string;
@@ -27,11 +32,34 @@ type FieldName =
 const step = ref(1);
 const submitted = ref(false);
 const serverError = ref("");
+const forceEmailStep = ref(false);
 const touched = reactive<Partial<Record<FieldName, boolean>>>({});
 
 const TOTAL_STEPS = 3;
 const PAIN_MIN = 10;
 const PAIN_MAX = 2000;
+const WAITLIST_API_URL = joinDebrixApiUrl(
+  (import.meta.env.PUBLIC_DEBRIX_API_BASE_URL as string | undefined)?.trim() ||
+    DEFAULT_DEBRIX_API_BASE_URL,
+  "waitlist",
+);
+
+type WaitlistApiResponse = {
+  ok?: boolean;
+  error?: string;
+  message?: string;
+  detail?: string;
+  fieldErrors?: Record<string, string | string[]>;
+};
+
+const FIELD_STEPS: Record<FieldName, number> = {
+  email: 1,
+  building: 1,
+  frameworks: 1,
+  frameworkOther: 1,
+  debuggingPain: 2,
+  designPartnerInterview: 3,
+};
 
 const {
   defineField,
@@ -92,7 +120,9 @@ const showOther = computed(() =>
   (frameworksModel.value ?? []).includes(FRAMEWORK_OTHER),
 );
 
-const needsEmailStep = computed(() => !props.initialEmail?.trim());
+const needsEmailStep = computed(
+  () => forceEmailStep.value || !props.initialEmail?.trim(),
+);
 
 const painLength = computed(() => (values.debuggingPain ?? "").length);
 
@@ -121,6 +151,35 @@ function showError(field: FieldName) {
 
 function fieldError(field: FieldName) {
   return showError(field) ? errors.value[field] : undefined;
+}
+
+function isFieldName(field: string): field is FieldName {
+  return field in FIELD_STEPS;
+}
+
+function applyServerFieldErrors(
+  fieldErrors: WaitlistApiResponse["fieldErrors"],
+): string | undefined {
+  if (!fieldErrors) return undefined;
+
+  let firstError: string | undefined;
+  let firstErrorStep = TOTAL_STEPS;
+
+  for (const [field, value] of Object.entries(fieldErrors)) {
+    const message = Array.isArray(value) ? value[0] : value;
+    if (!message) continue;
+
+    firstError ??= message;
+    if (!isFieldName(field)) continue;
+
+    if (field === "email") forceEmailStep.value = true;
+    markTouched(field);
+    setFieldError(field, message);
+    firstErrorStep = Math.min(firstErrorStep, FIELD_STEPS[field]);
+  }
+
+  if (firstErrorStep < TOTAL_STEPS) step.value = firstErrorStep;
+  return firstError;
 }
 
 async function validateStep(current: number): Promise<boolean> {
@@ -159,23 +218,26 @@ const onSubmit = handleSubmit(async (formValues) => {
   if (!(await validateStep(3))) return;
   serverError.value = "";
   try {
-    const res = await fetch("/api/waitlist", {
+    const res = await fetch(WAITLIST_API_URL, {
       method: "POST",
+      credentials: "omit",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
       },
-      body: JSON.stringify(formValues),
+      body: JSON.stringify(toWaitlistPayload(formValues)),
     });
 
-    const data = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      error?: string;
-    };
+    const data = (await res.json().catch(() => ({}))) as WaitlistApiResponse;
 
     if (!res.ok || !data.ok) {
+      const fieldErrorMessage = applyServerFieldErrors(data.fieldErrors);
       serverError.value =
-        data.error ?? "Could not join the waitlist. Please try again shortly.";
+        data.error ??
+        data.message ??
+        data.detail ??
+        fieldErrorMessage ??
+        "Could not join the waitlist. Please try again shortly.";
       return;
     }
 

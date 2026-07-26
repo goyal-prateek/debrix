@@ -6,7 +6,7 @@ Marketing / landing site for Debrix (`apps/landing`).
 
 - Astro 7 + Vue 3 islands + TypeScript
 - Tailwind CSS v4
-- `@astrojs/vercel` adapter (static pages + on-demand `/api/waitlist`)
+- Fully static S3 + CloudFront hosting (no Astro server runtime)
 - VeeValidate + Zod for waitlist form validation
 - `@astrojs/sitemap` + SEO layout (canonical, OG, Twitter, JSON-LD)
 
@@ -33,17 +33,26 @@ pnpm lint
 
 ## Waitlist
 
-`POST /api/waitlist` validates the signup with Zod, then forwards JSON to:
+The browser validates the signup with Zod, then posts directly to:
 
-`{DEBRIX_API_BASE_URL}waitlist` → default `https://api.debrix.io/www/waitlist`
+`{PUBLIC_DEBRIX_API_BASE_URL}waitlist` → default `https://api.debrix.io/www/waitlist`
 
-Optional base URL override (shared for future www API routes):
+Optional public build-time base URL override:
 
 ```bash
-DEBRIX_API_BASE_URL=https://api.debrix.io/www/
+PUBLIC_DEBRIX_API_BASE_URL=https://api.debrix.io/www/
 ```
 
 See `.env.example`.
+
+## Deployment
+
+Every pull request runs lint and a production static build. A successful push
+to `main` uploads that exact build artifact to the private `debrix-landing` S3
+bucket through GitHub OIDC, then invalidates CloudFront.
+
+The canonical site is `https://debrix.io`; `https://www.debrix.io` redirects to
+the matching apex path.
 
 ## Config
 

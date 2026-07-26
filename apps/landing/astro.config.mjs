@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'astro/config'
 import vue from '@astrojs/vue'
 import sitemap from '@astrojs/sitemap'
-import vercel from '@astrojs/vercel'
 import tailwindcss from '@tailwindcss/vite'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
@@ -19,14 +18,13 @@ export default defineConfig({
   devToolbar: {
     enabled: false,
   },
-  // Static pages by default; /api/waitlist opts out via prerender = false
+  // The landing is fully prerendered and served from S3 through CloudFront.
   output: 'static',
   build: {
     // The landing has one compact stylesheet; inlining removes its render-blocking
     // round trip so the hero heading can paint within the mobile LCP budget.
     inlineStylesheets: 'always',
   },
-  adapter: vercel(),
   integrations: [vue(), sitemap()],
   vite: {
     plugins: [tailwindcss()],
