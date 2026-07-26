@@ -11,13 +11,15 @@ use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::any_value::Value as AnyValueKind;
 use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue};
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::semconv;
 
+pub(crate) mod branches;
 mod failures;
 pub(crate) mod reproductions;
+pub(crate) mod verification;
 
 /// OTel StatusCode::Error (proto enum value).
 const STATUS_ERROR: i32 = 2;
@@ -203,6 +205,57 @@ SELECT
   END AS duration_ns,
   CASE WHEN s.status_code = 2 THEN 1 ELSE 0 END AS has_error
 FROM spans s;
+"#;
+
+const MIGRATION_V13_BRANCH_ATTEMPT_PREFIX_CURSOR: &str = r#"
+ALTER TABLE branch_attempts
+  ADD COLUMN prefix_cursor INTEGER NOT NULL DEFAULT 0
+  CHECK (prefix_cursor >= 0);
+"#;
+
+const MIGRATION_V14_BRANCH_CLAIM_CONSUMED_STATUS: &str = r#"
+ALTER TABLE branch_control_claims RENAME TO branch_control_claims_v13;
+
+CREATE TABLE branch_control_claims (
+  id TEXT PRIMARY KEY,
+  attempt_id TEXT NOT NULL REFERENCES branch_attempts(id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL
+    CHECK (length(request_hash) = 64
+      AND request_hash NOT GLOB '*[^0123456789abcdef]*'),
+  token_digest TEXT NOT NULL
+    CHECK (length(token_digest) = 64
+      AND token_digest NOT GLOB '*[^0123456789abcdef]*'),
+  status TEXT NOT NULL CHECK (
+    status IN ('reserved', 'acknowledged', 'consumed', 'expired')
+  ),
+  expires_at TEXT NOT NULL,
+  acknowledged_at TEXT,
+  created_at TEXT NOT NULL,
+  CHECK (
+    (status = 'reserved' AND acknowledged_at IS NULL)
+    OR (status = 'acknowledged' AND acknowledged_at IS NOT NULL)
+    OR status IN ('consumed', 'expired')
+  ),
+  UNIQUE (attempt_id, request_id)
+);
+
+INSERT INTO branch_control_claims (
+  id, attempt_id, request_id, request_hash, token_digest, status,
+  expires_at, acknowledged_at, created_at
+)
+SELECT
+  id, attempt_id, request_id, request_hash, token_digest, status,
+  expires_at, acknowledged_at, created_at
+FROM branch_control_claims_v13;
+
+DROP TABLE branch_control_claims_v13;
+
+CREATE INDEX idx_branch_control_claim_expiry
+  ON branch_control_claims(status, expires_at);
+CREATE UNIQUE INDEX uq_branch_one_live_claim
+  ON branch_control_claims(attempt_id)
+  WHERE status IN ('reserved', 'acknowledged');
 "#;
 
 #[derive(Clone)]
@@ -773,8 +826,152 @@ impl Db {
             tx.execute("INSERT INTO schema_migrations (version) VALUES (9)", [])?;
             tx.commit()?;
         }
+        let applied_v10: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 10",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v10.is_none() {
+            let tx = conn.transaction()?;
+            tx.execute_batch(branches::MIGRATION_V10)?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES (10)", [])?;
+            tx.commit()?;
+        }
+        let applied_v11: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 11",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v11.is_none() {
+            conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+            let migration = (|| -> Result<(), rusqlite::Error> {
+                let tx = conn.transaction()?;
+                tx.execute_batch(verification::MIGRATION_V11)?;
+                tx.execute("INSERT INTO schema_migrations (version) VALUES (11)", [])?;
+                let violation: Option<(String, i64, String)> = tx
+                    .query_row(
+                        "SELECT \"table\", rowid, parent FROM pragma_foreign_key_check LIMIT 1",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()?;
+                if let Some((table, rowid, parent)) = violation {
+                    return Err(rusqlite::Error::InvalidParameterName(format!(
+                        "v11 foreign key violation in {table} row {rowid} -> {parent}"
+                    )));
+                }
+                tx.commit()
+            })();
+            let restore_foreign_keys = conn.execute_batch("PRAGMA foreign_keys = ON;");
+            migration?;
+            restore_foreign_keys?;
+        }
+        let applied_v12: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 12",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v12.is_none() {
+            let tx = conn.transaction()?;
+            tx.execute_batch(verification::MIGRATION_V12)?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES (12)", [])?;
+            tx.commit()?;
+        }
+        let applied_v13: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 13",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let has_branch_prefix_cursor: bool = conn.query_row(
+            r#"
+            SELECT EXISTS(
+              SELECT 1
+              FROM pragma_table_info('branch_attempts')
+              WHERE name = 'prefix_cursor'
+            )
+            "#,
+            [],
+            |row| row.get(0),
+        )?;
+        if applied_v13.is_none() || !has_branch_prefix_cursor {
+            let tx = conn.transaction()?;
+            if !has_branch_prefix_cursor {
+                tx.execute_batch(MIGRATION_V13_BRANCH_ATTEMPT_PREFIX_CURSOR)?;
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version) VALUES (13)",
+                [],
+            )?;
+            tx.commit()?;
+        }
+        let applied_v14: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 14",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let branch_claims_support_consumed: bool = conn.query_row(
+            r#"
+            SELECT COALESCE(
+              (
+                SELECT instr(sql, '''consumed''') > 0
+                FROM sqlite_master
+                WHERE type = 'table' AND name = 'branch_control_claims'
+              ),
+              0
+            )
+            "#,
+            [],
+            |row| row.get(0),
+        )?;
+        if applied_v14.is_none() || !branch_claims_support_consumed {
+            let tx = conn.transaction()?;
+            if !branch_claims_support_consumed {
+                tx.execute_batch(MIGRATION_V14_BRANCH_CLAIM_CONSUMED_STATUS)?;
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version) VALUES (14)",
+                [],
+            )?;
+            tx.commit()?;
+        }
+        let applied_v15: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 15",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v15.is_none() {
+            let tx = conn.transaction()?;
+            tx.execute_batch(branches::MIGRATION_V15)?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES (15)", [])?;
+            tx.commit()?;
+        }
+        let applied_v16: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 16",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v16.is_none() {
+            let tx = conn.transaction()?;
+            tx.execute_batch(branches::MIGRATION_V16)?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES (16)", [])?;
+            tx.commit()?;
+        }
         conn.execute_batch(RECORDS_VIEW)?;
-        println!("[debrix/db] migrations ok (v1–v9 + records view)");
+        println!("[debrix/db] migrations ok (v1–v16 + records view)");
         Ok(())
     }
 
@@ -1551,7 +1748,11 @@ impl Db {
         let mut conn = self.conn.lock().expect("db lock");
         let tx = conn.transaction()?;
         let pinned: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1",
+            r#"
+            SELECT
+              (SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1) +
+              (SELECT COUNT(*) FROM branch_execution_payload_pins WHERE sha256 = ?1)
+            "#,
             params![old_sha],
             |row| row.get(0),
         )?;
@@ -1714,7 +1915,8 @@ impl Db {
                 r#"
                 SELECT
                   (SELECT COUNT(*) FROM payload_refs WHERE sha256 = ?1) +
-                  (SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1)
+                  (SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1) +
+                  (SELECT COUNT(*) FROM branch_execution_payload_pins WHERE sha256 = ?1)
                 "#,
                 params![sha],
                 |row| row.get(0),
@@ -1734,7 +1936,11 @@ impl Db {
         for sha in shas {
             tx.execute("DELETE FROM payload_refs WHERE sha256 = ?1", params![sha])?;
             let pins: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1",
+                r#"
+                SELECT
+                  (SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1) +
+                  (SELECT COUNT(*) FROM branch_execution_payload_pins WHERE sha256 = ?1)
+                "#,
                 params![sha],
                 |row| row.get(0),
             )?;
@@ -1834,6 +2040,8 @@ impl Db {
         tx.execute_batch(
             r#"
             DELETE FROM replay_sessions;
+            DELETE FROM failure_verification_attempts
+              WHERE purpose = 'regression_rerun';
             DELETE FROM failures;
             DELETE FROM events;
             DELETE FROM attributes;
@@ -2425,8 +2633,45 @@ impl Db {
             .map_err(|e| e.to_string())?
         };
 
-        let conn = self.conn.lock().expect("db lock");
-        let active: Option<String> = conn
+        let mut conn = self.conn.lock().expect("db lock");
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| error.to_string())?;
+        let active_verification: Option<String> = tx
+            .query_row(
+                r#"
+                SELECT id FROM failure_verification_attempts
+                WHERE status IN ('armed', 'bound', 'awaiting_result')
+                LIMIT 1
+                "#,
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        if let Some(id) = active_verification {
+            return Err(format!(
+                "a managed verification attempt is already active ({id}); cancel it first"
+            ));
+        }
+        let active_branch: Option<(String, String)> = tx
+            .query_row(
+                r#"
+                SELECT id, branch_id FROM branch_attempts
+                WHERE status IN ('armed', 'replaying', 'waiting', 'running_live')
+                LIMIT 1
+                "#,
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        if let Some((attempt_id, branch_id)) = active_branch {
+            return Err(format!(
+                "a controlled branch attempt is already active ({attempt_id}, branch {branch_id}); cancel it first"
+            ));
+        }
+        let active: Option<String> = tx
             .query_row(
                 r#"
                 SELECT id FROM replay_sessions
@@ -2447,7 +2692,7 @@ impl Db {
         let id = new_replay_session_id();
         let tape_json = serde_json::to_string(&tape).map_err(|e| e.to_string())?;
         let cursor_json = "{}";
-        conn.execute(
+        tx.execute(
             r#"
             INSERT INTO replay_sessions (
               id, source_trace_id, mode, status, result_trace_id, agent_name,
@@ -2470,6 +2715,7 @@ impl Db {
             ],
         )
         .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|error| error.to_string())?;
         drop(conn);
         self.get_replay_session(&id)?
             .ok_or_else(|| "failed to load new replay session".into())
@@ -3229,6 +3475,228 @@ mod tests {
         assert_eq!(rows[0].name, "hello-db");
         assert_eq!(rows[0].debrix_kind.as_deref(), Some("custom"));
         assert_eq!(rows[0].service_name.as_deref(), Some("test-svc"));
+    }
+
+    #[test]
+    fn migration_v10_installs_the_complete_branch_kernel_atomically() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn.lock().expect("db lock");
+        let applied: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 10",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(applied, 1);
+
+        for table in [
+            "failure_branches",
+            "branch_boundary_rules",
+            "branch_attempts",
+            "branch_control_claims",
+            "branch_occurrences",
+            "branch_decisions",
+            "branch_execution_snapshots",
+            "branch_execution_payload_pins",
+            "branch_assessments",
+            "branch_findings",
+        ] {
+            let exists: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master \
+                     WHERE type = 'table' AND name = ?1",
+                    params![table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(exists, 1, "missing schema-v10 table {table}");
+        }
+    }
+
+    #[test]
+    fn migration_v13_repairs_legacy_branch_attempts_without_prefix_cursor() {
+        let path = std::env::temp_dir().join(format!(
+            "debrix-v13-branch-prefix-repair-{}-{}.db",
+            std::process::id(),
+            crate::failures::generate_prefixed_id("test")
+        ));
+        let _ = std::fs::remove_file(&path);
+
+        let db = Db::open(&path).unwrap();
+        {
+            let conn = db.conn.lock().expect("db lock");
+            conn.execute("DELETE FROM schema_migrations WHERE version = 13", [])
+                .unwrap();
+            conn.execute_batch("ALTER TABLE branch_attempts DROP COLUMN prefix_cursor;")
+                .unwrap();
+            let missing: i64 = conn
+                .query_row(
+                    r#"
+                    SELECT COUNT(*)
+                    FROM pragma_table_info('branch_attempts')
+                    WHERE name = 'prefix_cursor'
+                    "#,
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(missing, 0);
+        }
+        drop(db);
+
+        let repaired = Db::open(&path).unwrap();
+        let conn = repaired.conn.lock().expect("db lock");
+        let applied: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 13",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(applied, 1);
+        let column: (i64, String, i64) = conn
+            .query_row(
+                r#"
+                SELECT "notnull", dflt_value, pk
+                FROM pragma_table_info('branch_attempts')
+                WHERE name = 'prefix_cursor'
+                "#,
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(column, (1, "0".into(), 0));
+        drop(conn);
+        drop(repaired);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn migration_v14_repairs_legacy_branch_claim_status_constraint() {
+        let path = std::env::temp_dir().join(format!(
+            "debrix-v14-branch-claim-repair-{}-{}.db",
+            std::process::id(),
+            crate::failures::generate_prefixed_id("test")
+        ));
+        let _ = std::fs::remove_file(&path);
+
+        let db = Db::open(&path).unwrap();
+        {
+            let conn = db.conn.lock().expect("db lock");
+            conn.execute("DELETE FROM schema_migrations WHERE version = 14", [])
+                .unwrap();
+            conn.execute_batch(
+                r#"
+                DROP TABLE branch_control_claims;
+                CREATE TABLE branch_control_claims (
+                  id TEXT PRIMARY KEY,
+                  attempt_id TEXT NOT NULL
+                    REFERENCES branch_attempts(id) ON DELETE CASCADE,
+                  request_id TEXT NOT NULL,
+                  request_hash TEXT NOT NULL,
+                  token_digest TEXT NOT NULL,
+                  status TEXT NOT NULL CHECK (
+                    status IN ('reserved', 'acknowledged', 'expired')
+                  ),
+                  expires_at TEXT NOT NULL,
+                  acknowledged_at TEXT,
+                  created_at TEXT NOT NULL,
+                  CHECK (
+                    (status = 'reserved' AND acknowledged_at IS NULL)
+                    OR (status = 'acknowledged' AND acknowledged_at IS NOT NULL)
+                    OR status = 'expired'
+                  ),
+                  UNIQUE (attempt_id, request_id)
+                );
+                CREATE INDEX idx_branch_control_claim_expiry
+                  ON branch_control_claims(status, expires_at);
+                "#,
+            )
+            .unwrap();
+        }
+        drop(db);
+
+        let repaired = Db::open(&path).unwrap();
+        let conn = repaired.conn.lock().expect("db lock");
+        let applied: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 14",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(applied, 1);
+        let schema: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master \
+                 WHERE type = 'table' AND name = 'branch_control_claims'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(schema.contains("'consumed'"));
+        drop(conn);
+        drop(repaired);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn migration_v15_installs_durable_experiment_sessions_and_multi_breakpoints() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn.lock().expect("db lock");
+        let applied: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 15",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(applied, 1);
+
+        let session_table: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master \
+                 WHERE type = 'table' AND name = 'failure_experiment_sessions'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(session_table, 1);
+
+        let single_selected_index: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master \
+                 WHERE type = 'index' AND name = 'uq_branch_one_selected_rule'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(single_selected_index, 0);
+    }
+
+    #[test]
+    fn migration_v16_persists_promoted_intervention_and_skip_counts() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn.lock().expect("db lock");
+        let applied: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 16",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(applied, 1);
+
+        let columns = conn
+            .prepare("PRAGMA table_info(failure_branches)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(columns.contains(&"intervention_count".to_owned()));
+        assert!(columns.contains(&"skipped_boundary_count".to_owned()));
     }
 
     #[test]

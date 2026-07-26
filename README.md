@@ -71,7 +71,14 @@ cd debrix-app/examples/basic-agent && uv sync && uv run python fail_run.py
 
 In Debrix, open **Traces** (⌘2), promote the run, then reopen it from
 **Failures** (⌘1). In Cursor: *“List my Debrix Failures and reopen the latest
-investigation.”*
+investigation.”* The IDE agent can also preview a controlled boundary, create
+and arm a root or nested branch, guide the running agent through its Waiting
+breakpoint, and inspect the resulting bounded comparison through MCP. For a
+real fix, it can define success, record the independently applied project
+change, create a one-time no-override launch, record the matching outcome,
+generate a durable regression, and rerun it entirely through MCP. Debrix
+returns launch bindings; the user or coding agent still invokes the existing
+project command.
 
 ### Python SDK
 
@@ -100,10 +107,14 @@ Authoritative product docs: [Debrix Notion](https://app.notion.com/p/Debrix-3a33
 
 ## Status
 
-Foundation, Traces, IDE MCP, Tool Mocks, Deterministic Replay, and the FW v1
-Failure Workspace are implemented. FW v1 completed automated and full-app
-manual acceptance on 26 July 2026. The next product-planning task is **FW v2 —
-Controlled Branches**.
+Foundation, Traces, IDE MCP, Tool Mocks, Deterministic Replay, the FW v1
+Failure Workspace, FW v2 Controlled Branches, and FW v3 Verified Fix are
+complete. FW v3 adds immutable outcome and actual-change revisions, a managed
+no-override SDK path, service-owned Fixed proof, durable project-owned
+regression recipes, and full Desktop/MCP lifecycle parity. Debrix never
+launches project commands or external validators. Gate is the next product
+stage; public desktop distribution remains intentionally unavailable until
+that work is complete.
 
 ### OTLP → SQLite smoke test (receiver only)
 

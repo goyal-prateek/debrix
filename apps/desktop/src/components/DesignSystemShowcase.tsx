@@ -1,13 +1,55 @@
 import { Activity, Search } from "lucide-react";
-import { ThemeToggle } from "../theme/ThemeToggle";
-import { Button } from "./ui/Button";
+import { useState } from "react";
 import {
-  ProvenanceBadge,
-  SemanticStatusBadge,
-} from "./ui/SemanticBadge";
+  BRANCH_DRAFT_FIXTURE,
+  BRANCH_GRAPH_FIXTURE,
+  BRANCH_INSPECTOR_GRAPH_FIXTURE,
+  BRANCH_INSPECTOR_WORKSPACE_FIXTURE,
+  BRANCH_COMPARISON_FIXTURE,
+  BRANCH_LLM_FIXTURE,
+  BRANCH_PREVIEW_FIXTURE,
+  BRANCH_WAITING_FIXTURE,
+} from "../lib/branchFixtures";
+import { ORIGINAL_LINEAGE_ID, type LineageId } from "../lib/branchLineage";
+import {
+  EMPTY_NARRATIVE_FIXTURE,
+  FIXED_NARRATIVE_FIXTURE,
+  RECURRENCE_NARRATIVE_FIXTURE,
+  STALE_NARRATIVE_FIXTURE,
+} from "../lib/failureNarrativeFixtures";
+import { useMediaQuery } from "../lib/useMediaQuery";
+import { ThemeToggle } from "../theme/ThemeToggle";
+import { BranchLineageTree } from "./BranchLineageTree";
+import { BranchCreateDialog } from "./BranchCreateDialog";
+import { BranchInspector } from "./BranchInspector";
+import { BreakpointWorkspace } from "./BreakpointWorkspace";
+import { FailureNarrative } from "./FailureNarrative";
+import { Button } from "./ui/Button";
+import { ProvenanceBadge, SemanticStatusBadge } from "./ui/SemanticBadge";
 import { StatusBanner } from "./ui/StatusBanner";
 
 export function DesignSystemShowcase() {
+  const [selectedBranch, setSelectedBranch] =
+    useState<LineageId>(ORIGINAL_LINEAGE_ID);
+  const compactBranchFixture = useMediaQuery("(max-width: 980px)");
+  const [branchDialogOpen, setBranchDialogOpen] = useState(false);
+  const [comparisonAvailability, setComparisonAvailability] = useState<
+    "ready" | "pending" | "unavailable"
+  >("ready");
+  const [branchDialogTrigger, setBranchDialogTrigger] =
+    useState<HTMLButtonElement | null>(null);
+  const [narrativeState, setNarrativeState] = useState<
+    "fixed" | "stale" | "recurrence" | "empty" | "loading" | "error"
+  >("fixed");
+  const narrativeModel =
+    narrativeState === "stale"
+      ? STALE_NARRATIVE_FIXTURE
+      : narrativeState === "recurrence"
+        ? RECURRENCE_NARRATIVE_FIXTURE
+        : narrativeState === "empty"
+          ? EMPTY_NARRATIVE_FIXTURE
+          : FIXED_NARRATIVE_FIXTURE;
+
   return (
     <main className="h-full overflow-auto bg-background text-foreground">
       <div className="mx-auto max-w-5xl px-6 py-8">
@@ -72,10 +114,18 @@ export function DesignSystemShowcase() {
           <div className="rounded-lg border border-border bg-card p-5 shadow-low">
             <h2 className="font-display text-lg font-semibold">States</h2>
             <div className="mt-4 space-y-2">
-              <StatusBanner tone="failure">Failed · tool returned an empty result.</StatusBanner>
-              <StatusBanner tone="warning">Diagnostic pass · not a verified fix.</StatusBanner>
-              <StatusBanner tone="info">Live · replay is executing.</StatusBanner>
-              <StatusBanner tone="success">Verified · no-override rerun passed.</StatusBanner>
+              <StatusBanner tone="failure">
+                Failed · tool returned an empty result.
+              </StatusBanner>
+              <StatusBanner tone="warning">
+                Diagnostic pass · not a verified fix.
+              </StatusBanner>
+              <StatusBanner tone="info">
+                Live · replay is executing.
+              </StatusBanner>
+              <StatusBanner tone="success">
+                Verified · no-override rerun passed.
+              </StatusBanner>
             </div>
           </div>
         </section>
@@ -97,8 +147,180 @@ export function DesignSystemShowcase() {
                 Original run
               </button>
             </aside>
-            <pre className="overflow-auto p-4 font-mono text-xs leading-relaxed text-foreground"><code>{`tool.call({ country: "France" })\n→ []\n\nassert destinations.length > 0\n→ Failed`}</code></pre>
+            <pre className="overflow-auto p-4 font-mono text-xs leading-relaxed text-foreground">
+              <code>{`tool.call({ country: "France" })\n→ []\n\nassert destinations.length > 0\n→ Failed`}</code>
+            </pre>
           </div>
+        </section>
+
+        <section className="mt-6 space-y-4">
+          <div>
+            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+              FW v3 fixture
+            </p>
+            <h2 className="mt-1 font-display text-xl font-semibold">
+              Verification narrative
+            </h2>
+            <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+              Diagnostic lineage, independently recorded production change,
+              user-owned no-override run, immutable proof, and regression
+              recurrence using the production narrative component.
+            </p>
+          </div>
+          <div
+            className="flex flex-wrap gap-2"
+            aria-label="Verification narrative fixture states"
+          >
+            {(
+              [
+                "fixed",
+                "stale",
+                "recurrence",
+                "empty",
+                "loading",
+                "error",
+              ] as const
+            ).map((value) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={narrativeState === value ? "primary" : "ghost"}
+                aria-pressed={narrativeState === value}
+                onClick={() => setNarrativeState(value)}
+              >
+                {value.replace(/^./, (letter) => letter.toUpperCase())}
+              </Button>
+            ))}
+          </div>
+          <FailureNarrative
+            model={narrativeModel}
+            loading={narrativeState === "loading"}
+            verificationError={
+              narrativeState === "error"
+                ? "The pinned verification definition could not be read safely."
+                : null
+            }
+            branchLoading={false}
+            branchError={null}
+            onRetryVerification={() => setNarrativeState("fixed")}
+            onRetryBranches={() => undefined}
+            onOpenBranches={() => undefined}
+            onJumpTo={() => undefined}
+          />
+        </section>
+
+        <section className="mt-6 space-y-4">
+          <div>
+            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+              FW v2 fixture
+            </p>
+            <h2 className="mt-1 font-display text-xl font-semibold">
+              Breakpoint and nested lineage
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Original, sibling experiments, nested child, and a persistent
+              paused state using the production components.
+            </p>
+            <Button
+              className="mt-3"
+              onClick={(event) => {
+                setBranchDialogTrigger(event.currentTarget);
+                setBranchDialogOpen(true);
+              }}
+            >
+              Preview Branch from here
+            </Button>
+          </div>
+          <BreakpointWorkspace
+            view={BRANCH_WAITING_FIXTURE}
+            onChanged={async () => undefined}
+          />
+          <div className="h-[34rem]">
+            <BranchLineageTree
+              graph={BRANCH_GRAPH_FIXTURE}
+              selectedId={selectedBranch}
+              activeBranchId={
+                BRANCH_WAITING_FIXTURE.activeAttempt?.branchId ?? null
+              }
+              compact={compactBranchFixture}
+              onSelect={setSelectedBranch}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              Comparison fixture
+            </span>
+            {(["ready", "pending", "unavailable"] as const).map((value) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={comparisonAvailability === value ? "primary" : "ghost"}
+                onClick={() => setComparisonAvailability(value)}
+              >
+                {value}
+              </Button>
+            ))}
+          </div>
+          <div className="h-[40rem]">
+            <BranchInspector
+              detail={{
+                snapshot: {
+                  summary: {
+                    id: "failure_snapshot_fixture_original",
+                    sourceTraceId: "0".repeat(32),
+                    schemaVersion: 1,
+                    capturedAt: "2026-07-26T00:00:00.000Z",
+                    completeness: "complete",
+                    partialReasons: [],
+                    digestSha256: "c".repeat(64),
+                    spanCount: 8,
+                    attributeCount: 24,
+                    eventCount: 2,
+                    payloadCount: 4,
+                  },
+                },
+              }}
+              graph={BRANCH_INSPECTOR_GRAPH_FIXTURE}
+              selectedId={BRANCH_LLM_FIXTURE.id}
+              workspace={BRANCH_INSPECTOR_WORKSPACE_FIXTURE}
+              loading={false}
+              hasActiveAttempt={false}
+              onBranchFrom={() => undefined}
+              onArm={async () => undefined}
+              onOpenTrace={() => undefined}
+              onChanged={async () => undefined}
+              comparisonFixture={
+                comparisonAvailability === "ready"
+                  ? BRANCH_COMPARISON_FIXTURE
+                  : {
+                      ...BRANCH_COMPARISON_FIXTURE,
+                      availability: comparisonAvailability,
+                      unavailableReason:
+                        comparisonAvailability === "pending"
+                          ? "The latest branch attempt is still running."
+                          : "The latest branch attempt ended without a result snapshot.",
+                      baseline: null,
+                      result: null,
+                      path: [],
+                      firstDivergence: null,
+                      baselineHasError: null,
+                      resultHasError: null,
+                      canonicalDigest: null,
+                    }
+              }
+            />
+          </div>
+          <BranchCreateDialog
+            open={branchDialogOpen}
+            failureId={BRANCH_GRAPH_FIXTURE.failureId}
+            parentBranchId={null}
+            baselineLabel="Original evidence"
+            returnFocusElement={branchDialogTrigger}
+            previewOverride={BRANCH_PREVIEW_FIXTURE}
+            createOverride={async () => BRANCH_DRAFT_FIXTURE}
+            onClose={() => setBranchDialogOpen(false)}
+            onCreated={async () => setSelectedBranch(BRANCH_DRAFT_FIXTURE.id)}
+          />
         </section>
       </div>
     </main>

@@ -1,6 +1,11 @@
 import { isFailureId } from "./failureUi";
+import { isBranchId, isOccurrenceId, type OccurrenceId } from "./branchIds";
 import { parseTraceTimeWindow, type TraceTimeWindow } from "./traceFocus";
-import type { FailureWorkspaceView } from "../app/router";
+import type { BranchId } from "./types";
+import type {
+  FailureExperimentSection,
+  FailureWorkspaceView,
+} from "../app/router";
 
 /** Debrix custom-scheme deep links, e.g. `debrix://trace/<trace_id>`. */
 
@@ -10,16 +15,77 @@ export type DebrixDeepLink =
       kind: "failure";
       failureId: string;
       failureView: FailureWorkspaceView;
+      investigationOpen?: boolean;
+      experimentSection?: FailureExperimentSection;
+      branchId?: BranchId;
+      occurrenceId?: OccurrenceId;
     }
   | { kind: "unknown"; raw: string };
 
 const TRACE_ID_RE = /^[a-fA-F0-9]{16,64}$/;
 
-function failureView(url: URL): FailureWorkspaceView {
+type FailureLinkView = {
+  view: FailureWorkspaceView;
+  investigationOpen?: boolean;
+  experimentSection?: FailureExperimentSection;
+};
+
+function failureView(url: URL): FailureLinkView {
   const requested = url.searchParams.get("view");
-  return requested === "notebook" || requested === "reproductions"
-    ? requested
-    : "evidence";
+  if (requested === "verification") return { view: "verification" };
+  if (requested === "branches") {
+    return { view: "experiments", experimentSection: "branches" };
+  }
+  if (requested === "reproductions") {
+    return { view: "experiments", experimentSection: "baseline" };
+  }
+  if (requested === "experiments") {
+    const section = url.searchParams.get("section");
+    return {
+      view: "experiments",
+      ...(section === "baseline" || section === "branches"
+        ? { experimentSection: section }
+        : {}),
+    };
+  }
+  return {
+    view: "evidence",
+    ...(requested === "notebook" ||
+    url.searchParams.get("investigation") === "open"
+      ? { investigationOpen: true }
+      : {}),
+  };
+}
+
+function branchContext(
+  url: URL,
+  view: FailureWorkspaceView,
+): { branchId?: BranchId; occurrenceId?: OccurrenceId } | null {
+  const branchId = url.searchParams.get("branch_id");
+  const occurrenceId = url.searchParams.get("occurrence_id");
+  if (view !== "experiments" || (!branchId && !occurrenceId)) return {};
+  if (!branchId || !isBranchId(branchId)) return null;
+  if (occurrenceId && !isOccurrenceId(occurrenceId)) return null;
+  return occurrenceId
+    ? { branchId, occurrenceId: occurrenceId as OccurrenceId }
+    : { branchId };
+}
+
+function failureLink(url: URL, failureId: string): DebrixDeepLink {
+  const target = failureView(url);
+  const context = branchContext(url, target.view);
+  return context
+    ? {
+        kind: "failure",
+        failureId,
+        failureView: target.view,
+        ...(target.investigationOpen ? { investigationOpen: true } : {}),
+        ...(target.experimentSection
+          ? { experimentSection: target.experimentSection }
+          : {}),
+        ...context,
+      }
+    : { kind: "unknown", raw: url.toString() };
 }
 
 /**
@@ -64,7 +130,7 @@ export function parseDebrixDeepLink(raw: string): DebrixDeepLink {
     if (host === "failure" && segments.length >= 1) {
       const failureId = segments[0];
       if (isFailureId(failureId)) {
-        return { kind: "failure", failureId, failureView: failureView(url) };
+        return failureLink(url, failureId);
       }
     }
 
@@ -93,7 +159,7 @@ export function parseDebrixDeepLink(raw: string): DebrixDeepLink {
     ) {
       const failureId = segments[1];
       if (failureId && isFailureId(failureId)) {
-        return { kind: "failure", failureId, failureView: failureView(url) };
+        return failureLink(url, failureId);
       }
     }
 
@@ -103,7 +169,10 @@ export function parseDebrixDeepLink(raw: string): DebrixDeepLink {
   }
 }
 
-export function traceDeepLink(traceId: string, window?: TraceTimeWindow): string {
+export function traceDeepLink(
+  traceId: string,
+  window?: TraceTimeWindow,
+): string {
   const base = `debrix://trace/${traceId}`;
   if (!window) return base;
   const params = new URLSearchParams(window);
@@ -112,10 +181,44 @@ export function traceDeepLink(traceId: string, window?: TraceTimeWindow): string
 
 export function failureDeepLink(
   failureId: string,
-  view: FailureWorkspaceView = "evidence",
+  view:
+    | FailureWorkspaceView
+    | "notebook"
+    | "reproductions"
+    | "branches" = "evidence",
+  context?: {
+    investigationOpen?: boolean;
+    experimentSection?: FailureExperimentSection;
+    branchId?: BranchId;
+    occurrenceId?: OccurrenceId;
+  },
 ): string {
   const base = `debrix://failure/${failureId}`;
-  return view === "notebook" || view === "reproductions"
-    ? `${base}?view=${view}`
-    : base;
+  const canonicalView =
+    view === "reproductions" || view === "branches" ? "experiments" : view;
+  const investigationOpen =
+    view === "notebook" || context?.investigationOpen === true;
+  const experimentSection =
+    view === "reproductions"
+      ? "baseline"
+      : view === "branches"
+        ? "branches"
+        : context?.experimentSection;
+  if (canonicalView === "evidence" && !investigationOpen) {
+    return base;
+  }
+  const params = new URLSearchParams({
+    view: canonicalView === "notebook" ? "evidence" : canonicalView,
+  });
+  if (investigationOpen) params.set("investigation", "open");
+  if (canonicalView === "experiments" && experimentSection) {
+    params.set("section", experimentSection);
+  }
+  if (canonicalView === "experiments" && context?.branchId) {
+    params.set("branch_id", context.branchId);
+    if (context.occurrenceId) {
+      params.set("occurrence_id", context.occurrenceId);
+    }
+  }
+  return `${base}?${params}`;
 }

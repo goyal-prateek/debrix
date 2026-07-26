@@ -31,7 +31,12 @@ describe("Failure IDs", () => {
 
   it("parses strict select-failure payloads and normalizes workspace views", () => {
     expect(
-      parseFailureSelection({ failureId: failure.id, view: "evidence" }),
+      parseFailureSelection({
+        failureId: failure.id,
+        view: "evidence",
+        branchId: null,
+        occurrenceId: null,
+      }),
     ).toEqual({
       failureId: failure.id,
       failureView: "evidence",
@@ -41,7 +46,8 @@ describe("Failure IDs", () => {
       parseFailureSelection({ failureId: failure.id, view: "notebook" }),
     ).toEqual({
       failureId: failure.id,
-      failureView: "notebook",
+      failureView: "evidence",
+      investigationOpen: true,
       replace: true,
     });
     expect(
@@ -51,9 +57,44 @@ describe("Failure IDs", () => {
       }),
     ).toEqual({
       failureId: failure.id,
-      failureView: "reproductions",
+      failureView: "experiments",
+      experimentSection: "baseline",
       replace: true,
     });
+    expect(
+      parseFailureSelection({
+        failureId: failure.id,
+        view: "verification",
+        branchId: null,
+        occurrenceId: null,
+      }),
+    ).toEqual({
+      failureId: failure.id,
+      failureView: "verification",
+      replace: true,
+    });
+    expect(
+      parseFailureSelection({
+        failureId: failure.id,
+        view: "branches",
+        branchId: "branch_01arz3ndektsv4rrffq69g5fav",
+        occurrenceId: "occurrence_01arz3ndektsv4rrffq69g5fav",
+      }),
+    ).toEqual({
+      failureId: failure.id,
+      failureView: "experiments",
+      experimentSection: "branches",
+      branchId: "branch_01arz3ndektsv4rrffq69g5fav",
+      occurrenceId: "occurrence_01arz3ndektsv4rrffq69g5fav",
+      replace: true,
+    });
+    expect(
+      parseFailureSelection({
+        failureId: failure.id,
+        view: "branches",
+        branchId: "bad",
+      }),
+    ).toBeNull();
     expect(
       parseFailureSelection({ failureId: failure.id, view: "future" }),
     ).toEqual({
@@ -121,11 +162,18 @@ describe("Failure error presentation", () => {
     ["REPLAY_ALREADY_ACTIVE", "one active replay", false],
   ];
 
-  it.each(cases)("maps %s to safe actionable copy", (code, phrase, retryable) => {
-    const result = presentFailureError({ code, message: "backend", details: {} });
-    expect(result.message).toContain(phrase);
-    expect(result.retryable).toBe(retryable);
-  });
+  it.each(cases)(
+    "maps %s to safe actionable copy",
+    (code, phrase, retryable) => {
+      const result = presentFailureError({
+        code,
+        message: "backend",
+        details: {},
+      });
+      expect(result.message).toContain(phrase);
+      expect(result.retryable).toBe(retryable);
+    },
+  );
 
   it("honors only the sanitized retryable flag for INTERNAL_ERROR", () => {
     expect(
@@ -157,6 +205,8 @@ describe("Failure error presentation", () => {
       details: { traceId: "abc" },
     });
     expect(coerceFailureServiceError("not structured")).toBeNull();
-    expect(coerceFailureServiceError({ code: "NOT_REAL", message: "x" })).toBeNull();
+    expect(
+      coerceFailureServiceError({ code: "NOT_REAL", message: "x" }),
+    ).toBeNull();
   });
 });

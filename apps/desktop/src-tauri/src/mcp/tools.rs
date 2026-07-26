@@ -14,9 +14,9 @@ use crate::semconv;
 use crate::services;
 use crate::services::status::AppSettingsPublic;
 
-use super::failure_tools;
 use super::schema;
 use super::time_util::{now_ns, resolve_time_window};
+use super::{branch_tools, failure_tools, verification_tools};
 use super::{
     McpState, MCP_DEFAULT_LOOKBACK_SECS, MCP_FIND_SPANS_LIMIT, MCP_MAX_TRACES, MCP_QUERY_LIMIT,
 };
@@ -324,6 +324,8 @@ pub fn tool_defs() -> Vec<Value> {
         ),
     ];
     defs.extend(failure_tools::tool_defs());
+    defs.extend(branch_tools::tool_defs());
+    defs.extend(verification_tools::tool_defs());
     defs
 }
 
@@ -338,6 +340,12 @@ fn tool(name: &str, description: &str, input_schema: Value) -> Value {
 pub fn call_tool(ctx: &ToolContext<'_>, name: &str, args: &Value) -> Result<Value, ToolError> {
     if failure_tools::is_failure_tool(name) {
         return failure_tools::call_tool(ctx, name, args);
+    }
+    if branch_tools::is_branch_tool(name) {
+        return branch_tools::call_tool(ctx, name, args);
+    }
+    if verification_tools::is_verification_tool(name) {
+        return verification_tools::call_tool(ctx, name, args);
     }
     match name {
         "list_traces" => list_traces(ctx, args).map_err(Into::into),
@@ -928,6 +936,10 @@ mod tests {
         assert!(names
             .iter()
             .any(|name| name == "start_failure_reproduction"));
+        assert!(names.iter().any(|name| name == "get_failure_verification"));
+        assert!(names
+            .iter()
+            .any(|name| name == "start_failure_regression_rerun"));
         assert!(!names.iter().any(|name| name == "delete_failure"));
         assert!(!names.iter().any(|name| name == "delete_failure_artifact"));
     }

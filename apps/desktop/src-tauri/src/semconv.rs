@@ -52,9 +52,28 @@ pub mod attr {
     /// Values: [`stub::MOCK`] | [`stub::REPLAY`] (omit when live).
     pub const STUB: &str = "debrix.stub";
     pub const REPLAY_INPUT: &str = "debrix.replay.input";
+    pub const REPLAY_INPUT_DESCRIPTOR: &str = "debrix.replay.input_descriptor";
     pub const REPLAY_OUTPUT: &str = "debrix.replay.output";
     pub const REPLAY_SEQUENCE_INDEX: &str = "debrix.replay.sequence_index";
     pub const EVAL_SOURCE_TRACE_ID: &str = "debrix.eval.source_trace_id";
+
+    // Controlled branch execution
+    pub const CONTROL_BRANCH_ID: &str = "debrix.control.branch_id";
+    pub const CONTROL_ATTEMPT_ID: &str = "debrix.control.attempt_id";
+    pub const CONTROL_OCCURRENCE_ID: &str = "debrix.control.occurrence_id";
+    /// Values: `recorded` | `edited` | `live`.
+    pub const CONTROL_PROVENANCE: &str = "debrix.control.provenance";
+    /// Values: `recorded` | `edited`.
+    pub const CONTROL_INPUT_PROVENANCE: &str = "debrix.control.input_provenance";
+    /// Value: `live` for a selected input boundary's executed result.
+    pub const CONTROL_RESULT_PROVENANCE: &str = "debrix.control.result_provenance";
+
+    // Managed no-override verification
+    pub const VERIFICATION_ATTEMPT_ID: &str = "debrix.verification.attempt_id";
+    pub const VERIFICATION_PURPOSE: &str = "debrix.verification.purpose";
+    pub const VERIFICATION_PROTOCOL_VERSION: &str = "debrix.verification.protocol_version";
+    pub const VERIFICATION_ROOT_SPAN_ID: &str = "debrix.verification.root_span_id";
+    pub const VERIFICATION_NO_OVERRIDES: &str = "debrix.verification.no_overrides";
 
     // Payload ready event attrs
     pub const PAYLOAD_KIND: &str = "debrix.payload.kind";
@@ -113,6 +132,18 @@ mod tests {
             attr::ERROR_SUMMARY,
             attr::STUB,
             attr::REPLAY_INPUT,
+            attr::REPLAY_INPUT_DESCRIPTOR,
+            attr::CONTROL_BRANCH_ID,
+            attr::CONTROL_ATTEMPT_ID,
+            attr::CONTROL_OCCURRENCE_ID,
+            attr::CONTROL_PROVENANCE,
+            attr::CONTROL_INPUT_PROVENANCE,
+            attr::CONTROL_RESULT_PROVENANCE,
+            attr::VERIFICATION_ATTEMPT_ID,
+            attr::VERIFICATION_PURPOSE,
+            attr::VERIFICATION_PROTOCOL_VERSION,
+            attr::VERIFICATION_ROOT_SPAN_ID,
+            attr::VERIFICATION_NO_OVERRIDES,
         ];
         assert_eq!(stub::MOCK, "mock");
         assert_eq!(stub::REPLAY, "replay");

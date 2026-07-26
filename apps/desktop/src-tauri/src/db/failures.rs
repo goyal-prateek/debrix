@@ -486,62 +486,70 @@ pub(super) fn db_error(
     }
 }
 
-fn read_failure(
+pub(super) fn read_failure(
     tx: &Transaction<'_>,
     failure_id: &FailureId,
 ) -> Result<Option<Failure>, FailureServiceError> {
-    tx.query_row(
-        r#"
+    let failure = tx
+        .query_row(
+            r#"
         SELECT id, display_number, title, status, owner_label, version,
                created_at, updated_at, last_activity_at
         FROM failures WHERE id = ?1
         "#,
-        params![failure_id.as_str()],
-        |row| {
-            let id: String = row.get(0)?;
-            let status: String = row.get(3)?;
-            Ok((
+            params![failure_id.as_str()],
+            |row| {
+                let id: String = row.get(0)?;
+                let status: String = row.get(3)?;
+                Ok((
+                    id,
+                    row.get(1)?,
+                    row.get(2)?,
+                    status,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(db_error("read_failure"))?
+        .map(
+            |(
                 id,
-                row.get(1)?,
-                row.get(2)?,
-                status,
-                row.get(4)?,
-                row.get(5)?,
-                row.get(6)?,
-                row.get(7)?,
-                row.get(8)?,
-            ))
-        },
-    )
-    .optional()
-    .map_err(db_error("read_failure"))?
-    .map(
-        |(
-            id,
-            display_number,
-            title,
-            status,
-            owner_label,
-            version,
-            created_at,
-            updated_at,
-            last_activity_at,
-        )| {
-            Ok(Failure {
-                id: FailureId::parse(id)?,
                 display_number,
                 title,
-                status: FailureStatus::from_stored(&status)?,
+                status,
                 owner_label,
                 version,
                 created_at,
                 updated_at,
                 last_activity_at,
-                outcome_contract_state: OutcomeContractState::NotDefined,
-            })
-        },
-    )
-    .transpose()
+            )| {
+                Ok(Failure {
+                    id: FailureId::parse(id)?,
+                    display_number,
+                    title,
+                    status: FailureStatus::from_stored(&status)?,
+                    owner_label,
+                    version,
+                    created_at,
+                    updated_at,
+                    last_activity_at,
+                    outcome_contract_state: OutcomeContractState::NotDefined,
+                })
+            },
+        )
+        .transpose()?;
+    failure
+        .map(|mut failure| {
+            failure.outcome_contract_state =
+                super::verification::read_outcome_contract_state(tx, failure_id)?;
+            Ok(failure)
+        })
+        .transpose()
 }
 
 fn source_failure_id(
@@ -1535,7 +1543,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_v8_is_complete_and_excludes_outcome_tables() {
+    fn migration_v8_is_complete_and_v11_owns_outcome_tables() {
         let db = Db::open_in_memory().unwrap();
         let conn = db.conn.lock().unwrap();
         let applied: i64 = conn
@@ -1570,6 +1578,7 @@ mod tests {
                 .unwrap();
             assert!(exists, "missing {table}");
         }
+        assert!(!MIGRATION_V8.contains("failure_outcome_contracts"));
         let outcome_tables: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'failure_outcome%'",
@@ -1577,7 +1586,15 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(outcome_tables, 0);
+        assert_eq!(outcome_tables, 3);
+        let v11: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 11",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(v11, 1);
     }
 
     #[test]
@@ -3454,15 +3471,17 @@ impl Db {
         let mut include_investigating = input.statuses.is_empty();
         let mut include_paused = input.statuses.is_empty();
         let mut include_dismissed = input.statuses.is_empty();
+        let mut include_fixed = input.statuses.is_empty();
         for raw in input.statuses {
             match raw.trim() {
                 "investigating" => include_investigating = true,
                 "paused" => include_paused = true,
                 "dismissed" => include_dismissed = true,
-                "verified" | "fixed" => {
+                "fixed" => include_fixed = true,
+                "verified" => {
                     return Err(FailureServiceError::validation(
                         "statuses",
-                        "verified and fixed are not FW v1 list states",
+                        "verified is evidence, not a Failure status",
                     ))
                 }
                 _ => {
@@ -3502,15 +3521,16 @@ impl Db {
                 JOIN failure_evidence_snapshots s ON s.failure_id = f.id
                 WHERE ((?1 = 1 AND f.status = 'investigating')
                     OR (?2 = 1 AND f.status = 'paused')
-                    OR (?3 = 1 AND f.status = 'dismissed'))
-                  AND (?4 = 0
-                    OR (?4 = 1 AND f.owner_label IS NULL)
-                    OR (?4 = 2 AND f.owner_label = ?5))
-                  AND (?6 IS NULL
-                    OR f.last_activity_at < ?6
-                    OR (f.last_activity_at = ?6 AND f.id < ?7))
+                    OR (?3 = 1 AND f.status = 'dismissed')
+                    OR (?4 = 1 AND f.status = 'fixed'))
+                  AND (?5 = 0
+                    OR (?5 = 1 AND f.owner_label IS NULL)
+                    OR (?5 = 2 AND f.owner_label = ?6))
+                  AND (?7 IS NULL
+                    OR f.last_activity_at < ?7
+                    OR (f.last_activity_at = ?7 AND f.id < ?8))
                 ORDER BY f.last_activity_at DESC, f.id DESC
-                LIMIT ?8
+                LIMIT ?9
                 "#,
             )
             .map_err(db_error("list_failures"))?;
@@ -3520,6 +3540,7 @@ impl Db {
                     if include_investigating { 1 } else { 0 },
                     if include_paused { 1 } else { 0 },
                     if include_dismissed { 1 } else { 0 },
+                    if include_fixed { 1 } else { 0 },
                     owner_mode,
                     owner_exact,
                     cursor_time,
@@ -3545,6 +3566,7 @@ impl Db {
             .map_err(db_error("list_failures"))?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error("list_failures"))?;
+        drop(stmt);
         let mut items = rows
             .into_iter()
             .map(
@@ -3561,9 +3583,12 @@ impl Db {
                     source_trace_id,
                     completeness,
                 )| {
+                    let id = FailureId::parse(id)?;
+                    let outcome_contract_state =
+                        super::verification::read_outcome_contract_state(&conn, &id)?;
                     Ok(FailureSummary {
                         failure: Failure {
-                            id: FailureId::parse(id)?,
+                            id,
                             display_number,
                             title,
                             status: FailureStatus::from_stored(&status)?,
@@ -3572,7 +3597,7 @@ impl Db {
                             created_at,
                             updated_at,
                             last_activity_at,
-                            outcome_contract_state: OutcomeContractState::NotDefined,
+                            outcome_contract_state,
                         },
                         source_trace_id,
                         evidence_completeness: EvidenceCompleteness::from_stored(&completeness)?,
@@ -3662,7 +3687,7 @@ impl Db {
             created_at: before.created_at.clone(),
             updated_at: now.clone(),
             last_activity_at: now.clone(),
-            outcome_contract_state: OutcomeContractState::NotDefined,
+            outcome_contract_state: before.outcome_contract_state,
         };
         let changed = tx
             .execute(
@@ -3694,11 +3719,18 @@ impl Db {
             .map_err(|_| FailureServiceError::internal("serialize_failure_revision", false))?;
         let after_json = serde_json::to_value(&after)
             .map_err(|_| FailureServiceError::internal("serialize_failure_revision", false))?;
+        let event_kind = if before.status == FailureStatus::Fixed
+            && after.status == FailureStatus::Investigating
+        {
+            "failure_reopened"
+        } else {
+            "failure_updated"
+        };
         let activity = append_activity(
             &tx,
             &input.failure_id,
             ActivityAppend {
-                event_kind: "failure_updated",
+                event_kind,
                 subject_type: "failure",
                 subject_id: input.failure_id.as_str(),
                 before: Some(&before_json),
@@ -3752,6 +3784,16 @@ impl Db {
                 FROM failure_evidence_payload_pins p
                 JOIN failure_evidence_snapshots s ON s.id = p.snapshot_id
                 WHERE s.failure_id = ?1
+                UNION
+                SELECT p.sha256
+                FROM branch_execution_payload_pins p
+                JOIN branch_execution_snapshots s ON s.id = p.snapshot_id
+                WHERE s.failure_id = ?1
+                UNION
+                SELECT p.sha256
+                FROM failure_verification_payload_pins p
+                JOIN failure_verification_snapshots s ON s.id = p.snapshot_id
+                WHERE s.failure_id = ?1
                 "#,
             )
             .map_err(db_error("read_failure_delete_pins"))?;
@@ -3763,6 +3805,19 @@ impl Db {
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error("read_failure_delete_pins"))?;
         drop(stmt);
+        // Regression attempts point at their aggregate with ON DELETE SET NULL
+        // so ordinary trace cleanup never erases their identity. During an
+        // authorized aggregate delete, remove those child attempts first;
+        // otherwise the FK action would transiently violate the immutable
+        // purpose/recipe pin before the Failure cascade reaches the attempt.
+        tx.execute(
+            r#"
+            DELETE FROM failure_verification_attempts
+            WHERE failure_id = ?1 AND purpose = 'regression_rerun'
+            "#,
+            params![input.failure_id.as_str()],
+        )
+        .map_err(db_error("delete_failure_regression_attempts"))?;
         tx.execute(
             "DELETE FROM failures WHERE id = ?1",
             params![input.failure_id.as_str()],
@@ -3775,7 +3830,9 @@ impl Db {
                     r#"
                     SELECT
                       (SELECT COUNT(*) FROM payload_refs WHERE sha256 = ?1) +
-                      (SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1)
+                      (SELECT COUNT(*) FROM failure_evidence_payload_pins WHERE sha256 = ?1) +
+                      (SELECT COUNT(*) FROM branch_execution_payload_pins WHERE sha256 = ?1) +
+                      (SELECT COUNT(*) FROM failure_verification_payload_pins WHERE sha256 = ?1)
                     "#,
                     params![sha],
                     |row| row.get(0),

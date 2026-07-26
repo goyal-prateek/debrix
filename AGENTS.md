@@ -205,6 +205,245 @@ artifacts, third-party agents only need:
 
 ## Decision log
 
+### 2026-07-26 — FW v2.1 uses guided multi-breakpoint experiment sessions
+
+**Context:** The five-tab Failure Workspace exposed Debrix’s storage model
+instead of the engineer’s job, required users to manage one breakpoint branch
+at a time, and made the verification launch context easy to misuse across
+shells. Complex agents also need to inspect and edit more than one captured
+boundary during a single run, including Tool/MCP values, messages, model
+request fields, and model output.
+
+**Decision:** The canonical workspace has three always-reachable stages:
+Evidence, Experiments, and Verify fix. Notebook is a global Investigation
+drawer; unchanged reproductions and immutable branch lineage live inside
+Experiments. Legacy deep links redirect into the matching canonical stage and
+context.
+
+Experiments are durable sessions that select one or more captured Original or
+parent-branch boundaries, pause in recorded order, and record unchanged,
+edited, or skipped outcomes. A completed zero-edit session is an unchanged
+reproduction. Promotion is immutable and idempotent: one edit creates a
+Controlled branch with the existing single-intervention causal guarantee;
+multiple edits create a Compound branch whose comparison describes only the
+combined result. Completed branches can parent later sessions, so nesting does
+not mutate history. Existing branch and control APIs remain additive
+compatibility surfaces.
+
+Verification accepts the engineer’s existing command only in volatile UI
+state and copies one fish/zsh-compatible `env ... <command>` invocation.
+Debrix never saves or executes the command. The public MCP workflow mirrors
+Evidence → Experiments → Verify fix without exposing verification secrets from
+workflow inspection.
+
+### 2026-07-26 — Schema v13 repairs pre-contract FW2 branch databases
+
+**Context:** An intermediate FW2 desktop build created `branch_attempts`
+without the later-required non-null `prefix_cursor` column while already
+recording migration v10. Fresh databases and the accepted v10 migration were
+correct, but reopening one of those intermediate local databases left branch
+creation available and made the first arm fail at `read_branch_attempt`.
+
+**Decision:** Migration v13 conditionally adds `prefix_cursor INTEGER NOT NULL
+DEFAULT 0 CHECK (prefix_cursor >= 0)` when it is absent, then records the
+migration atomically. It is idempotent, preserves existing branch data, and
+also repairs a database whose v13 marker and physical column drift apart. The
+legacy-schema regression test removes the column from a migrated file, reopens
+it, and proves the exact definition is restored. Final Rust evidence after the
+repair is 199 tests plus strict Clippy, rustfmt, release compilation, and a
+successful arm against the affected real database.
+
+### 2026-07-26 — FW v3 acceptance closes the local forensic loop
+
+**Context:** FW3.0–FW3.7 delivered the contract, durable services, managed SDK
+channel, all five validators, Fixed proof, regressions, the Verification
+workspace, and Desktop/MCP parity. Version completion still required one
+current acceptance pass across production adapters, the packaged SDK, the
+release app, browser accessibility, restart persistence, and every deferred
+scope row.
+
+**Decision:** FW v3 is complete. The final acceptance baseline is 198 Rust
+tests, 137 Desktop tests, and 112 SDK tests, with strict Clippy/rustfmt,
+production web and Tauri app builds, a fresh Python sdist/wheel install smoke
+test, plugin/public-surface validation, and clean cross-repository diff checks.
+The real release app and local MCP exercised one durable Failure through
+contract/change authoring, a user-invoked no-override run, Fixed proof, restart,
+regression generation, a second external run, and recurrence without rewriting
+the historical Fixed receipt. Final browser review covered wide/narrow,
+light/dark, reduced motion, keyboard dialog recovery, live-region semantics,
+partial-read failure, and horizontal overflow.
+
+All 18 Deferred Scope Register rows were reviewed. Eight previously picked-up
+rows remain completed evidence; four distribution-safety rows move to Gate,
+five interoperability rows move to Interop/v4+, and Failure tags remain
+Unscheduled pending demonstrated retrieval failure. No signing, publishing,
+deployment, analytics, authenticated identity, remote configuration, or public
+desktop distribution is implied by FW v3 completion. Gate is the next active
+planning stage.
+
+Completion plan and evidence:
+[FW3.8 — FW v3 Acceptance and Release Readiness](https://app.notion.com/p/3a93f7be0f4d810bbcdbf2ba2bfc22d8).
+
+### 2026-07-26 — FW v3 verifies the real change through a managed no-override run
+
+**Context:** FW v2 can prove that a controlled Recorded/Edited/Live branch
+narrows the fault boundary, but a diagnostic pass still contains exploratory
+control and cannot prove that the underlying project change fixes the original
+scenario. FW v3 needs user-owned success criteria, actual-change linkage,
+no-override evidence, a guarded Fixed transition, and a rerunnable regression
+without turning Debrix into an arbitrary command runner.
+
+**Decision:** The accepted
+[FW3.0 contract](https://app.notion.com/p/3a93f7be0f4d8182a51ee332b2305715)
+introduces immutable outcome-contract and actual-change revisions. A
+verification attempt pins both revisions and the original Failure evidence.
+The user or coding agent continues to invoke the existing project; Debrix does
+not execute arbitrary tests, state checks, judges, or agent commands. Debrix
+may evaluate only a closed, versioned trace-predicate definition against
+immutable evidence. Other validators submit typed, attributed result evidence.
+
+Managed verification uses a separate `debrix.verification.v1` SDK path. One
+globally active attempt binds one authenticated trace, bypasses Tool Mocker,
+replay, and controlled-branch resolution before they can influence execution,
+and fails closed after binding. The resulting trace must pass an immutable
+no-override audit. `verified` is evidence, not a generic Failure lifecycle
+state. Generic status writes continue to reject `fixed`; only an atomic
+verification-service transaction may set a Failure to Fixed after a passing
+current-revision fix-verification attempt. Regressions derive only from that
+proof and rerun through the same user-invoked no-override path.
+
+Desktop, MCP, local verification HTTP, and OTLP finalization share the same
+Rust services. The sequential phases and exit gates live in the
+[FW v3 delivery plan](https://app.notion.com/p/3a93f7be0f4d810dbe49d399902c36f6).
+
+The first shipped evaluator is an explicit human verdict. Each evaluated
+attempt has one immutable outcome result; an exact semantic retry returns the
+same receipt and any changed second submission conflicts. A passing result
+whose pinned contract or actual-change revision is stale remains durable but
+cannot create a Fixed proof or change lifecycle. A current passing result,
+attempt completion, Fixed transition, proof, and ordered activity commit
+atomically. Reopening Fixed is explicit, preserves proof, and records
+`failure_reopened`. The Desktop launch context is volatile and export-only;
+Debrix never accepts or runs the project's command.
+
+All five definition-v1 validators now share that atomic finalization kernel.
+Deterministic-test and state-predicate results carry explicit
+user/coding-agent execution provenance and must match the pinned project-owned
+reference. Probabilistic-judge results carry the pinned model, ordered finite
+scores, rubric digest, threshold, and sample count; Debrix derives complete
+pass/fail from an arithmetic mean normalized to 12 decimal places, while a
+short run with an explicit reason is inconclusive. The closed trace evaluator
+supports exact case-sensitive attribute selection and typed
+exists/not-exists/equality/containment/numeric comparisons over the immutable
+verification snapshot. It stores at most 20 selected values plus the total
+count and snapshot digest. Missing selector values are normal false evidence
+outside `not_exists`; any selected incomparable value is inconclusive. Corrupt
+definitions, snapshots, audits, or mismatched external evidence fail without
+writes.
+
+Regression generation now requires the immutable Fixed proof, its passing
+current-compatible fix attempt, the original Failure snapshot, and the
+verification snapshot. One regression is idempotently generated per source
+attempt; changed initial recipes conflict. Project-owned recipe revisions pin
+name, instructions, optional opaque entrypoint, execution owner, and bounded
+provenance. Revision is optimistic and blocked by an active rerun. Archive is
+terminal in FW v3 and preserves all evidence.
+
+Each regression rerun pins its recipe revision in schema v12 and reuses the
+same one-time `debrix.verification.v1` bindings and all five validators. Reruns
+never create or replace Fixed proof, never rewrite Failure lifecycle, and do
+not affect the fix-only outcome-contract state. Their separate recurrence
+projection distinguishes active, passed, inconclusive, cancelled,
+control-failed, current recurrence, and a failed historical recipe. Global
+verification/replay/control exclusion still applies. Aggregate deletion
+explicitly removes rerun children before the immutable regression FK cascade;
+ordinary trace cleanup cannot erase recipes, snapshots, results, or history.
+The Desktop exposes generation, immutable revision, rerun, bounded history,
+and two-step terminal archive while remaining explicit that Debrix never
+executes the stored project instructions.
+
+FW3.6 makes Verification the fifth canonical reloadable Failure tab; Notebook
+returns to mutable investigation state, reasoning artifacts, and Activity. The
+Verification workspace derives a presentation-only narrative from the existing
+Failure, branch, verification, proof, and regression read models. It adds no
+persistence and never treats an exploratory branch as an actual change.
+
+The narrative has two explicit lanes. Immutable Original evidence and
+arbitrary-depth controlled branches are diagnostic; every branch retains
+Recorded/Edited/Live provenance plus a text-labelled diagnostic result. A
+visible boundary separates that lineage from the independently recorded
+project-owned actual change, user/coding-agent-invoked no-override attempt,
+validator and compatibility, immutable Fixed receipt, and derived regression
+history. A stale pass remains historical evidence without a Fixed receipt, and
+a failed regression shows recurrence while preserving historical Fixed proof
+until the user explicitly reopens the Failure.
+
+The semantic ordered/tree DOM is authoritative; restrained connectors are
+decoration. Wide layouts use paired lanes, while narrow widths and 200% zoom
+reflow the same nodes and actions vertically without horizontal overflow.
+Branch-lineage reads fail independently from verification authoring/proof reads.
+Loading, lost-token restart, terminal retry, corrupt/error, empty, stale, Fixed,
+and recurrence states use non-color-only copy, visible keyboard focus, live
+status, reduced motion, and the existing Debrix semantic tokens.
+
+FW3.7 exposes that complete lifecycle to coding agents through 17 strict
+snake_case MCP tools over the same `services::verification` functions used by
+Tauri. The public surface covers aggregate/revision authoring, attempt
+arm/inspect/finalize/cancel, all five validator paths, Fixed proof, regression
+generation/revision/archive/rerun, and durable reads. `get_failure_link` accepts
+all five canonical Failure views, including Verification; custom links and the
+live `select-failure` event resolve the same route.
+
+MCP mutations use trusted IDE-agent attribution. External
+`execution_owner=coding_agent` or `user` records who ran project-owned
+validation and never replaces the mutation actor. Outputs are snake_case while
+Activity before/after snapshots and caller-owned provenance/metadata retain
+their canonical or opaque keys.
+
+Fix and regression starts are intentionally non-repeatable capabilities. Only
+the successful launch response contains the token and exact environment; reads,
+activity, errors, persisted public records, and restart never return it. A
+duplicate/concurrent launch receives the existing structured verification
+conflict. If the caller loses the response, it must inspect the durable attempt,
+cancel with its current version, and start a new one. Debrix never reconstructs
+the secret or executes the returned recipe/entrypoint. Cross-surface race tests
+require one Desktop/MCP mutation winner with no partial revision drift.
+
+### 2026-07-26 — FW v2 uses fail-closed SDK control and durable nested branches
+
+**Context:** FW v1 can replay frozen Failure evidence, but the SDK resolver is
+intentionally short-timeout/fail-open and completed reproductions do not create
+editable or nestable experiment records. FW v2 requires a visible pause at
+captured boundaries, safe recovery, durable provenance, a visual graph, and
+full coding-agent control through MCP.
+
+**Decision:** The accepted
+[FW2.0 contract](https://app.notion.com/p/3a83f7be0f4d8112b505eacd38d147d7)
+introduces versioned `debrix.control.v1` behavior separately from ordinary
+Tool Mocker resolution. Before a trace binds, unmanaged mock/replay/live
+behavior remains fail-open and unchanged. Once bound, SDK requests use stable
+idempotency keys, wait durably, retry across desktop restart, and never silently
+pass through, apply an edit, or resume. Explicit cancellation raises a typed
+SDK exception; configured terminal expiry raises a distinct control-lost
+exception. Sync and `asyncio` Python paths are mandatory, with one globally
+active controlled attempt.
+
+Branches are durable experiment definitions with attempt history. They may
+descend from the immutable original or any completed parent branch whose result
+was frozen into an integrity-checked immutable snapshot. Parentage is
+same-Failure, immutable, depth-checked, and acyclic. Each branch has one
+divergence boundary, zero or one edited value, explicit frozen constants, and
+Recorded/Edited/Live provenance. Comparisons default to child versus parent and
+also support child versus original. Diagnostic assessments and bounded findings
+remain evidence-linked and must never use Fixed or Verified language.
+
+Tauri, MCP, and the local SDK control adapter share the same Rust branch
+services. MCP has full lifecycle parity so a coding agent can create, arm,
+inspect waiting state, resolve, cancel, retry, inspect lineage/comparisons,
+classify a diagnostic result, and maintain a bounded finding without opening
+the desktop. The sequential delivery and exit gates live in the
+[FW v2 tracker](https://app.notion.com/p/3a83f7be0f4d810bbfcacfd4720c69cc).
+
 ### 2026-07-26 — FW v1 Failure Workspace is complete
 
 **Context:** FW1.0–FW1.7 established durable Failure identity, immutable

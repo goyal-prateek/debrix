@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
+import { isBranchId, isOccurrenceId } from "../lib/branchIds";
 import { parseTraceTimeWindow } from "../lib/traceFocus";
 
-export type FailureWorkspaceView = "evidence" | "notebook" | "reproductions";
+export type FailureWorkspaceView = "evidence" | "experiments" | "verification";
+export type FailureExperimentSection = "baseline" | "branches";
 
 export type AppRoute =
   | {
       section: "failures";
       failureId?: string;
       failureView?: FailureWorkspaceView;
+      investigationOpen?: boolean;
+      experimentSection?: FailureExperimentSection;
+      branchId?: string;
+      occurrenceId?: string;
     }
   | {
       section: "traces";
@@ -20,12 +26,7 @@ export type AppRoute =
   | { section: "settings"; page: "appearance" | "data" };
 
 export type AppView =
-  | "failures"
-  | "observe"
-  | "mocks"
-  | "ide"
-  | "appearance"
-  | "memory";
+  "failures" | "observe" | "mocks" | "ide" | "appearance" | "memory";
 
 const DEFAULT_ROUTE: AppRoute = { section: "failures" };
 
@@ -50,12 +51,44 @@ export function parseHashRoute(hash: string): AppRoute {
   if (section === "failures") {
     if (!idOrPage) return { section: "failures" };
     const query = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";
-    const requestedView = new URLSearchParams(query).get("view");
+    const params = new URLSearchParams(query);
+    const requestedView = params.get("view");
+    const legacyNotebook = requestedView === "notebook";
+    const legacyReproductions = requestedView === "reproductions";
+    const legacyBranches = requestedView === "branches";
     const view =
-      requestedView === "notebook" || requestedView === "reproductions"
+      requestedView === "experiments" ||
+      requestedView === "verification"
         ? requestedView
-        : "evidence";
-    return { section: "failures", failureId: idOrPage, failureView: view };
+        : legacyReproductions || legacyBranches
+          ? "experiments"
+          : "evidence";
+    const investigationOpen =
+      legacyNotebook || params.get("investigation") === "open";
+    const requestedSection = params.get("section");
+    const experimentSection =
+      legacyReproductions || requestedSection === "baseline"
+        ? "baseline"
+        : legacyBranches || requestedSection === "branches"
+          ? "branches"
+          : undefined;
+    const branchId = params.get("branch_id");
+    const occurrenceId = params.get("occurrence_id");
+    return {
+      section: "failures",
+      failureId: idOrPage,
+      failureView: view,
+      ...(investigationOpen ? { investigationOpen: true } : {}),
+      ...(experimentSection ? { experimentSection } : {}),
+      ...(view === "experiments" && branchId && isBranchId(branchId)
+        ? {
+            branchId,
+            ...(occurrenceId && isOccurrenceId(occurrenceId)
+              ? { occurrenceId }
+              : {}),
+          }
+        : {}),
+    };
   }
   if (section === "traces") {
     if (!idOrPage) return { section: "traces" };
@@ -89,10 +122,29 @@ export function routeToHash(route: AppRoute): string {
   switch (route.section) {
     case "failures":
       if (!route.failureId) return "#/failures";
-      return route.failureView === "notebook" ||
-        route.failureView === "reproductions"
-        ? `#/failures/${encodeURIComponent(route.failureId)}?view=${route.failureView}`
-        : `#/failures/${encodeURIComponent(route.failureId)}`;
+      if (route.failureView === "verification") {
+        return `#/failures/${encodeURIComponent(route.failureId)}?view=verification`;
+      }
+      if (route.failureView === "experiments") {
+        const params = new URLSearchParams({ view: "experiments" });
+        if (route.experimentSection) {
+          params.set("section", route.experimentSection);
+        }
+        if (
+          route.branchId &&
+          isBranchId(route.branchId)
+        ) {
+          params.set("branch_id", route.branchId);
+          if (route.occurrenceId && isOccurrenceId(route.occurrenceId)) {
+            params.set("occurrence_id", route.occurrenceId);
+          }
+        }
+        return `#/failures/${encodeURIComponent(route.failureId)}?${params}`;
+      }
+      if (route.investigationOpen) {
+        return `#/failures/${encodeURIComponent(route.failureId)}?view=evidence&investigation=open`;
+      }
+      return `#/failures/${encodeURIComponent(route.failureId)}`;
     case "traces":
       if (!route.traceId) return "#/traces";
       if (route.since && route.until) {

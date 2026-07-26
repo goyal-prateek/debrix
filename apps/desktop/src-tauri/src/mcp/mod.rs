@@ -4,11 +4,13 @@
 //! trace tools to Cursor / Claude / Codex.
 //! Transport: JSON-RPC over HTTP POST `/mcp` (Streamable HTTP subset, localhost-only).
 
+mod branch_tools;
 mod failure_tools;
 mod protocol;
 mod schema;
 mod time_util;
 mod tools;
+mod verification_tools;
 
 use std::sync::Arc;
 
@@ -107,13 +109,21 @@ impl McpState {
         }
     }
 
-    pub fn emit_select_failure(&self, failure_id: &str, view: &str) {
+    pub fn emit_select_failure(
+        &self,
+        failure_id: &str,
+        view: &str,
+        branch_id: Option<&str>,
+        occurrence_id: Option<&str>,
+    ) {
         if let Some(app) = &self.app {
             let _ = app.emit(
                 "select-failure",
                 serde_json::json!({
                     "failureId": failure_id,
                     "view": view,
+                    "branchId": branch_id,
+                    "occurrenceId": occurrence_id,
                 }),
             );
             if let Some(window) = app.get_webview_window("main") {
@@ -254,7 +264,7 @@ async fn handle_request(
                 "name": "debrix",
                 "version": env!("CARGO_PKG_VERSION")
             },
-            "instructions": "Debrix local AI agent debugger. Continue durable investigations with list_failures → get_failure → get_failure_span/get_failure_payload_chunk; use versioned Failure and artifact mutations, and Failure-specific reproduction tools. Observe standalone traces with get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Control: get_status, get_settings, mark_trace_failed, mocks, and standalone replay."
+            "instructions": "Debrix local AI agent debugger. Start with list_failures → get_failure_workflow → get_failure. For a guided experiment: preview_branch_boundaries → create_experiment_session with one or more captured breakpoints → arm_experiment_session, run the existing instrumented agent normally, poll get_experiment_control, and resolve each paused breakpoint or cancel the session. Promote a completed edited session to an immutable Controlled or Compound branch; discard an unpromoted session explicitly. Existing single-boundary branch tools remain compatible. For a verified fix: get_failure_verification → put_failure_outcome_contract + put_failure_actual_change → arm_failure_verification exactly once, compose the returned one-time environment with the engineer's existing command, refresh and inspect evidence, then submit the matching result or evaluate the closed trace predicate. Generate and rerun regressions through the same no-override path. Observe standalone traces with get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Debrix does not launch the user's agent, project command, regression recipe, or external validator and never returns verification secrets from get_failure_workflow."
         })),
         "ping" => Ok(serde_json::json!({})),
         "tools/list" => Ok(serde_json::json!({
@@ -358,7 +368,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn initialization_and_catalog_advertise_failure_workflow() {
+    async fn verification_tools_return_snake_case_json_rpc_structured_content() {
+        let (state, root) = test_state();
+        let failure_id = state.db.seed_branch_failure_for_control_test();
+        let request = JsonRpcRequest {
+            jsonrpc: Some("2.0".into()),
+            method: "tools/call".into(),
+            params: Some(serde_json::json!({
+                "name": "put_failure_outcome_contract",
+                "arguments": {
+                    "failure_id": failure_id,
+                    "intended_behavior": "The real path succeeds.",
+                    "contract_type": "human_verdict",
+                    "definition": {
+                        "instructions": "Confirm the no-override result."
+                    },
+                    "provenance": {
+                        "CallerKey": "preserved"
+                    }
+                }
+            })),
+            id: Some(serde_json::json!(1)),
+        };
+
+        let result = handle_request(&state, &request).await.unwrap();
+        assert_eq!(result["isError"], false);
+        assert_eq!(result["structuredContent"]["value"]["current_revision"], 1);
+        assert_eq!(
+            result["structuredContent"]["value"]["revisions"][0]["author"]["kind"],
+            "ide_agent"
+        );
+        assert_eq!(
+            result["structuredContent"]["value"]["revisions"][0]["provenance"]["CallerKey"],
+            "preserved"
+        );
+        assert!(result["structuredContent"]["value"]
+            .get("currentRevision")
+            .is_none());
+        assert!(!result.to_string().contains("DEBRIX_VERIFICATION_TOKEN"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn initialization_and_catalog_advertise_failure_branch_and_verification_workflows() {
         let (state, root) = test_state();
         let initialize = JsonRpcRequest {
             jsonrpc: Some("2.0".into()),
@@ -371,6 +423,18 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("list_failures"));
+        assert!(initialized["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("preview_branch_boundaries"));
+        assert!(initialized["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("arm_failure_verification"));
+        assert!(initialized["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("does not launch"));
 
         let list = JsonRpcRequest {
             jsonrpc: Some("2.0".into()),
@@ -387,6 +451,16 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(names.contains(&"get_failure"));
         assert!(names.contains(&"start_failure_reproduction"));
+        assert!(names.contains(&"create_controlled_branch"));
+        assert!(names.contains(&"get_failure_workflow"));
+        assert!(names.contains(&"create_experiment_session"));
+        assert!(names.contains(&"get_experiment_control"));
+        assert!(names.contains(&"promote_experiment_session"));
+        assert!(names.contains(&"get_branch_control"));
+        assert!(names.contains(&"get_branch_comparison"));
+        assert!(names.contains(&"get_branch_link"));
+        assert!(names.contains(&"get_failure_verification"));
+        assert!(names.contains(&"start_failure_regression_rerun"));
         assert!(!names.contains(&"delete_failure"));
         let _ = fs::remove_dir_all(root);
     }

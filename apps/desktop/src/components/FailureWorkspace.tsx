@@ -1,17 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  BookOpen,
   Check,
   Copy,
   ExternalLink,
+  FlaskConical,
   PanelRightOpen,
+  RotateCcw,
 } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   canonicalFailureSpanId,
   failureEvidenceTiming,
@@ -27,10 +24,14 @@ import type {
   FailureStatus,
   ReplaySession,
 } from "../lib/types";
-import type { FailureWorkspaceView } from "../app/router";
+import type {
+  FailureExperimentSection,
+  FailureWorkspaceView,
+} from "../app/router";
 import { useElementWidth } from "../lib/useElementWidth";
-import { FailureNotebook } from "./FailureNotebook";
-import { FailureReproductions } from "./FailureReproductions";
+import { FailureExperiments } from "./FailureExperiments";
+import { FailureVerification } from "./FailureVerification";
+import { InvestigationDrawer } from "./InvestigationDrawer";
 import { InspectorDrawer } from "./InspectorDrawer";
 import { SpanDetail } from "./SpanDetail";
 import { Waterfall } from "./Waterfall";
@@ -41,6 +42,10 @@ import { StatusBanner } from "./ui/StatusBanner";
 type Props = {
   detail: FailureDetail;
   view: FailureWorkspaceView;
+  investigationOpen?: boolean;
+  experimentSection?: FailureExperimentSection;
+  branchId?: string;
+  occurrenceId?: string;
   onViewChange: (view: FailureWorkspaceView) => void;
   onOpenTrace: (traceId: string, startedAtNs: number | null) => void;
   onEvidenceError: (error: unknown) => void;
@@ -50,9 +55,7 @@ type Props = {
   activeReplay: ReplaySession | null;
   onReplayStateChanged: () => Promise<void>;
   onOpenFailure: (failureId: FailureId) => void;
-  registerBeforeLeave: (
-    guard: (() => Promise<boolean>) | null,
-  ) => void;
+  registerBeforeLeave: (guard: (() => Promise<boolean>) | null) => void;
 };
 
 function label(value: string): string {
@@ -68,9 +71,10 @@ function formatCapturedAt(value: string): string {
 
 function statusTone(
   status: FailureStatus,
-): "failed" | "warning" | "neutral" {
+): "failed" | "warning" | "neutral" | "verified" {
   if (status === "investigating") return "failed";
   if (status === "paused") return "warning";
+  if (status === "fixed") return "verified";
   return "neutral";
 }
 
@@ -85,6 +89,10 @@ async function copyText(text: string): Promise<void> {
 export function FailureWorkspace({
   detail,
   view,
+  investigationOpen,
+  experimentSection,
+  branchId,
+  occurrenceId,
   onViewChange,
   onOpenTrace,
   onEvidenceError,
@@ -99,15 +107,18 @@ export function FailureWorkspace({
   const { failure, snapshot } = detail;
   const [containerRef, width] = useElementWidth<HTMLDivElement>();
   const layout = failureWorkspaceLayout(width);
-  const spans = useMemo(
-    () => failureEvidenceToSpanRows(snapshot),
-    [snapshot],
-  );
+  const spans = useMemo(() => failureEvidenceToSpanRows(snapshot), [snapshot]);
   const timing = useMemo(() => failureEvidenceTiming(snapshot), [snapshot]);
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(() =>
     canonicalFailureSpanId(snapshot.spans),
   );
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [investigationDrawerOpen, setInvestigationDrawerOpen] = useState(
+    investigationOpen ?? false,
+  );
+  const [requestedExperimentSection, setRequestedExperimentSection] = useState<
+    FailureExperimentSection | "setup" | undefined
+  >(experimentSection);
   const [digestCopied, setDigestCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -115,6 +126,10 @@ export function FailureWorkspace({
     setSelectedSpanId(canonicalFailureSpanId(snapshot.spans));
     setInspectorOpen(false);
   }, [failure.id, snapshot.spans]);
+
+  useEffect(() => {
+    if (investigationOpen) setInvestigationDrawerOpen(true);
+  }, [investigationOpen]);
 
   useEffect(
     () => () => {
@@ -188,32 +203,40 @@ export function FailureWorkspace({
               {failure.title}
             </h1>
             <p className="mt-1 text-xs text-muted-foreground">
-              {failure.ownerLabel ?? "Unassigned"} · Outcome contract: Not
-              defined · Captured {formatCapturedAt(snapshot.summary.capturedAt)}
+              {failure.ownerLabel ?? "Unassigned"} · Outcome:{" "}
+              {label(failure.outcomeContractState)} · Captured{" "}
+              {formatCapturedAt(snapshot.summary.capturedAt)}
             </p>
           </div>
-          <Button
-            size="sm"
-            onClick={() => {
-              void onBeforeLeave().then((ready) => {
-                if (ready) {
-                  onOpenTrace(
-                    snapshot.summary.sourceTraceId,
-                    snapshot.trace.startedAtNs,
-                  );
-                }
-              });
-            }}
-          >
-            Open source trace
-            <ExternalLink size={14} aria-hidden />
-          </Button>
+          <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                void onBeforeLeave().then((ready) => {
+                  if (ready) {
+                    onOpenTrace(
+                      snapshot.summary.sourceTraceId,
+                      snapshot.trace.startedAtNs,
+                    );
+                  }
+                });
+              }}
+            >
+              Open source trace
+              <ExternalLink size={14} aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setInvestigationDrawerOpen(true)}
+            >
+              <BookOpen size={14} aria-hidden />
+              Investigation
+            </Button>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
-          <span
-            className="min-w-0"
-            title={snapshot.summary.sourceTraceId}
-          >
+          <span className="min-w-0" title={snapshot.summary.sourceTraceId}>
             Source{" "}
             <strong className="font-mono font-medium text-fg">
               {snapshot.summary.sourceTraceId.slice(0, 8)}…
@@ -222,7 +245,8 @@ export function FailureWorkspace({
           </span>
           {counts.map(([name, value]) => (
             <span key={name}>
-              {name} <strong className="font-mono font-medium text-fg">{value}</strong>
+              {name}{" "}
+              <strong className="font-mono font-medium text-fg">{value}</strong>
             </span>
           ))}
           <button
@@ -271,7 +295,7 @@ export function FailureWorkspace({
           role="tablist"
           aria-label="Failure workspace views"
         >
-          {(["evidence", "notebook", "reproductions"] as const).map((tab) => (
+          {(["evidence", "experiments", "verification"] as const).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -280,7 +304,12 @@ export function FailureWorkspace({
               onClick={() => {
                 if (tab === view) return;
                 void onBeforeLeave().then((ready) => {
-                  if (ready) onViewChange(tab);
+                  if (ready) {
+                    if (tab === "experiments") {
+                      setRequestedExperimentSection(undefined);
+                    }
+                    onViewChange(tab);
+                  }
                 });
               }}
               className={`border-b-2 px-3 py-2 text-xs font-medium ${
@@ -291,167 +320,230 @@ export function FailureWorkspace({
             >
               {tab === "evidence"
                 ? "Evidence"
-                : tab === "notebook"
-                  ? "Notebook"
-                  : "Reproductions"}
+                : tab === "experiments"
+                  ? "Experiments"
+                  : "Verify fix"}
             </button>
           ))}
         </div>
       </header>
 
-      {view === "notebook" ? (
-        <FailureNotebook
-          detail={detail}
-          onDetailChange={onDetailChange}
-          onReload={onReload}
-          registerBeforeLeave={registerBeforeLeave}
-        />
-      ) : view === "reproductions" ? (
-        <FailureReproductions
-          detail={detail}
-          activeReplay={activeReplay}
-          onReplayStateChanged={onReplayStateChanged}
-          onOpenTrace={onOpenTrace}
-          onOpenFailure={onOpenFailure}
-          onReload={onReload}
-        />
-      ) : (
-        <>
-      {!layout.showRail ? (
-        <div className="flex shrink-0 items-center justify-between border-b border-border bg-panel px-3 py-2">
-          <div>
-            <p className="text-xs font-medium text-fg">Original</p>
-            <p className="text-[10px] text-muted-foreground">
-              Recorded · {failureSignal}
-            </p>
-          </div>
-          {!layout.dockInspector && selectedDetail ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setInspectorOpen(true)}
-            >
-              <PanelRightOpen size={14} aria-hidden />
-              Evidence
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className="flex min-h-0 flex-1">
-        {layout.showRail ? (
-          <aside
-            className="w-48 shrink-0 border-r border-border bg-panel p-3"
-            aria-label="Investigation evidence"
-          >
-            <p className="mb-2 text-[10px] uppercase tracking-wider text-muted-foreground">
-              Investigation
-            </p>
-            <button
-              type="button"
-              aria-current="true"
-              className="w-full rounded border border-border-strong bg-surface-active p-3 text-left"
-            >
-              <span className="block text-sm font-medium text-fg">
-                Original
-              </span>
-              <Badge tone="recorded" className="mt-2">
-                Recorded
-              </Badge>
-              <dl className="mt-3 space-y-2 text-[10px] text-muted-foreground">
-                <div>
-                  <dt className="uppercase tracking-wider">Source</dt>
-                  <dd
-                    className="mt-0.5 truncate font-mono text-fg"
-                    title={snapshot.trace.traceId}
-                  >
-                    {snapshot.trace.traceId}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="uppercase tracking-wider">Captured</dt>
-                  <dd className="mt-0.5 text-fg">
-                    {formatCapturedAt(snapshot.summary.capturedAt)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="uppercase tracking-wider">Failure signal</dt>
-                  <dd className="mt-0.5 text-fg">{failureSignal}</dd>
-                </div>
-              </dl>
-            </button>
-          </aside>
-        ) : null}
-
-        <section
-          className="flex min-w-0 flex-1 flex-col"
-          aria-label="Frozen trace evidence"
-        >
-          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel px-3 py-2 text-[11px] text-muted-foreground">
-            <span className="font-medium text-fg">Original trace</span>
-            {timing ? (
-              <>
-                <span>
-                  {formatClockNs(timing.startNs)}–{formatClockNs(timing.endNs)}
-                </span>
-                <span>{formatDurationNs(timing.durationNs)}</span>
-              </>
-            ) : (
-              <span>No frozen spans</span>
-            )}
-            {!layout.dockInspector && selectedDetail ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="ml-auto"
-                onClick={() => setInspectorOpen(true)}
-              >
-                <PanelRightOpen size={14} aria-hidden />
-                Inspect span
-              </Button>
-            ) : null}
-          </div>
-          <div className="min-h-0 flex-1">
-            <Waterfall
-              spans={spans}
-              selectedSpanId={selectedSpanId}
-              onSelectSpan={selectSpan}
-              hasSelectedTrace
-              mode="recorded"
+      {view === "verification" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
+          <div className="mx-auto max-w-[96rem] p-4 sm:p-5">
+            <FailureVerification
+              detail={detail}
+              onReload={onReload}
+              onOpenBranches={() => onViewChange("experiments")}
             />
           </div>
-        </section>
-
-        {layout.dockInspector ? (
-          <aside
-            className="w-[min(25rem,42%)] shrink-0 border-l border-border bg-panel"
-            aria-label="Evidence inspector"
+        </div>
+      ) : view === "experiments" ? (
+        <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-bg">
+          <FailureExperiments
+            detail={detail}
+            initialSection={requestedExperimentSection ?? experimentSection}
+            targetBranchId={branchId}
+            targetOccurrenceId={occurrenceId}
+            activeReplay={activeReplay}
+            onReplayStateChanged={onReplayStateChanged}
+            onOpenTrace={onOpenTrace}
+            onOpenFailure={onOpenFailure}
+            onReload={onReload}
+          />
+        </div>
+      ) : (
+        <>
+          <section
+            className="shrink-0 border-b border-border bg-panel px-4 py-3"
+            aria-labelledby="evidence-next-action-heading"
           >
-            <SpanDetail
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Recommended next action
+                </p>
+                <h2
+                  id="evidence-next-action-heading"
+                  className="mt-0.5 text-sm font-semibold text-fg"
+                >
+                  Confirm the failure or test the smallest plausible change
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  The frozen trace below is the source of truth for every
+                  reproduction and experiment.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() => {
+                    setRequestedExperimentSection("baseline");
+                    onViewChange("experiments");
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden />
+                  Re-run unchanged
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setRequestedExperimentSection("setup");
+                    onViewChange("experiments");
+                  }}
+                >
+                  <FlaskConical size={14} aria-hidden />
+                  Try a change
+                </Button>
+              </div>
+            </div>
+          </section>
+          {!layout.showRail ? (
+            <div className="flex shrink-0 items-center justify-between border-b border-border bg-panel px-3 py-2">
+              <div>
+                <p className="text-xs font-medium text-fg">Original</p>
+                <p className="text-[10px] text-muted-foreground">
+                  Recorded · {failureSignal}
+                </p>
+              </div>
+              {!layout.dockInspector && selectedDetail ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setInspectorOpen(true)}
+                >
+                  <PanelRightOpen size={14} aria-hidden />
+                  Evidence
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="flex min-h-0 flex-1">
+            {layout.showRail ? (
+              <aside
+                className="w-48 shrink-0 border-r border-border bg-panel p-3"
+                aria-label="Investigation evidence"
+              >
+                <p className="mb-2 text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Investigation
+                </p>
+                <button
+                  type="button"
+                  aria-current="true"
+                  className="w-full rounded border border-border-strong bg-surface-active p-3 text-left"
+                >
+                  <span className="block text-sm font-medium text-fg">
+                    Original
+                  </span>
+                  <Badge tone="recorded" className="mt-2">
+                    Recorded
+                  </Badge>
+                  <dl className="mt-3 space-y-2 text-[10px] text-muted-foreground">
+                    <div>
+                      <dt className="uppercase tracking-wider">Source</dt>
+                      <dd
+                        className="mt-0.5 truncate font-mono text-fg"
+                        title={snapshot.trace.traceId}
+                      >
+                        {snapshot.trace.traceId}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="uppercase tracking-wider">Captured</dt>
+                      <dd className="mt-0.5 text-fg">
+                        {formatCapturedAt(snapshot.summary.capturedAt)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="uppercase tracking-wider">
+                        Failure signal
+                      </dt>
+                      <dd className="mt-0.5 text-fg">{failureSignal}</dd>
+                    </div>
+                  </dl>
+                </button>
+              </aside>
+            ) : null}
+
+            <section
+              className="flex min-w-0 flex-1 flex-col"
+              aria-label="Frozen trace evidence"
+            >
+              <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel px-3 py-2 text-[11px] text-muted-foreground">
+                <span className="font-medium text-fg">Original trace</span>
+                {timing ? (
+                  <>
+                    <span>
+                      {formatClockNs(timing.startNs)}–
+                      {formatClockNs(timing.endNs)}
+                    </span>
+                    <span>{formatDurationNs(timing.durationNs)}</span>
+                  </>
+                ) : (
+                  <span>No frozen spans</span>
+                )}
+                {!layout.dockInspector && selectedDetail ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="ml-auto"
+                    onClick={() => setInspectorOpen(true)}
+                  >
+                    <PanelRightOpen size={14} aria-hidden />
+                    Inspect span
+                  </Button>
+                ) : null}
+              </div>
+              <div className="min-h-0 flex-1">
+                <Waterfall
+                  spans={spans}
+                  selectedSpanId={selectedSpanId}
+                  onSelectSpan={selectSpan}
+                  hasSelectedTrace
+                  mode="recorded"
+                />
+              </div>
+            </section>
+
+            {layout.dockInspector ? (
+              <aside
+                className="w-[min(25rem,42%)] shrink-0 border-l border-border bg-panel"
+                aria-label="Evidence inspector"
+              >
+                <SpanDetail
+                  detail={selectedDetail}
+                  loading={false}
+                  onClose={() => setSelectedSpanId(null)}
+                  evidenceMode="recorded"
+                  payloadLoader={loadPayload}
+                  onEvidenceError={onEvidenceError}
+                />
+              </aside>
+            ) : null}
+          </div>
+
+          {!layout.dockInspector ? (
+            <InspectorDrawer
+              open={inspectorOpen}
               detail={selectedDetail}
               loading={false}
-              onClose={() => setSelectedSpanId(null)}
+              onClose={() => setInspectorOpen(false)}
               evidenceMode="recorded"
               payloadLoader={loadPayload}
               onEvidenceError={onEvidenceError}
             />
-          </aside>
-        ) : null}
-      </div>
-
-      {!layout.dockInspector ? (
-        <InspectorDrawer
-          open={inspectorOpen}
-          detail={selectedDetail}
-          loading={false}
-          onClose={() => setInspectorOpen(false)}
-          evidenceMode="recorded"
-          payloadLoader={loadPayload}
-          onEvidenceError={onEvidenceError}
-        />
-      ) : null}
+          ) : null}
         </>
       )}
+      <InvestigationDrawer
+        open={investigationDrawerOpen}
+        detail={detail}
+        onOpenChange={setInvestigationDrawerOpen}
+        onBeforeClose={onBeforeLeave}
+        onDetailChange={onDetailChange}
+        onReload={onReload}
+        registerBeforeLeave={registerBeforeLeave}
+      />
     </div>
   );
 }

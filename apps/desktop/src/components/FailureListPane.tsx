@@ -35,9 +35,12 @@ type Props = {
   onOpenTraces: () => void;
 };
 
-function statusTone(status: FailureStatus): "failed" | "warning" | "neutral" {
+function statusTone(
+  status: FailureStatus,
+): "failed" | "warning" | "neutral" | "verified" {
   if (status === "investigating") return "failed";
   if (status === "paused") return "warning";
+  if (status === "fixed") return "verified";
   return "neutral";
 }
 
@@ -232,6 +235,7 @@ export function FailureListPane({
               <option value="investigating">Investigating</option>
               <option value="paused">Paused</option>
               <option value="dismissed">Dismissed</option>
+              <option value="fixed">Fixed</option>
               <option value="all">All</option>
             </select>
           </label>
