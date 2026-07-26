@@ -6,7 +6,12 @@ import type {
 } from "./types";
 
 export type FailureStatusFilter =
-  "active" | "investigating" | "paused" | "dismissed" | "all";
+  | "active"
+  | "investigating"
+  | "paused"
+  | "dismissed"
+  | "fixed"
+  | "all";
 
 export type FailureOwnerFilter =
   { kind: "all" } | { kind: "unassigned" } | { kind: "exact"; label: string };

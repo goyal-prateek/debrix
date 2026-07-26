@@ -31,7 +31,10 @@ import type {
   ListFailuresPage,
   ReplaySession,
 } from "../lib/types";
-import type { FailureWorkspaceView } from "../app/router";
+import type {
+  FailureExperimentSection,
+  FailureWorkspaceView,
+} from "../app/router";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { FailureListPane } from "./FailureListPane";
 import { FailureWorkspace } from "./FailureWorkspace";
@@ -41,6 +44,10 @@ import { StatusBanner } from "./ui/StatusBanner";
 type Props = {
   failureId?: string;
   failureView: FailureWorkspaceView;
+  investigationOpen?: boolean;
+  experimentSection?: FailureExperimentSection;
+  branchId?: string;
+  occurrenceId?: string;
   onNavigateFailure: (
     failureId?: FailureId,
     replace?: boolean,
@@ -108,6 +115,10 @@ function DetailSkeleton() {
 export function FailureInbox({
   failureId,
   failureView,
+  investigationOpen,
+  experimentSection,
+  branchId,
+  occurrenceId,
   onNavigateFailure,
   onOpenTrace,
   onOpenTraces,
@@ -525,6 +536,10 @@ export function FailureInbox({
         <FailureWorkspace
           detail={detail}
           view={failureView}
+          investigationOpen={investigationOpen}
+          experimentSection={experimentSection}
+          branchId={branchId}
+          occurrenceId={occurrenceId}
           onViewChange={(nextView) =>
             navigateInternal(detail.failure.id, true, nextView)
           }
@@ -540,7 +555,7 @@ export function FailureInbox({
           activeReplay={activeReplay}
           onReplayStateChanged={onReplayStateChanged}
           onOpenFailure={(id) =>
-            navigateInternal(id, false, "reproductions")
+            navigateInternal(id, false, "experiments")
           }
         />
       ) : null}

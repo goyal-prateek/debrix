@@ -4,7 +4,12 @@ import type {
   FailureId,
   FailureServiceError,
 } from "./types";
-import type { FailureWorkspaceView } from "../app/router";
+import type {
+  FailureExperimentSection,
+  FailureWorkspaceView,
+} from "../app/router";
+import { isBranchId, isOccurrenceId, type OccurrenceId } from "./branchIds";
+import type { BranchId } from "./types";
 
 const FAILURE_ID_RE = /^failure_[0-9a-hjkmnp-tv-z]{26}$/;
 const FAILURE_ERROR_CODES = new Set<FailureErrorCode>([
@@ -18,6 +23,25 @@ const FAILURE_ERROR_CODES = new Set<FailureErrorCode>([
   "VALIDATION_ERROR",
   "REPLAY_NOT_AVAILABLE",
   "REPLAY_ALREADY_ACTIVE",
+  "BRANCH_NOT_FOUND",
+  "INVALID_PARENT",
+  "PARENT_NOT_COMPLETE",
+  "BRANCH_ALREADY_ACTIVE",
+  "INVALID_EDIT",
+  "CONTROL_CONFLICT",
+  "EXECUTION_MISMATCH",
+  "SDK_INCOMPATIBLE",
+  "CONTROL_LOST",
+  "RESULT_SNAPSHOT_FAILED",
+  "OUTCOME_CONTRACT_NOT_FOUND",
+  "ACTUAL_CHANGE_NOT_FOUND",
+  "INVALID_DEFINITION",
+  "STALE_VERIFICATION",
+  "VERIFICATION_CONFLICT",
+  "VALIDATOR_MISMATCH",
+  "NO_OVERRIDE_VIOLATION",
+  "VERIFICATION_CONTROL_LOST",
+  "REGRESSION_NOT_FOUND",
   "INTERNAL_ERROR",
 ]);
 
@@ -59,6 +83,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export type FailureSelectionTarget = {
   failureId: FailureId;
   failureView: FailureWorkspaceView;
+  investigationOpen?: boolean;
+  experimentSection?: FailureExperimentSection;
+  branchId?: BranchId;
+  occurrenceId?: OccurrenceId;
   replace: true;
 };
 
@@ -69,10 +97,53 @@ export function parseFailureSelection(
   if (!isFailureId(value.failureId)) return null;
 
   const failureView =
-    value.view === "notebook" || value.view === "reproductions"
-      ? value.view
-      : "evidence";
-  return { failureId: value.failureId, failureView, replace: true };
+    value.view === "verification"
+      ? "verification"
+      : value.view === "experiments" ||
+          value.view === "reproductions" ||
+          value.view === "branches"
+        ? "experiments"
+        : "evidence";
+  const investigationOpen = value.view === "notebook";
+  const experimentSection =
+    value.view === "reproductions"
+      ? "baseline"
+      : value.view === "branches"
+        ? "branches"
+        : undefined;
+  if (value.branchId != null) {
+    if (
+      failureView !== "experiments" ||
+      typeof value.branchId !== "string" ||
+      !isBranchId(value.branchId)
+    ) {
+      return null;
+    }
+  }
+  if (value.occurrenceId != null) {
+    if (
+      failureView !== "experiments" ||
+      typeof value.occurrenceId !== "string" ||
+      !isOccurrenceId(value.occurrenceId) ||
+      typeof value.branchId !== "string" ||
+      !isBranchId(value.branchId)
+    ) {
+      return null;
+    }
+  }
+  return {
+    failureId: value.failureId,
+    failureView,
+    ...(investigationOpen ? { investigationOpen: true } : {}),
+    ...(experimentSection ? { experimentSection } : {}),
+    ...(typeof value.branchId === "string"
+      ? { branchId: value.branchId as BranchId }
+      : {}),
+    ...(typeof value.occurrenceId === "string"
+      ? { occurrenceId: value.occurrenceId as OccurrenceId }
+      : {}),
+    replace: true,
+  };
 }
 
 export function coerceFailureServiceError(
@@ -108,13 +179,15 @@ export function presentFailureError(
     case "TRACE_NOT_FOUND":
       return {
         title: "Trace unavailable",
-        message: "The source trace no longer exists. Refresh Traces and try again.",
+        message:
+          "The source trace no longer exists. Refresh Traces and try again.",
         retryable: true,
       };
     case "TRACE_NOT_FAILED":
       return {
         title: "Failure signal required",
-        message: "Debrix could not apply an accepted failure signal to this trace.",
+        message:
+          "Debrix could not apply an accepted failure signal to this trace.",
         retryable: true,
       };
     case "TRACE_IN_FLIGHT":
@@ -126,7 +199,8 @@ export function presentFailureError(
     case "EVIDENCE_CORRUPT":
       return {
         title: "Evidence could not be preserved",
-        message: "No Failure was created because the source evidence could not be frozen safely.",
+        message:
+          "No Failure was created because the source evidence could not be frozen safely.",
         retryable: false,
       };
     case "FAILURE_NOT_FOUND":
@@ -138,7 +212,8 @@ export function presentFailureError(
     case "VERSION_CONFLICT":
       return {
         title: "Failure changed",
-        message: "This Failure changed since it was loaded. Reload and try again.",
+        message:
+          "This Failure changed since it was loaded. Reload and try again.",
         retryable: true,
       };
     case "INVALID_TRANSITION":
@@ -172,6 +247,139 @@ export function presentFailureError(
         title: "Another replay is active",
         message:
           "Debrix supports one active replay at a time. Open the owning Failure or trace and cancel it before starting another.",
+        retryable: false,
+      };
+    case "BRANCH_NOT_FOUND":
+      return {
+        title: "Branch unavailable",
+        message:
+          "This controlled branch could not be found. Refresh and try again.",
+        retryable: true,
+      };
+    case "INVALID_PARENT":
+      return {
+        title: "Invalid branch parent",
+        message: "The selected parent does not belong to this Failure.",
+        retryable: false,
+      };
+    case "PARENT_NOT_COMPLETE":
+      return {
+        title: "Parent branch is not complete",
+        message:
+          "Complete the parent branch before creating a nested experiment from its result.",
+        retryable: false,
+      };
+    case "BRANCH_ALREADY_ACTIVE":
+      return {
+        title: "Another controlled branch is active",
+        message: "Finish or cancel the active branch before arming another.",
+        retryable: false,
+      };
+    case "INVALID_EDIT":
+      return {
+        title: "Edited result is invalid",
+        message:
+          "The agent remains paused. Fix the highlighted JSON contract errors and continue again.",
+        retryable: true,
+      };
+    case "CONTROL_CONFLICT":
+      return {
+        title: "Breakpoint state changed",
+        message:
+          "The controlled execution changed while this action was being applied. Refresh and retry.",
+        retryable: true,
+      };
+    case "EXECUTION_MISMATCH":
+      return {
+        title: "Execution did not match the frozen prefix",
+        message:
+          "Debrix stopped this attempt because the live agent diverged before the selected breakpoint.",
+        retryable: false,
+      };
+    case "SDK_INCOMPATIBLE":
+      return {
+        title: "SDK upgrade required",
+        message:
+          "The connected Debrix SDK does not support this controlled boundary.",
+        retryable: false,
+      };
+    case "CONTROL_LOST":
+      return {
+        title: "Breakpoint control was lost",
+        message:
+          "Debrix failed the attempt closed because the controller disconnected or expired.",
+        retryable: true,
+      };
+    case "RESULT_SNAPSHOT_FAILED":
+      return {
+        title: "Branch result could not be preserved",
+        message:
+          "The run finished, but Debrix could not freeze its result evidence.",
+        retryable: false,
+      };
+    case "OUTCOME_CONTRACT_NOT_FOUND":
+      return {
+        title: "Define success first",
+        message:
+          "This Failure needs an outcome contract before verification can start.",
+        retryable: false,
+      };
+    case "ACTUAL_CHANGE_NOT_FOUND":
+      return {
+        title: "Record the actual change first",
+        message:
+          "This Failure needs the real project change before verification can start.",
+        retryable: false,
+      };
+    case "INVALID_DEFINITION":
+      return {
+        title: "Verification definition is invalid",
+        message:
+          typeof error.details?.reason === "string"
+            ? error.details.reason
+            : "Review the outcome or actual-change fields and try again.",
+        retryable: false,
+      };
+    case "STALE_VERIFICATION":
+      return {
+        title: "Verification is stale",
+        message:
+          "The pinned outcome or actual change is no longer current. The evidence remains, but it cannot mark this Failure Fixed.",
+        retryable: false,
+      };
+    case "VERIFICATION_CONFLICT":
+      return {
+        title: "Verification state changed",
+        message:
+          typeof error.details?.reason === "string"
+            ? error.details.reason.replace(/_/g, " ")
+            : "Refresh the verification state and try again.",
+        retryable: true,
+      };
+    case "VALIDATOR_MISMATCH":
+      return {
+        title: "Verdict type does not match",
+        message: "This attempt is pinned to a different outcome-contract type.",
+        retryable: false,
+      };
+    case "NO_OVERRIDE_VIOLATION":
+      return {
+        title: "Diagnostic influence detected",
+        message:
+          "Debrix rejected this run because its evidence contains mock, replay, or controlled-branch influence.",
+        retryable: false,
+      };
+    case "VERIFICATION_CONTROL_LOST":
+      return {
+        title: "Verification control was lost",
+        message:
+          "Debrix failed the run closed. Start a new attempt and invoke the original scenario again.",
+        retryable: true,
+      };
+    case "REGRESSION_NOT_FOUND":
+      return {
+        title: "Regression unavailable",
+        message: "This regression record could not be found.",
         retryable: false,
       };
     case "INTERNAL_ERROR":

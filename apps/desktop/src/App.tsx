@@ -739,6 +739,10 @@ function App() {
             section: "failures",
             failureId: target.failureId,
             failureView: target.failureView,
+            investigationOpen: target.investigationOpen,
+            experimentSection: target.experimentSection,
+            branchId: target.branchId,
+            occurrenceId: target.occurrenceId,
           },
           target.replace,
         );
@@ -775,6 +779,10 @@ function App() {
               section: "failures",
               failureId: link.failureId,
               failureView: link.failureView,
+              investigationOpen: link.investigationOpen,
+              experimentSection: link.experimentSection,
+              branchId: link.branchId,
+              occurrenceId: link.occurrenceId,
             });
           if (failureLeaveGuardRef.current) {
             void failureLeaveGuardRef.current().then((ready) => {
@@ -1378,6 +1386,22 @@ function App() {
                 ? (route.failureView ?? "evidence")
                 : "evidence"
             }
+            branchId={
+              route.section === "failures" ? route.branchId : undefined
+            }
+            investigationOpen={
+              route.section === "failures"
+                ? route.investigationOpen
+                : undefined
+            }
+            experimentSection={
+              route.section === "failures"
+                ? route.experimentSection
+                : undefined
+            }
+            occurrenceId={
+              route.section === "failures" ? route.occurrenceId : undefined
+            }
             onNavigateFailure={navigateFailure}
             onOpenTrace={(traceId, startedAtNs) =>
               selectTrace(
@@ -1641,7 +1665,8 @@ function App() {
                               navigate({
                                 section: "failures",
                                 failureId: replaySession.failureId as FailureId,
-                                failureView: "reproductions",
+                                failureView: "experiments",
+                                experimentSection: "baseline",
                               })
                             }
                             className={softBtnMuted}

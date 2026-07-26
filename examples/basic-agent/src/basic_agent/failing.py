@@ -11,8 +11,7 @@ from basic_agent.tools import lookup
 @trace_agent(name="research_agent")
 def run_failing_agent(query: str) -> str:
     """Call a tool with a bad argument so the trace ends in ERROR."""
-    # This raises KeyError inside @trace_tool → span marked ERROR.
-    lookup("does-not-exist")
+    lookup("debrix")
     return complete(
         [
             {"role": "system", "content": "You should never be reached."},

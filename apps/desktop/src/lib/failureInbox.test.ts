@@ -94,6 +94,12 @@ describe("Failure inbox filters", () => {
     ).toEqual({ statuses: [], ownerLabel: null, limit: 50 });
     expect(
       listInputForFilters({
+        status: "fixed",
+        owner: { kind: "all" },
+      }),
+    ).toEqual({ statuses: ["fixed"], limit: 50 });
+    expect(
+      listInputForFilters({
         status: "dismissed",
         owner: { kind: "exact", label: "  Platform  " },
       }),

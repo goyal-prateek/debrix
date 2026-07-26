@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseHashRoute, routeForView, routeToHash, routeToView } from "./router";
+import {
+  parseHashRoute,
+  routeForView,
+  routeToHash,
+  routeToView,
+} from "./router";
 
 describe("hash routing", () => {
   it("parses all public routes", () => {
@@ -17,7 +22,8 @@ describe("hash routing", () => {
     ).toEqual({
       section: "failures",
       failureId: "failure_01arz3ndektsv4rrffq69g5fav",
-      failureView: "notebook",
+      failureView: "evidence",
+      investigationOpen: true,
     });
     expect(
       parseHashRoute(
@@ -26,7 +32,27 @@ describe("hash routing", () => {
     ).toEqual({
       section: "failures",
       failureId: "failure_01arz3ndektsv4rrffq69g5fav",
-      failureView: "reproductions",
+      failureView: "experiments",
+      experimentSection: "baseline",
+    });
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=branches",
+      ),
+    ).toEqual({
+      section: "failures",
+      failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+      failureView: "experiments",
+      experimentSection: "branches",
+    });
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=verification",
+      ),
+    ).toEqual({
+      section: "failures",
+      failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+      failureView: "verification",
     });
     expect(parseHashRoute("#/traces/AABBCCDD00112233")).toEqual({
       section: "traces",
@@ -76,20 +102,49 @@ describe("hash routing", () => {
       routeToHash({
         section: "failures",
         failureId: "failure_01arz3ndektsv4rrffq69g5fav",
-        failureView: "notebook",
+        failureView: "evidence",
+        investigationOpen: true,
       }),
     ).toBe(
-      "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=notebook",
+      "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=evidence&investigation=open",
     );
     expect(
       routeToHash({
         section: "failures",
         failureId: "failure_01arz3ndektsv4rrffq69g5fav",
-        failureView: "reproductions",
+        failureView: "experiments",
+        experimentSection: "baseline",
       }),
     ).toBe(
-      "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=reproductions",
+      "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=experiments&section=baseline",
     );
+    expect(
+      routeToHash({
+        section: "failures",
+        failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+        failureView: "verification",
+      }),
+    ).toBe("#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=verification");
+    expect(
+      routeToHash({
+        section: "failures",
+        failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+        failureView: "experiments",
+        experimentSection: "branches",
+        branchId: "branch_01arz3ndektsv4rrffq69g5fav",
+        occurrenceId: "occurrence_01arz3ndektsv4rrffq69g5fav",
+      }),
+    ).toBe(
+      "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=experiments&section=branches&branch_id=branch_01arz3ndektsv4rrffq69g5fav&occurrence_id=occurrence_01arz3ndektsv4rrffq69g5fav",
+    );
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=experiments&section=branches&branch_id=branch_01arz3ndektsv4rrffq69g5fav&occurrence_id=occurrence_01arz3ndektsv4rrffq69g5fav",
+      ),
+    ).toMatchObject({
+      branchId: "branch_01arz3ndektsv4rrffq69g5fav",
+      occurrenceId: "occurrence_01arz3ndektsv4rrffq69g5fav",
+    });
     expect(
       routeToHash({
         section: "failures",
@@ -124,6 +179,24 @@ describe("hash routing", () => {
         "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=future",
       ),
     ).toMatchObject({ failureView: "evidence" });
+  });
+
+  it("ignores invalid or out-of-context controlled-branch targets", () => {
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=branches&branch_id=bad&occurrence_id=also-bad",
+      ),
+    ).toEqual({
+      section: "failures",
+      failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+      failureView: "experiments",
+      experimentSection: "branches",
+    });
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=notebook&branch_id=branch_01arz3ndektsv4rrffq69g5fav",
+      ),
+    ).not.toHaveProperty("branchId");
   });
 
   it("ignores incomplete or invalid trace windows", () => {

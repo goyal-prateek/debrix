@@ -65,7 +65,10 @@ export function allowedFailureStatuses(
   if (current === "paused") {
     return ["paused", "investigating", "dismissed"];
   }
-  return ["dismissed", "investigating"];
+  if (current === "dismissed") {
+    return ["dismissed", "investigating"];
+  }
+  return ["fixed", "investigating"];
 }
 
 export function activitySummary(activity: FailureActivityRevision): string {

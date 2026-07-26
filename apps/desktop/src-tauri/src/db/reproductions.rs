@@ -505,6 +505,46 @@ impl Db {
                 "snapshot digest changed before reproduction could be armed",
             ));
         }
+        if let Some(active_id) = tx
+            .query_row(
+                r#"
+                SELECT id FROM failure_verification_attempts
+                WHERE status IN ('armed', 'bound', 'awaiting_result')
+                LIMIT 1
+                "#,
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(super::failures::db_error(
+                "find_active_verification_for_reproduction",
+            ))?
+        {
+            return Err(FailureServiceError::verification_conflict(
+                &active_id,
+                "verification_active",
+            ));
+        }
+        if let Some((attempt_id, branch_id)) = tx
+            .query_row(
+                r#"
+                SELECT id, branch_id FROM branch_attempts
+                WHERE status IN ('armed', 'replaying', 'waiting', 'running_live')
+                LIMIT 1
+                "#,
+                [],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()
+            .map_err(super::failures::db_error(
+                "find_active_branch_for_reproduction",
+            ))?
+        {
+            return Err(FailureServiceError::branch_already_active(
+                &attempt_id,
+                &branch_id,
+            ));
+        }
         if let Some((active_id, active_failure, active_source)) = tx
             .query_row(
                 "SELECT id, failure_id, source_trace_id FROM replay_sessions WHERE status IN ('armed', 'running') LIMIT 1",
@@ -1173,6 +1213,7 @@ fn read_replay_session_query(
 mod tests {
     use super::*;
     use crate::failures::{ActorKind, DeleteFailureInput, MutationActor, ReproductionStatus};
+    use crate::verification::CancelVerificationAttemptInput;
 
     fn failure_id() -> FailureId {
         FailureId::parse("failure_01arz3ndektsv4rrffq69g5fav").unwrap()
@@ -1610,6 +1651,73 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!(terminal.code, FailureErrorCode::InvalidTransition);
+    }
+
+    #[test]
+    fn verification_and_replay_acquisition_exclude_each_other() {
+        let db = Db::open_in_memory().unwrap();
+        seed_failure(&db);
+        let launch = db.seed_verification_http_test();
+        let conflict = db
+            .start_failure_reproduction_record(prepared(1), desktop_actor())
+            .unwrap_err();
+        assert_eq!(conflict.code, FailureErrorCode::VerificationConflict);
+        db.cancel_verification_attempt_record(
+            CancelVerificationAttemptInput {
+                attempt_id: launch.attempt.id,
+                expected_version: launch.attempt.version,
+                reason: Some("Run replay instead".into()),
+            },
+            desktop_actor(),
+        )
+        .unwrap();
+        assert!(db
+            .start_failure_reproduction_record(prepared(1), desktop_actor())
+            .is_ok());
+
+        let db = Db::open_in_memory().unwrap();
+        seed_failure(&db);
+        db.start_failure_reproduction_record(prepared(1), desktop_actor())
+            .unwrap();
+        let verification_failure = db.seed_branch_failure_for_control_test();
+        db.put_outcome_contract_record(
+            crate::verification::PutOutcomeContractInput {
+                failure_id: verification_failure.clone(),
+                expected_version: None,
+                intended_behavior: "The real path succeeds".into(),
+                contract_type: crate::verification::OutcomeContractType::HumanVerdict,
+                definition_version: 1,
+                definition: serde_json::json!({"instructions":"Confirm"}),
+                provenance: serde_json::json!({}),
+            },
+            desktop_actor(),
+        )
+        .unwrap();
+        db.put_actual_change_record(
+            crate::verification::PutActualChangeInput {
+                failure_id: verification_failure.clone(),
+                expected_version: None,
+                change_type: crate::verification::ActualChangeType::Source,
+                summary: "Apply change".into(),
+                details: None,
+                reference: "src/agent.py".into(),
+                revision_ref: None,
+                digest_sha256: None,
+                provenance: serde_json::json!({}),
+            },
+            desktop_actor(),
+        )
+        .unwrap();
+        let conflict = db
+            .arm_fix_verification_record(
+                crate::verification::ArmFixVerificationInput {
+                    failure_id: verification_failure,
+                    expected_failure_version: 1,
+                },
+                desktop_actor(),
+            )
+            .unwrap_err();
+        assert_eq!(conflict.code, FailureErrorCode::VerificationConflict);
     }
 
     #[test]

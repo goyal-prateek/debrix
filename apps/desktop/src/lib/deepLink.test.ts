@@ -57,26 +57,56 @@ describe("parseDebrixDeepLink", () => {
       failureId: id,
       failureView: "evidence",
     });
-    expect(
-      parseDebrixDeepLink(`debrix://failure/${id}?view=notebook`),
-    ).toEqual({
-      kind: "failure",
-      failureId: id,
-      failureView: "notebook",
-    });
+    expect(parseDebrixDeepLink(`debrix://failure/${id}?view=notebook`)).toEqual(
+      {
+        kind: "failure",
+        failureId: id,
+        failureView: "evidence",
+        investigationOpen: true,
+      },
+    );
     expect(
       parseDebrixDeepLink(`debrix:///failure/${id}?view=notebook`),
     ).toEqual({
       kind: "failure",
       failureId: id,
-      failureView: "notebook",
+      failureView: "evidence",
+      investigationOpen: true,
     });
     expect(
       parseDebrixDeepLink(`debrix://failure/${id}?view=reproductions`),
     ).toEqual({
       kind: "failure",
       failureId: id,
-      failureView: "reproductions",
+      failureView: "experiments",
+      experimentSection: "baseline",
+    });
+    expect(parseDebrixDeepLink(`debrix://failure/${id}?view=branches`)).toEqual(
+      {
+        kind: "failure",
+        failureId: id,
+        failureView: "experiments",
+        experimentSection: "branches",
+      },
+    );
+    expect(
+      parseDebrixDeepLink(
+        `debrix://failure/${id}?view=branches&branch_id=branch_01arz3ndektsv4rrffq69g5fav&occurrence_id=occurrence_01arz3ndektsv4rrffq69g5fav`,
+      ),
+    ).toEqual({
+      kind: "failure",
+      failureId: id,
+      failureView: "experiments",
+      experimentSection: "branches",
+      branchId: "branch_01arz3ndektsv4rrffq69g5fav",
+      occurrenceId: "occurrence_01arz3ndektsv4rrffq69g5fav",
+    });
+    expect(
+      parseDebrixDeepLink(`debrix://failure/${id}?view=verification`),
+    ).toEqual({
+      kind: "failure",
+      failureId: id,
+      failureView: "verification",
     });
   });
 
@@ -88,6 +118,12 @@ describe("parseDebrixDeepLink", () => {
     ]) {
       expect(parseDebrixDeepLink(raw)).toEqual({ kind: "unknown", raw });
     }
+  });
+
+  it("rejects malformed controlled-branch context", () => {
+    const raw =
+      "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=branches&branch_id=bad";
+    expect(parseDebrixDeepLink(raw)).toMatchObject({ kind: "unknown" });
   });
 
   it("rejects non-debrix schemes", () => {
@@ -123,20 +159,30 @@ describe("traceDeepLink", () => {
       "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav",
     );
     expect(
-      failureDeepLink(
-        "failure_01arz3ndektsv4rrffq69g5fav",
-        "notebook",
-      ),
+      failureDeepLink("failure_01arz3ndektsv4rrffq69g5fav", "notebook"),
     ).toBe(
-      "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=notebook",
+      "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=evidence&investigation=open",
     );
     expect(
-      failureDeepLink(
-        "failure_01arz3ndektsv4rrffq69g5fav",
-        "reproductions",
-      ),
+      failureDeepLink("failure_01arz3ndektsv4rrffq69g5fav", "experiments", {
+        experimentSection: "baseline",
+      }),
     ).toBe(
-      "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=reproductions",
+      "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=experiments&section=baseline",
+    );
+    expect(
+      failureDeepLink("failure_01arz3ndektsv4rrffq69g5fav", "experiments", {
+        experimentSection: "branches",
+        branchId: "branch_01arz3ndektsv4rrffq69g5fav",
+        occurrenceId: "occurrence_01arz3ndektsv4rrffq69g5fav",
+      }),
+    ).toBe(
+      "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=experiments&section=branches&branch_id=branch_01arz3ndektsv4rrffq69g5fav&occurrence_id=occurrence_01arz3ndektsv4rrffq69g5fav",
+    );
+    expect(
+      failureDeepLink("failure_01arz3ndektsv4rrffq69g5fav", "verification"),
+    ).toBe(
+      "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=verification",
     );
   });
 });

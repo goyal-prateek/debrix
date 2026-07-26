@@ -1,4 +1,6 @@
 pub mod app_icon;
+pub mod branches;
+pub mod control;
 pub mod db;
 mod failure_commands;
 pub mod failures;
@@ -11,8 +13,20 @@ pub mod ports;
 mod semconv;
 pub mod services;
 pub mod settings;
+pub mod verification;
 
 use app_icon::AppIconPreference;
+use branches::{
+    ArmBranchInput, ArmExperimentSessionInput, Branch, BranchAssessment, BranchAttempt,
+    BranchBoundaryPreview, BranchComparison, BranchControlView, BranchControllerResult,
+    BranchFinding, BranchWorkspaceNode, CancelBranchAttemptInput, CancelExperimentSessionInput,
+    CreateBranchFindingInput, CreateControlledBranchInput, CreateExperimentSessionInput,
+    DeleteBranchFindingInput, DiscardExperimentSessionInput, ExperimentControlView,
+    ExperimentSession, ExperimentSessionList, GetBranchComparisonInput,
+    GetBranchWorkspaceNodeInput, GetExperimentControlInput, GetExperimentSessionInput,
+    PreviewBranchBoundariesInput, PromoteExperimentSessionInput, PromoteExperimentSessionResult,
+    RecordBranchAssessmentInput, ResolveBranchBreakpointInput, UpdateBranchFindingInput,
+};
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
     ReplaySession, ReplayTapeEntry, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
@@ -40,6 +54,15 @@ use services::status::AppStatus;
 use settings::{load_settings, save_settings, AppSettings};
 use std::sync::Arc;
 use tauri::Manager;
+use verification::{
+    ActualChange, ArchiveRegressionInput, ArmFixVerificationInput, CancelVerificationAttemptInput,
+    EvaluateTracePredicateInput, FailureRegressionDetail, FixedProof, GenerateRegressionInput,
+    OutcomeContract, OutcomeResult, PutActualChangeInput, PutOutcomeContractInput, RegressionId,
+    RegressionLaunch, ReviseRegressionRecipeInput, StartRegressionRerunInput,
+    SubmitExternalValidatorResultInput, SubmitHumanVerdictInput, VerificationAttempt,
+    VerificationAttemptId, VerificationCompletion, VerificationLaunch, VerificationMutationResult,
+    VerificationSetup, VerificationSnapshot,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -792,6 +815,187 @@ fn update_failure(
 }
 
 #[tauri::command]
+fn get_failure_verification_setup(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+) -> Result<VerificationSetup, FailureServiceError> {
+    services::verification::get_setup(&state.db, &FailureId::parse(failure_id)?)
+}
+
+#[tauri::command]
+fn put_failure_outcome_contract(
+    state: tauri::State<'_, IngestState>,
+    input: PutOutcomeContractInput,
+) -> Result<VerificationMutationResult<OutcomeContract>, FailureServiceError> {
+    services::verification::put_outcome_contract(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn put_failure_actual_change(
+    state: tauri::State<'_, IngestState>,
+    input: PutActualChangeInput,
+) -> Result<VerificationMutationResult<ActualChange>, FailureServiceError> {
+    services::verification::put_actual_change(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn arm_failure_verification(
+    state: tauri::State<'_, IngestState>,
+    input: ArmFixVerificationInput,
+) -> Result<VerificationLaunch, FailureServiceError> {
+    services::verification::arm_fix(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn get_failure_verification_attempt(
+    state: tauri::State<'_, IngestState>,
+    attempt_id: String,
+) -> Result<Option<VerificationAttempt>, FailureServiceError> {
+    services::verification::get_attempt(&state.db, &VerificationAttemptId::parse(attempt_id)?)
+}
+
+#[tauri::command]
+fn list_failure_verification_attempts(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+) -> Result<Vec<VerificationAttempt>, FailureServiceError> {
+    services::verification::list_attempts(&state.db, &FailureId::parse(failure_id)?)
+}
+
+#[tauri::command]
+fn cancel_failure_verification_attempt(
+    state: tauri::State<'_, IngestState>,
+    input: CancelVerificationAttemptInput,
+) -> Result<VerificationAttempt, FailureServiceError> {
+    services::verification::cancel_attempt(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn refresh_failure_verification_evidence(
+    state: tauri::State<'_, IngestState>,
+) -> Result<usize, FailureServiceError> {
+    services::verification::finalize_ready_attempts(
+        &state.db,
+        &state.blobs,
+        failures::MutationActor {
+            kind: failures::ActorKind::System,
+            label: "Desktop verification refresh".into(),
+        },
+    )
+}
+
+#[tauri::command]
+fn get_failure_verification_snapshot(
+    state: tauri::State<'_, IngestState>,
+    attempt_id: String,
+) -> Result<Option<VerificationSnapshot>, FailureServiceError> {
+    services::verification::get_snapshot(&state.db, &VerificationAttemptId::parse(attempt_id)?)
+}
+
+#[tauri::command]
+fn get_failure_outcome_result(
+    state: tauri::State<'_, IngestState>,
+    attempt_id: String,
+) -> Result<Option<OutcomeResult>, FailureServiceError> {
+    services::verification::get_outcome_result(
+        &state.db,
+        &VerificationAttemptId::parse(attempt_id)?,
+    )
+}
+
+#[tauri::command]
+fn get_failure_fixed_proof(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+) -> Result<Option<FixedProof>, FailureServiceError> {
+    services::verification::get_latest_fixed_proof(&state.db, &FailureId::parse(failure_id)?)
+}
+
+#[tauri::command]
+fn get_failure_verification_completion(
+    state: tauri::State<'_, IngestState>,
+    attempt_id: String,
+) -> Result<Option<VerificationCompletion>, FailureServiceError> {
+    services::verification::get_completion(&state.db, &VerificationAttemptId::parse(attempt_id)?)
+}
+
+#[tauri::command]
+fn submit_failure_human_verdict(
+    state: tauri::State<'_, IngestState>,
+    input: SubmitHumanVerdictInput,
+) -> Result<VerificationCompletion, FailureServiceError> {
+    services::verification::submit_human_verdict(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn submit_failure_external_validator_result(
+    state: tauri::State<'_, IngestState>,
+    input: SubmitExternalValidatorResultInput,
+) -> Result<VerificationCompletion, FailureServiceError> {
+    services::verification::submit_external_validator_result(
+        &state.db,
+        input,
+        desktop_failure_actor(),
+    )
+}
+
+#[tauri::command]
+fn evaluate_failure_trace_predicate(
+    state: tauri::State<'_, IngestState>,
+    input: EvaluateTracePredicateInput,
+) -> Result<VerificationCompletion, FailureServiceError> {
+    services::verification::evaluate_trace_predicate(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn generate_failure_regression(
+    state: tauri::State<'_, IngestState>,
+    input: GenerateRegressionInput,
+) -> Result<FailureRegressionDetail, FailureServiceError> {
+    services::verification::generate_regression(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn revise_failure_regression_recipe(
+    state: tauri::State<'_, IngestState>,
+    input: ReviseRegressionRecipeInput,
+) -> Result<FailureRegressionDetail, FailureServiceError> {
+    services::verification::revise_regression_recipe(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn archive_failure_regression(
+    state: tauri::State<'_, IngestState>,
+    input: ArchiveRegressionInput,
+) -> Result<FailureRegressionDetail, FailureServiceError> {
+    services::verification::archive_regression(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn start_failure_regression_rerun(
+    state: tauri::State<'_, IngestState>,
+    input: StartRegressionRerunInput,
+) -> Result<RegressionLaunch, FailureServiceError> {
+    services::verification::start_regression_rerun(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn get_failure_regression(
+    state: tauri::State<'_, IngestState>,
+    regression_id: String,
+) -> Result<Option<FailureRegressionDetail>, FailureServiceError> {
+    services::verification::get_regression(&state.db, &RegressionId::parse(regression_id)?)
+}
+
+#[tauri::command]
+fn list_failure_regressions(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+) -> Result<Vec<FailureRegressionDetail>, FailureServiceError> {
+    services::verification::list_regressions(&state.db, &FailureId::parse(failure_id)?)
+}
+
+#[tauri::command]
 fn create_failure_note(
     state: tauri::State<'_, IngestState>,
     input: CreateNoteInput,
@@ -904,6 +1108,199 @@ fn cancel_failure_reproduction(
     input: CancelFailureReproductionInput,
 ) -> Result<FailureReproductionAttempt, FailureServiceError> {
     services::failures::cancel_failure_reproduction(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn preview_branch_boundaries(
+    state: tauri::State<'_, IngestState>,
+    input: PreviewBranchBoundariesInput,
+) -> Result<BranchBoundaryPreview, FailureServiceError> {
+    services::branches::preview_boundaries(&state.db, &state.blobs, input)
+}
+
+#[tauri::command]
+fn create_controlled_branch(
+    state: tauri::State<'_, IngestState>,
+    input: CreateControlledBranchInput,
+) -> Result<Branch, FailureServiceError> {
+    services::branches::create_controlled_branch(
+        &state.db,
+        &state.blobs,
+        input,
+        desktop_failure_actor(),
+    )
+}
+
+#[tauri::command]
+fn create_experiment_session(
+    state: tauri::State<'_, IngestState>,
+    input: CreateExperimentSessionInput,
+) -> Result<ExperimentSession, FailureServiceError> {
+    services::branches::create_experiment_session(
+        &state.db,
+        &state.blobs,
+        input,
+        desktop_failure_actor(),
+    )
+}
+
+#[tauri::command]
+fn get_experiment_session(
+    state: tauri::State<'_, IngestState>,
+    input: GetExperimentSessionInput,
+) -> Result<ExperimentSession, FailureServiceError> {
+    services::branches::get_experiment_session(&state.db, input)
+}
+
+#[tauri::command]
+fn list_experiment_sessions(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+) -> Result<ExperimentSessionList, FailureServiceError> {
+    services::branches::list_experiment_sessions(&state.db, &FailureId::parse(failure_id)?)
+}
+
+#[tauri::command]
+fn arm_experiment_session(
+    state: tauri::State<'_, IngestState>,
+    input: ArmExperimentSessionInput,
+) -> Result<ExperimentSession, FailureServiceError> {
+    services::branches::arm_experiment_session(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn get_experiment_control(
+    state: tauri::State<'_, IngestState>,
+    input: GetExperimentControlInput,
+) -> Result<ExperimentControlView, FailureServiceError> {
+    services::branches::get_experiment_control(&state.db, input)
+}
+
+#[tauri::command]
+fn resolve_experiment_breakpoint(
+    state: tauri::State<'_, IngestState>,
+    input: ResolveBranchBreakpointInput,
+) -> Result<BranchControllerResult, FailureServiceError> {
+    services::branches::resolve_breakpoint(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn cancel_experiment_session(
+    state: tauri::State<'_, IngestState>,
+    input: CancelExperimentSessionInput,
+) -> Result<ExperimentSession, FailureServiceError> {
+    services::branches::cancel_experiment_session(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn promote_experiment_session(
+    state: tauri::State<'_, IngestState>,
+    input: PromoteExperimentSessionInput,
+) -> Result<PromoteExperimentSessionResult, FailureServiceError> {
+    services::branches::promote_experiment_session(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn discard_experiment_session(
+    state: tauri::State<'_, IngestState>,
+    input: DiscardExperimentSessionInput,
+) -> Result<ExperimentSession, FailureServiceError> {
+    services::branches::discard_experiment_session(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn get_branch_control_view(
+    state: tauri::State<'_, IngestState>,
+    failure_id: String,
+) -> Result<BranchControlView, FailureServiceError> {
+    services::branches::control_view(&state.db, &FailureId::parse(failure_id)?)
+}
+
+#[tauri::command]
+fn get_branch_workspace_node(
+    state: tauri::State<'_, IngestState>,
+    input: GetBranchWorkspaceNodeInput,
+) -> Result<BranchWorkspaceNode, FailureServiceError> {
+    services::branches::workspace_node(&state.db, input)
+}
+
+#[tauri::command]
+fn get_branch_comparison(
+    state: tauri::State<'_, IngestState>,
+    input: GetBranchComparisonInput,
+) -> Result<BranchComparison, FailureServiceError> {
+    services::branch_comparison::compare(&state.db, &state.blobs, input)
+}
+
+#[tauri::command]
+fn record_branch_assessment(
+    state: tauri::State<'_, IngestState>,
+    input: RecordBranchAssessmentInput,
+) -> Result<BranchAssessment, FailureServiceError> {
+    services::branch_comparison::record_assessment(
+        &state.db,
+        &state.blobs,
+        input,
+        desktop_failure_actor(),
+    )
+}
+
+#[tauri::command]
+fn create_branch_finding(
+    state: tauri::State<'_, IngestState>,
+    input: CreateBranchFindingInput,
+) -> Result<BranchFinding, FailureServiceError> {
+    services::branch_comparison::create_finding(
+        &state.db,
+        &state.blobs,
+        input,
+        desktop_failure_actor(),
+    )
+}
+
+#[tauri::command]
+fn update_branch_finding(
+    state: tauri::State<'_, IngestState>,
+    input: UpdateBranchFindingInput,
+) -> Result<BranchFinding, FailureServiceError> {
+    services::branch_comparison::update_finding(
+        &state.db,
+        &state.blobs,
+        input,
+        desktop_failure_actor(),
+    )
+}
+
+#[tauri::command]
+fn delete_branch_finding(
+    state: tauri::State<'_, IngestState>,
+    input: DeleteBranchFindingInput,
+) -> Result<DeleteResult, FailureServiceError> {
+    services::branch_comparison::delete_finding(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn arm_controlled_branch(
+    state: tauri::State<'_, IngestState>,
+    input: ArmBranchInput,
+) -> Result<BranchAttempt, FailureServiceError> {
+    services::branches::arm(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn submit_controlled_branch_decision(
+    state: tauri::State<'_, IngestState>,
+    input: ResolveBranchBreakpointInput,
+) -> Result<BranchControllerResult, FailureServiceError> {
+    services::branches::resolve_breakpoint(&state.db, input, desktop_failure_actor())
+}
+
+#[tauri::command]
+fn cancel_controlled_branch_attempt(
+    state: tauri::State<'_, IngestState>,
+    input: CancelBranchAttemptInput,
+) -> Result<BranchControllerResult, FailureServiceError> {
+    services::branches::cancel_for_controller(&state.db, input, desktop_failure_actor())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1034,6 +1431,27 @@ pub fn run() {
             get_failure_payload_chunk,
             list_failures,
             update_failure,
+            get_failure_verification_setup,
+            put_failure_outcome_contract,
+            put_failure_actual_change,
+            arm_failure_verification,
+            get_failure_verification_attempt,
+            list_failure_verification_attempts,
+            cancel_failure_verification_attempt,
+            refresh_failure_verification_evidence,
+            get_failure_verification_snapshot,
+            get_failure_outcome_result,
+            get_failure_fixed_proof,
+            get_failure_verification_completion,
+            submit_failure_human_verdict,
+            submit_failure_external_validator_result,
+            evaluate_failure_trace_predicate,
+            generate_failure_regression,
+            revise_failure_regression_recipe,
+            archive_failure_regression,
+            start_failure_regression_rerun,
+            get_failure_regression,
+            list_failure_regressions,
             create_failure_note,
             update_failure_note,
             delete_failure_note,
@@ -1047,6 +1465,27 @@ pub fn run() {
             start_failure_reproduction,
             list_failure_reproductions,
             cancel_failure_reproduction,
+            preview_branch_boundaries,
+            create_controlled_branch,
+            create_experiment_session,
+            get_experiment_session,
+            list_experiment_sessions,
+            arm_experiment_session,
+            get_experiment_control,
+            resolve_experiment_breakpoint,
+            cancel_experiment_session,
+            promote_experiment_session,
+            discard_experiment_session,
+            get_branch_control_view,
+            get_branch_workspace_node,
+            get_branch_comparison,
+            record_branch_assessment,
+            create_branch_finding,
+            update_branch_finding,
+            delete_branch_finding,
+            arm_controlled_branch,
+            submit_controlled_branch_decision,
+            cancel_controlled_branch_attempt,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

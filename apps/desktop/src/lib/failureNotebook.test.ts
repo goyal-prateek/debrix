@@ -142,7 +142,7 @@ describe("Failure notebook helpers", () => {
     ).toEqual(["note_a", "note_c", "note_b"]);
   });
 
-  it("enforces only the locked v1 status transitions", () => {
+  it("keeps Fixed verification-owned while allowing explicit reopen", () => {
     expect(allowedFailureStatuses("investigating")).toEqual([
       "investigating",
       "paused",
@@ -155,6 +155,10 @@ describe("Failure notebook helpers", () => {
     ]);
     expect(allowedFailureStatuses("dismissed")).toEqual([
       "dismissed",
+      "investigating",
+    ]);
+    expect(allowedFailureStatuses("fixed")).toEqual([
+      "fixed",
       "investigating",
     ]);
   });

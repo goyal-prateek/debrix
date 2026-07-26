@@ -99,7 +99,7 @@ pub fn tool_defs() -> Vec<Value> {
                     "failure_id": { "type": "string" },
                     "view": {
                         "type": "string",
-                        "enum": ["evidence", "notebook", "reproductions"],
+                        "enum": ["evidence", "notebook", "reproductions", "branches", "verification"],
                         "description": "Default evidence"
                     }
                 }),
@@ -392,10 +392,13 @@ fn get_failure_payload_chunk(
 fn get_failure_link(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, FailureServiceError> {
     let failure_id = failure_id(args)?;
     let view = optional_string(args, "view")?.unwrap_or_else(|| "evidence".into());
-    if !matches!(view.as_str(), "evidence" | "notebook" | "reproductions") {
+    if !matches!(
+        view.as_str(),
+        "evidence" | "notebook" | "reproductions" | "branches" | "verification"
+    ) {
         return Err(FailureServiceError::validation(
             "view",
-            "must be evidence, notebook, or reproductions",
+            "must be evidence, notebook, reproductions, branches, or verification",
         ));
     }
     services::failures::get_failure(&ctx.state.db, &ctx.state.blobs, &failure_id)?;
@@ -404,7 +407,8 @@ fn get_failure_link(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, Failur
     } else {
         format!("debrix://failure/{failure_id}?view={view}")
     };
-    ctx.state.emit_select_failure(failure_id.as_str(), &view);
+    ctx.state
+        .emit_select_failure(failure_id.as_str(), &view, None, None);
     Ok(json!({
         "failure_id": failure_id,
         "view": view,
@@ -721,7 +725,7 @@ fn public_field(key: &str) -> &str {
     }
 }
 
-fn public_value<T: Serialize>(value: &T) -> Value {
+pub(super) fn public_value<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value)
         .map(snake_case_keys)
         .unwrap_or(Value::Null)
@@ -1061,6 +1065,16 @@ mod tests {
         assert_eq!(
             link["uri"],
             format!("debrix://failure/{failure_id}?view=notebook")
+        );
+        let verification_link = call_tool(
+            &ctx,
+            "get_failure_link",
+            &json!({"failure_id": failure_id, "view": "verification"}),
+        )
+        .unwrap();
+        assert_eq!(
+            verification_link["uri"],
+            format!("debrix://failure/{failure_id}?view=verification")
         );
 
         test.state.db.delete_trace(&trace_id).unwrap();
