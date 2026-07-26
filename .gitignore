@@ -54,3 +54,4 @@ build/
 *.db
 *.db-journal
 debrix-otlp-listen.db
+.vercel/

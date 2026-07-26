@@ -8,7 +8,7 @@ export const siteConfig = {
   homeTitle: 'Interactive AI Agent Debugger',
   description:
     'Debrix is a local-first AI agent debugger for controlled failure investigation. Freeze evidence, compare branches, and verify the real fix with no overrides.',
-  siteUrl: 'https://debrix.dev',
+  siteUrl: 'https://debrix.io',
   locale: 'en_US',
   twitterHandle: '@debrixdotio',
   ogImage: '/og.png',

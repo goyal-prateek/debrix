@@ -1,0 +1,58 @@
+name: Landing CI
+
+on:
+  pull_request:
+    paths:
+      - "apps/landing/**"
+      - "packages/design-system/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/landing-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/landing/**"
+      - "packages/design-system/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/landing-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: landing-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.12.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint landing page
+        run: pnpm --filter debrix-landing lint
+
+      - name: Build landing page
+        run: pnpm --filter debrix-landing build

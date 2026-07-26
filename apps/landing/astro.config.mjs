@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'astro/config'
 import vue from '@astrojs/vue'
 import sitemap from '@astrojs/sitemap'
-import node from '@astrojs/node'
+import vercel from '@astrojs/vercel'
 import tailwindcss from '@tailwindcss/vite'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
@@ -12,7 +12,7 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 // https://astro.build/config
 export default defineConfig({
   // Required for canonical URLs + @astrojs/sitemap
-  site: 'https://debrix.dev',
+  site: 'https://debrix.io',
   trailingSlash: 'never',
   // Keep development-only toolbar links out of Lighthouse audits. The toolbar
   // is never shipped, but its shadow DOM is still inspected by Lighthouse.
@@ -26,7 +26,7 @@ export default defineConfig({
     // round trip so the hero heading can paint within the mobile LCP budget.
     inlineStylesheets: 'always',
   },
-  adapter: node({ mode: 'standalone' }),
+  adapter: vercel(),
   integrations: [vue(), sitemap()],
   vite: {
     plugins: [tailwindcss()],

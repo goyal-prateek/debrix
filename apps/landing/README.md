@@ -6,7 +6,7 @@ Marketing / landing site for Debrix (`apps/landing`).
 
 - Astro 7 + Vue 3 islands + TypeScript
 - Tailwind CSS v4
-- `@astrojs/node` adapter (static pages + on-demand `/api/waitlist`)
+- `@astrojs/vercel` adapter (static pages + on-demand `/api/waitlist`)
 - VeeValidate + Zod for waitlist form validation
 - `@astrojs/sitemap` + SEO layout (canonical, OG, Twitter, JSON-LD)
 
