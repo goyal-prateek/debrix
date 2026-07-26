@@ -27,10 +27,8 @@ jobs:
       url: https://debrix.io
     permissions:
       contents: read
-      id-token: write
     env:
       AWS_REGION: ap-south-1
-      AWS_ROLE_ARN: arn:aws:iam::390445022785:role/debrix-landing-github-deploy
       S3_BUCKET: debrix-landing
       CLOUDFRONT_DISTRIBUTION_ID: E3UUZCUURPLGZT
       RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_ref || github.ref_name }}
@@ -104,8 +102,8 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: ${{ env.AWS_ROLE_ARN }}
-          role-session-name: landing-${{ github.run_id }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Deploy revalidated documents
