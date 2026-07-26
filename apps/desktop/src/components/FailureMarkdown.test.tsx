@@ -29,10 +29,10 @@ describe("FailureMarkdown", () => {
   it("only creates activated links for HTTP(S) targets", () => {
     const html = renderToStaticMarkup(
       <FailureMarkdown
-        source="[web](https://debrix.dev) [unsafe](javascript:alert(1))"
+        source="[web](https://debrix.io) [unsafe](javascript:alert(1))"
       />,
     );
-    expect(html).toContain('href="https://debrix.dev"');
+    expect(html).toContain('href="https://debrix.io"');
     expect(html).not.toContain("javascript:");
   });
 });

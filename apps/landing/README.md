@@ -47,9 +47,18 @@ See `.env.example`.
 
 ## Deployment
 
-Every pull request runs lint and a production static build. A successful push
-to `main` uploads that exact build artifact to the private `debrix-landing` S3
-bucket through GitHub OIDC, then invalidates CloudFront.
+Pull requests and pushes to `main` run lint and a production static build, but
+they do not deploy. Production deploys only from immutable `landing-v*` tags:
+
+```bash
+git tag -a landing-v1.0.0 <commit> -m "Landing v1.0.0"
+git push origin landing-v1.0.0
+```
+
+The tag workflow builds the tagged commit, uploads it to the private
+`debrix-landing` S3 bucket through GitHub OIDC, and invalidates CloudFront.
+To redeploy or roll back, manually run the workflow with an existing
+`landing-v*` tag.
 
 The canonical site is `https://debrix.io`; `https://www.debrix.io` redirects to
 the matching apex path.
