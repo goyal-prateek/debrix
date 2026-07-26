@@ -635,6 +635,9 @@ async fn probe_control(
         .iter()
         .any(|capability| capability == required_capability)
     {
+        if matched.attempt.status == BranchAttemptStatus::RunningLive {
+            return (StatusCode::OK, Json(ControlResponse::unmanaged())).into_response();
+        }
         let _ = crate::services::branches::transition_attempt(
             &state.db,
             TransitionBranchAttemptInput {
@@ -914,7 +917,11 @@ async fn resolve_control(
             }
             Err(error) => return control_service_error(error),
         };
-    if rule.role == BoundaryRole::Frozen {
+    let running_live = crate::services::branches::get_attempt(&state.db, &occurrence.attempt_id)
+        .ok()
+        .flatten()
+        .is_some_and(|attempt| attempt.status == BranchAttemptStatus::RunningLive);
+    if rule.role == BoundaryRole::Frozen && !running_live {
         match crate::services::branches::get_decision(&state.db, &occurrence.id) {
             Ok(None) => {
                 if let Err(error) = crate::services::branches::submit_decision(

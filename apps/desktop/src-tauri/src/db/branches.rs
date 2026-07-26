@@ -4006,10 +4006,7 @@ impl Db {
         let (attempt, failure_id) = read_attempt(&tx, &attempt_id)?.ok_or_else(|| {
             FailureServiceError::internal("read_active_branch_boundary_attempt", false)
         })?;
-        if matches!(
-            attempt.status,
-            BranchAttemptStatus::Waiting | BranchAttemptStatus::RunningLive
-        ) {
+        if attempt.status == BranchAttemptStatus::Waiting {
             return Ok(None);
         }
         if attempt
@@ -4089,7 +4086,9 @@ impl Db {
                     UPDATE branch_attempts
                     SET prefix_cursor = prefix_cursor + 1, heartbeat_at = ?1,
                         version = version + 1, updated_at = ?1
-                    WHERE id = ?2 AND status = 'replaying' AND prefix_cursor = ?3
+                    WHERE id = ?2
+                      AND status IN ('replaying', 'running_live')
+                      AND prefix_cursor = ?3
                     "#,
                     params![now, attempt.id.as_str(), attempt.prefix_cursor],
                 )
@@ -4147,7 +4146,7 @@ impl Db {
             SET status = 'failed', failure_code = 'execution_mismatch',
                 failure_message = ?1, heartbeat_at = ?2, completed_at = ?2,
                 version = version + 1, updated_at = ?2
-            WHERE id = ?3 AND status IN ('armed', 'replaying')
+            WHERE id = ?3 AND status IN ('armed', 'replaying', 'running_live')
             "#,
             params![message, now, attempt.id.as_str()],
         )
@@ -4288,7 +4287,9 @@ impl Db {
         })?;
         if !matches!(
             attempt.status,
-            BranchAttemptStatus::Armed | BranchAttemptStatus::Replaying
+            BranchAttemptStatus::Armed
+                | BranchAttemptStatus::Replaying
+                | BranchAttemptStatus::RunningLive
         ) {
             return Err(FailureServiceError::control_conflict(
                 "branch_attempt",
@@ -4537,7 +4538,9 @@ impl Db {
         })?;
         if !matches!(
             attempt.status,
-            BranchAttemptStatus::Armed | BranchAttemptStatus::Replaying
+            BranchAttemptStatus::Armed
+                | BranchAttemptStatus::Replaying
+                | BranchAttemptStatus::RunningLive
         ) {
             return Err(FailureServiceError::control_conflict(
                 "branch_attempt",
@@ -4643,7 +4646,7 @@ impl Db {
             SET status = 'waiting', bound_trace_id = ?1, heartbeat_at = ?2,
                 started_at = COALESCE(started_at, ?2),
                 version = version + 1, updated_at = ?2
-            WHERE id = ?3 AND status IN ('armed', 'replaying')
+            WHERE id = ?3 AND status IN ('armed', 'replaying', 'running_live')
             "#,
             params![input.trace_id, now, input.attempt_id.as_str()],
         )
@@ -5010,7 +5013,7 @@ impl Db {
             (DecisionKind::Cancel, None) => {}
             (
                 DecisionKind::Return | DecisionKind::Invoke,
-                Some(Provenance::Recorded | Provenance::Edited),
+                Some(Provenance::Recorded | Provenance::Edited | Provenance::Live),
             ) => {}
             (DecisionKind::Cancel, Some(_)) => {
                 return Err(FailureServiceError::validation(
@@ -5021,7 +5024,7 @@ impl Db {
             _ => {
                 return Err(FailureServiceError::validation(
                     "provenance",
-                    "return and invoke require recorded or edited provenance",
+                    "return and invoke require recorded, edited, or live provenance",
                 ))
             }
         }
@@ -5067,6 +5070,41 @@ impl Db {
                     "attempt does not exist",
                 )
             })?;
+        let has_prior_edit: bool = tx
+            .query_row(
+                r#"
+                SELECT EXISTS(
+                  SELECT 1
+                  FROM branch_occurrences prior_occurrence
+                  JOIN branch_decisions prior_decision
+                    ON prior_decision.occurrence_id = prior_occurrence.id
+                  WHERE prior_occurrence.attempt_id = ?1
+                    AND prior_decision.provenance = 'edited'
+                    AND prior_occurrence.id != ?2
+                )
+                "#,
+                params![attempt.id.as_str(), occurrence.id.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(db_error("read_prior_edited_branch_decision"))?;
+        if has_prior_edit && input.provenance == Some(Provenance::Recorded) {
+            return Err(FailureServiceError::validation(
+                "provenance",
+                "recorded values are not allowed after the first edit; continue with the live value",
+            ));
+        }
+        if !has_prior_edit && input.provenance == Some(Provenance::Live) {
+            return Err(FailureServiceError::validation(
+                "provenance",
+                "live continuation is available only after an earlier edited decision",
+            ));
+        }
+        if input.provenance == Some(Provenance::Live) && input.payload != occurrence.current_value {
+            return Err(FailureServiceError::validation(
+                "value",
+                "Live must use the exact value observed from the running agent",
+            ));
+        }
         if attempt.status != BranchAttemptStatus::Waiting {
             return Err(FailureServiceError::control_conflict(
                 "branch_attempt",
@@ -5353,18 +5391,35 @@ impl Db {
                     |row| row.get(0),
                 )
                 .map_err(db_error("read_later_branch_boundary"))?;
-            let next_status =
-                if boundary_role == "frozen" || (boundary_role == "selected" && has_later_rule) {
-                    "replaying"
-                } else if boundary_role == "selected" {
-                    "running_live"
-                } else {
-                    return Err(FailureServiceError::evidence_corrupt(
-                        "branch_boundary_rule",
-                        &before.boundary_rule_id,
-                        "stored boundary role is invalid",
-                    ));
-                };
+            let execution_has_diverged: bool = tx
+                .query_row(
+                    r#"
+                    SELECT EXISTS(
+                      SELECT 1
+                      FROM branch_occurrences occurrence
+                      JOIN branch_decisions prior_decision
+                        ON prior_decision.occurrence_id = occurrence.id
+                      WHERE occurrence.attempt_id = ?1
+                        AND prior_decision.provenance = 'edited'
+                    )
+                    "#,
+                    params![attempt_before.id.as_str()],
+                    |row| row.get(0),
+                )
+                .map_err(db_error("read_delivered_attempt_divergence"))?;
+            let next_status = if has_later_rule && execution_has_diverged {
+                "running_live"
+            } else if boundary_role == "frozen" || (boundary_role == "selected" && has_later_rule) {
+                "replaying"
+            } else if boundary_role == "selected" {
+                "running_live"
+            } else {
+                return Err(FailureServiceError::evidence_corrupt(
+                    "branch_boundary_rule",
+                    &before.boundary_rule_id,
+                    "stored boundary role is invalid",
+                ));
+            };
             let changed = tx
                 .execute(
                     r#"
@@ -6525,12 +6580,32 @@ mod tests {
                         runtime_span_id: format!("{:016x}", index + 100),
                         parent_runtime_span_id: None,
                         sequence_index: index,
-                        current_value: json!({"input": index}),
+                        current_value: json!({
+                            "kind":"result",
+                            "value":{"step":index + 1}
+                        }),
                     },
                     actor(),
                 )
                 .unwrap();
             let edited = matches!(index, 1 | 3);
+            if index == 2 {
+                let error = db
+                    .submit_branch_decision(
+                        SubmitDecisionInput {
+                            occurrence_id: occurrence.id.clone(),
+                            kind: DecisionKind::Return,
+                            provenance: Some(Provenance::Recorded),
+                            payload: occurrence.recorded_value.clone(),
+                        },
+                        actor(),
+                    )
+                    .unwrap_err();
+                assert_eq!(
+                    error.code,
+                    crate::failures::FailureErrorCode::ValidationError
+                );
+            }
             let decision = db
                 .submit_branch_decision(
                     SubmitDecisionInput {
@@ -6538,11 +6613,15 @@ mod tests {
                         kind: DecisionKind::Return,
                         provenance: Some(if edited {
                             Provenance::Edited
+                        } else if index > 1 {
+                            Provenance::Live
                         } else {
                             Provenance::Recorded
                         }),
                         payload: if edited {
                             json!({"kind":"result","value":{"step":index + 100}})
+                        } else if index > 1 {
+                            occurrence.current_value.clone()
                         } else {
                             occurrence.recorded_value.clone()
                         },
@@ -6563,7 +6642,7 @@ mod tests {
             assert_eq!(current.prefix_cursor, index + 1);
             assert_eq!(
                 current.status,
-                if index == 4 {
+                if index >= 1 {
                     BranchAttemptStatus::RunningLive
                 } else {
                     BranchAttemptStatus::Replaying

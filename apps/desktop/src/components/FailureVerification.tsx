@@ -18,6 +18,7 @@ import {
   presentFailureError,
   presentUnknownFailureError,
 } from "../lib/failureUi";
+import { scrollWithinPane } from "../lib/paneScroll";
 import type {
   ActualChangeType,
   BranchControlView,
@@ -39,6 +40,10 @@ import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
 import { FailureRegressions } from "./FailureRegressions";
 import { FailureNarrative } from "./FailureNarrative";
+import {
+  ActualChangeDialog,
+  type ActualChangeDraft,
+} from "./ActualChangeDialog";
 
 type Action =
   | "idle"
@@ -144,6 +149,7 @@ export function FailureVerification({
   const [messageTone, setMessageTone] = useState<"status" | "error">("status");
   const [existingCommand, setExistingCommand] = useState("");
   const [copied, setCopied] = useState(false);
+  const [changeDialogOpen, setChangeDialogOpen] = useState(false);
   const copyFeedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [intendedBehavior, setIntendedBehavior] = useState("");
@@ -401,15 +407,20 @@ export function FailureVerification({
     return () => clearInterval(timer);
   }, [latestAttempt?.id, latestAttempt?.status, readData]);
 
-  const run = async (nextAction: Action, operation: () => Promise<void>) => {
+  const run = async (
+    nextAction: Action,
+    operation: () => Promise<void>,
+  ): Promise<boolean> => {
     setAction(nextAction);
     setMessage("");
     setMessageTone("status");
     try {
       await operation();
+      return true;
     } catch (value) {
       setMessage(safeMessage(value));
       setMessageTone("error");
+      return false;
     } finally {
       setAction("idle");
     }
@@ -548,8 +559,8 @@ export function FailureVerification({
       );
     });
 
-  const saveChange = () =>
-    run("saving_change", async () => {
+  const saveChange = async () => {
+    const saved = await run("saving_change", async () => {
       if (!changeSummary.trim() || !changeReference.trim()) {
         throw new LocalValidationError(
           "Record both a change summary and project-owned reference.",
@@ -571,6 +582,8 @@ export function FailureVerification({
       await readData(true, true);
       setMessage("Actual change saved as an immutable revision.");
     });
+    if (saved) setChangeDialogOpen(false);
+  };
 
   const arm = () =>
     run("arming", async () => {
@@ -940,14 +953,28 @@ export function FailureVerification({
         | "proof-heading"
         | "regressions-heading",
     ) => {
+      if (id === "change-heading") {
+        setMessage("");
+        setMessageTone("status");
+        setChangeDialogOpen(true);
+        return;
+      }
       const element = document.getElementById(id);
-      element?.scrollIntoView({
-        block: "start",
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-      });
-      element?.focus({ preventScroll: true });
+      if (!element) return;
+      const behavior = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches
+        ? "auto"
+        : "smooth";
+      const pane = element.closest<HTMLElement>(
+        "[data-verification-scroll-container]",
+      );
+      if (pane) {
+        scrollWithinPane(element, pane, behavior);
+        return;
+      }
+      element.scrollIntoView({ block: "start", behavior });
+      element.focus({ preventScroll: true });
     },
     [],
   );
@@ -1336,147 +1363,40 @@ export function FailureVerification({
           </div>
         </article>
 
-        <article
-          className="border border-border bg-panel p-4"
-          aria-labelledby="change-heading"
-        >
+        <article className="border border-border bg-panel p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3
                 id="change-heading"
-                tabIndex={-1}
-                className="text-xs font-semibold text-fg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="text-xs font-semibold text-fg"
               >
                 2. Record the actual change
               </h3>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Reference the project-owned source, prompt, schema, model, or
-                policy revision.
+                {actualChangeRevision
+                  ? actualChangeRevision.summary
+                  : "Reference the project-owned source, prompt, schema, model, or policy revision."}
               </p>
+              {actualChangeRevision ? (
+                <p
+                  className="mt-2 break-all font-mono text-[10px] text-fg"
+                  title={actualChangeRevision.reference}
+                >
+                  {actualChangeRevision.reference}
+                </p>
+              ) : null}
             </div>
-            {actualChangeRevision ? (
-              <Badge tone="recorded">
-                {label(actualChangeRevision.changeType)} · r
-                {actualChangeRevision.revision}
-              </Badge>
-            ) : null}
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label>
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Type
-              </span>
-              <select
-                className={inputClass}
-                value={changeType}
-                disabled={fixed || busy}
-                onChange={(event) =>
-                  setChangeType(event.currentTarget.value as ActualChangeType)
-                }
-              >
-                {(
-                  [
-                    "source",
-                    "prompt",
-                    "schema",
-                    "tool",
-                    "model",
-                    "policy",
-                    "other",
-                  ] as const
-                ).map((value) => (
-                  <option key={value} value={value}>
-                    {label(value)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Project-owned reference
-              </span>
-              <input
-                className={inputClass}
-                value={changeReference}
-                maxLength={2_000}
-                disabled={fixed || busy}
-                placeholder="src/agent.py, commit, PR, or revision ID"
-                onChange={(event) =>
-                  setChangeReference(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label className="sm:col-span-2">
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Summary
-              </span>
-              <input
-                className={inputClass}
-                value={changeSummary}
-                maxLength={500}
-                disabled={fixed || busy}
-                onChange={(event) =>
-                  setChangeSummary(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label className="sm:col-span-2">
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Details{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </span>
-              <textarea
-                className={textareaClass}
-                value={changeDetails}
-                maxLength={50_000}
-                disabled={fixed || busy}
-                onChange={(event) =>
-                  setChangeDetails(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label>
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Revision{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </span>
-              <input
-                className={inputClass}
-                value={changeRevision}
-                maxLength={500}
-                disabled={fixed || busy}
-                onChange={(event) =>
-                  setChangeRevision(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label>
-              <span className="mb-1 block text-xs font-medium text-fg">
-                SHA-256{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </span>
-              <input
-                className={`${inputClass} font-mono`}
-                value={changeDigest}
-                maxLength={64}
-                disabled={fixed || busy}
-                onChange={(event) => setChangeDigest(event.currentTarget.value)}
-              />
-            </label>
-          </div>
-          <div className="mt-3 flex justify-end">
             <Button
               size="sm"
-              onClick={() => void saveChange()}
-              disabled={fixed || busy}
+              variant={actualChangeRevision ? "ghost" : "secondary"}
+              onClick={() => {
+                setMessage("");
+                setMessageTone("status");
+                setChangeDialogOpen(true);
+              }}
+              disabled={fixed}
             >
-              {action === "saving_change" ? "Saving…" : "Save actual change"}
+              {actualChangeRevision ? "Review change" : "Record change"}
             </Button>
           </div>
         </article>
@@ -1533,7 +1453,7 @@ export function FailureVerification({
               value={existingCommand}
               autoComplete="off"
               spellCheck={false}
-              placeholder="uv run python fail_run.py"
+              placeholder="uv run your-agent-command"
               onChange={(event) => {
                 setExistingCommand(event.currentTarget.value);
                 setCopied(false);
@@ -2304,6 +2224,33 @@ export function FailureVerification({
           </section>
         </article>
       </div>
+
+      <ActualChangeDialog
+        open={changeDialogOpen}
+        draft={{
+          changeType,
+          reference: changeReference,
+          summary: changeSummary,
+          details: changeDetails,
+          revision: changeRevision,
+          digest: changeDigest,
+        }}
+        currentRevision={actualChangeRevision}
+        fixed={fixed}
+        busy={busy}
+        saving={action === "saving_change"}
+        error={messageTone === "error" ? message : null}
+        onOpenChange={setChangeDialogOpen}
+        onDraftChange={(draft: ActualChangeDraft) => {
+          setChangeType(draft.changeType);
+          setChangeReference(draft.reference);
+          setChangeSummary(draft.summary);
+          setChangeDetails(draft.details);
+          setChangeRevision(draft.revision);
+          setChangeDigest(draft.digest);
+        }}
+        onSave={() => void saveChange()}
+      />
     </section>
   );
 }

@@ -329,7 +329,10 @@ export function FailureWorkspace({
       </header>
 
       {view === "verification" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
+        <div
+          className="min-h-0 flex-1 overscroll-contain overflow-y-auto bg-bg"
+          data-verification-scroll-container
+        >
           <div className="mx-auto max-w-[96rem] p-4 sm:p-5">
             <FailureVerification
               detail={detail}
@@ -349,6 +352,7 @@ export function FailureWorkspace({
             onReplayStateChanged={onReplayStateChanged}
             onOpenTrace={onOpenTrace}
             onOpenFailure={onOpenFailure}
+            onOpenVerification={() => onViewChange("verification")}
             onReload={onReload}
           />
         </div>

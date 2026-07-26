@@ -34,7 +34,7 @@ type Props = {
   selectedId: LineageId;
   activeBranchId: string | null;
   compact: boolean;
-  onSelect: (id: LineageId) => void;
+  onSelect: (id: LineageId, hasChildren: boolean) => void;
 };
 
 function statusLabel(status: BranchAttemptStatus | undefined): string {
@@ -126,7 +126,7 @@ export function BranchLineageTree({
     ) {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        onSelect(id);
+        onSelect(id, (model.nodes.get(id)?.children.length ?? 0) > 0);
       }
       return;
     }
@@ -179,7 +179,7 @@ export function BranchLineageTree({
         onFocus={() => setFocusId(id)}
         onClick={(event) => {
           event.stopPropagation();
-          onSelect(id);
+          onSelect(id, hasChildren);
         }}
         onKeyDown={(event) => move(event, id)}
         className="group/treeitem cursor-pointer rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"

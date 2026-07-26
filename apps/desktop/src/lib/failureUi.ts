@@ -197,12 +197,21 @@ export function presentFailureError(
         retryable: true,
       };
     case "EVIDENCE_CORRUPT":
-      return {
-        title: "Evidence could not be preserved",
-        message:
-          "No Failure was created because the source evidence could not be frozen safely.",
-        retryable: false,
-      };
+      {
+        const reason =
+          typeof error.details?.reason === "string"
+            ? error.details.reason.trim()
+            : "";
+        const boundedReason =
+          reason.length > 0 && reason.length <= 240 ? reason : null;
+        return {
+          title: "Evidence cannot be used",
+          message: boundedReason
+            ? `The saved evidence cannot be used safely: ${boundedReason}.`
+            : "The saved evidence cannot be used safely. Capture a new trace and try again.",
+          retryable: false,
+        };
+      }
     case "FAILURE_NOT_FOUND":
       return {
         title: "Failure unavailable",
@@ -348,6 +357,14 @@ export function presentFailureError(
         retryable: false,
       };
     case "VERIFICATION_CONFLICT":
+      if (error.details?.reason === "verification_active") {
+        return {
+          title: "A verification run is still active",
+          message:
+            "Finish or cancel the active run in Verify fix, then arm this experiment again.",
+          retryable: false,
+        };
+      }
       return {
         title: "Verification state changed",
         message:

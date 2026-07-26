@@ -60,6 +60,7 @@ function renderExperiments(initialSection: "baseline" | "setup") {
       onReplayStateChanged={async () => undefined}
       onOpenTrace={() => undefined}
       onOpenFailure={() => undefined}
+      onOpenVerification={() => undefined}
       onReload={async () => detail}
     />,
   );

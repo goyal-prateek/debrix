@@ -154,7 +154,7 @@ pub fn tool_defs() -> Vec<Value> {
                     "occurrence_id": id("Waiting occurrence id from get_experiment_control"),
                     "resolution": {
                         "type": "string",
-                        "enum": ["recorded", "edited", "cancel"]
+                        "enum": ["recorded", "live", "edited", "cancel"]
                     },
                     "value": { "description": "Required only for edited; omit for recorded or cancel" }
                 }),
@@ -259,16 +259,16 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "resolve_branch_breakpoint",
-            "Resolve one Waiting breakpoint with its immutable Recorded value, a validated Edited value, or Cancel. Return versus Invoke is derived from the boundary.",
+            "Resolve one Waiting breakpoint with its immutable Recorded value before divergence, the observed Live value after divergence, a validated Edited value, or Cancel. Return versus Invoke is derived from the boundary.",
             strict_object(
                 json!({
                     "occurrence_id": id("Waiting occurrence id from get_branch_control"),
                     "resolution": {
                         "type": "string",
-                        "enum": ["recorded", "edited", "cancel"]
+                        "enum": ["recorded", "live", "edited", "cancel"]
                     },
                     "value": {
-                        "description": "Required only for edited; omit for recorded or cancel"
+                        "description": "Required only for edited; omit for recorded, live, or cancel"
                     },
                 }),
                 &["occurrence_id", "resolution"],

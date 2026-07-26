@@ -1,5 +1,5 @@
 import { LockKeyhole } from "lucide-react";
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 type Props = {
   value: unknown;
@@ -17,6 +17,128 @@ function valueType(value: unknown): string {
 const controlClass =
   "w-full rounded-md border border-input bg-control px-3 py-2 text-xs text-fg outline-none transition-colors duration-150 focus:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none";
 
+export function beautifyJsonString(value: string): string | null {
+  const trimmed = value.trim();
+  if (
+    !(
+      (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+      (trimmed.startsWith("[") && trimmed.endsWith("]"))
+    )
+  ) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (parsed === null || typeof parsed !== "object") return null;
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return null;
+  }
+}
+
+function StringEditor({
+  id,
+  value,
+  label,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  label: string;
+  onChange: (value: string) => void;
+}) {
+  const initialBeautified = beautifyJsonString(value);
+  const [mode, setMode] = useState<"beautified" | "raw">(
+    initialBeautified === null ? "raw" : "beautified",
+  );
+  const [draft, setDraft] = useState(initialBeautified ?? value);
+  const [beautifiable, setBeautifiable] = useState(
+    initialBeautified !== null,
+  );
+  const lastEmitted = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (lastEmitted.current === value) {
+      lastEmitted.current = null;
+      return;
+    }
+    const nextBeautified = beautifyJsonString(value);
+    setBeautifiable(nextBeautified !== null);
+    setMode(nextBeautified === null ? "raw" : "beautified");
+    setDraft(nextBeautified ?? value);
+  }, [value]);
+
+  const selectMode = (nextMode: "beautified" | "raw") => {
+    setMode(nextMode);
+    if (nextMode === "raw") {
+      setDraft(value);
+      return;
+    }
+    setDraft(beautifyJsonString(value) ?? value);
+  };
+
+  return (
+    <div className="block">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <label
+          className="flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground"
+          htmlFor={id}
+        >
+          {label}
+          <span className="font-mono uppercase">string</span>
+          {beautifiable ? (
+            <span className="font-mono uppercase text-primary">
+              JSON encoded
+            </span>
+          ) : null}
+        </label>
+        {beautifiable ? (
+          <div
+            className="inline-flex rounded-md border border-border bg-bg/60 p-0.5"
+            role="group"
+            aria-label={`${label} display mode`}
+          >
+            {(["beautified", "raw"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={mode === option}
+                onClick={() => selectMode(option)}
+                className={`rounded px-2 py-1 text-[10px] font-medium capitalize outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                  mode === option
+                    ? "bg-control text-fg shadow-low"
+                    : "text-muted-foreground hover:text-fg"
+                }`}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <textarea
+        id={id}
+        rows={
+          mode === "beautified"
+            ? Math.min(14, Math.max(6, draft.split("\n").length))
+            : value.length > 120 || value.includes("\n")
+              ? 4
+              : 2
+        }
+        value={draft}
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          lastEmitted.current = next;
+          setDraft(next);
+          onChange(next);
+        }}
+        className={`${controlClass} resize-y font-mono leading-5`}
+        spellCheck={false}
+      />
+    </div>
+  );
+}
+
 export function StructuredJsonEditor({
   value,
   onChange,
@@ -32,19 +154,12 @@ export function StructuredJsonEditor({
 
   if (typeof value === "string") {
     return (
-      <label className="block" htmlFor={id}>
-        <span className="mb-1 flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
-          {label}
-          <span className="font-mono uppercase">{kind}</span>
-        </span>
-        <textarea
-          id={id}
-          rows={value.length > 120 || value.includes("\n") ? 4 : 2}
-          value={value}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          className={`${controlClass} resize-y`}
-        />
-      </label>
+      <StringEditor
+        id={id}
+        value={value}
+        label={label}
+        onChange={onChange}
+      />
     );
   }
 

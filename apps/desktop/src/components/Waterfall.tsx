@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useMemo, useState } from "react";
 import { formatDurationNs, spanBarPercents } from "../lib/time";
 import { buildWaterfallTree, flattenWaterfall } from "../lib/tree";
 import { STATUS_ERROR, type SpanRow } from "../lib/types";
@@ -34,10 +35,22 @@ export function Waterfall({
   hasSelectedTrace = false,
   mode = "live",
 }: Props) {
+  const [collapsedSpanIds, setCollapsedSpanIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const roots = useMemo(() => buildWaterfallTree(spans), [spans]);
   const rows = useMemo(() => {
-    const roots = buildWaterfallTree(spans);
-    return flattenWaterfall(roots);
-  }, [spans]);
+    return flattenWaterfall(roots, collapsedSpanIds);
+  }, [collapsedSpanIds, roots]);
+
+  const toggleCollapsed = (spanId: string) => {
+    setCollapsedSpanIds((current) => {
+      const next = new Set(current);
+      if (next.has(spanId)) next.delete(spanId);
+      else next.add(spanId);
+      return next;
+    });
+  };
 
   const window = useMemo(() => {
     if (spans.length === 0) return { start: 0, end: 1 };
@@ -75,9 +88,12 @@ export function Waterfall({
         <span className="text-right">Dur</span>
       </div>
       <ul className="min-h-0 flex-1 overflow-auto">
-        {rows.map(({ span, depth }) => {
+        {rows.map(({ span, depth, children }) => {
           const selected = span.spanId === selectedSpanId;
           const errored = span.statusCode === STATUS_ERROR;
+          const canCollapse =
+            span.debrixKind === "agent" && children.length > 0;
+          const collapsed = canCollapse && collapsedSpanIds.has(span.spanId);
           const bar = spanBarPercents(
             span.startTimeUnixNano,
             span.endTimeUnixNano,
@@ -90,7 +106,23 @@ export function Waterfall({
             span.endTimeUnixNano === 0;
 
           return (
-            <li key={span.spanId}>
+            <li key={span.spanId} className="relative">
+              {canCollapse ? (
+                <button
+                  type="button"
+                  onClick={() => toggleCollapsed(span.spanId)}
+                  aria-expanded={!collapsed}
+                  aria-label={`${collapsed ? "Expand" : "Collapse"} ${span.name}`}
+                  className="absolute top-1/2 z-10 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-surface-active hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                  style={{ left: 10 + depth * 14 }}
+                >
+                  {collapsed ? (
+                    <ChevronRight size={13} strokeWidth={1.75} aria-hidden />
+                  ) : (
+                    <ChevronDown size={13} strokeWidth={1.75} aria-hidden />
+                  )}
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => onSelectSpan(span.spanId)}
@@ -103,7 +135,7 @@ export function Waterfall({
               >
                 <div
                   className="flex min-w-0 items-center gap-2"
-                  style={{ paddingLeft: depth * 14 }}
+                  style={{ paddingLeft: depth * 14 + (canCollapse ? 20 : 0) }}
                 >
                   <span
                     className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide ${kindClass(span.debrixKind)}`}

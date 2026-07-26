@@ -761,12 +761,13 @@ export function BranchComparisonPanel({
             </label>
             <Button
               size="sm"
-              className="self-end"
+              variant="primary"
+              className="self-end justify-self-end px-4 shadow-low"
               disabled={!assessmentReady || busy}
               onClick={() => void recordAssessment()}
             >
               <Check size={13} aria-hidden />
-              Record
+              {busy ? "Recording…" : "Record assessment"}
             </Button>
           </div>
           {assessmentSource === "external_validator" ? (

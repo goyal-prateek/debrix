@@ -174,7 +174,7 @@ artifacts, third-party agents only need:
 
 ### Do not leak into public repos / skills
 
-- Private paths: `examples/basic-agent/…`, `apps/desktop/…`, Notion Knowledge Base URLs/content
+- Private paths: `examples/real-agent-demo/…`, `apps/desktop/…`, Notion Knowledge Base URLs/content
 - Storage: SQLite / DuckDB / blob dirs / `settings.json` paths / Application Support layouts
 - Wire protocol internals beyond what the **public SDK README** already documents
   (prefer “call `force_flush()`” over gzip/`blob_ref`/`POST /v1/payloads` detail)
@@ -204,6 +204,18 @@ artifacts, third-party agents only need:
 - Demo agents under `examples/` are for local/dev; they are not a public API.
 
 ## Decision log
+
+### 2026-07-27 — Traces no longer starts standalone replay
+
+**Context:** Guided Failure experiments now own the debugging workflow and use
+recorded prefix execution internally to reach selected breakpoints. A separate
+Replay action on an arbitrary trace duplicated that workflow and made it
+unclear whether the engineer should create a Failure or start replay.
+
+**Decision:** Remove the standalone Replay launcher from Traces. Preserve the
+replay engine, historical replay provenance, active-session visibility, and
+Failure-owned reproduction/experiment behavior because controlled execution
+still depends on them.
 
 ### 2026-07-26 — FW v2.1 uses guided multi-breakpoint experiment sessions
 

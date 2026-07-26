@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, WandSparkles } from "lucide-react";
 import {
   acceptFailurePayloadChunk,
   beginFailurePayloadRequest,
@@ -12,6 +12,7 @@ import {
   presentFailureError,
   presentUnknownFailureError,
 } from "../lib/failureUi";
+import { presentPayload } from "../lib/payloadPresentation";
 import { filterVisibleSpanAttributes } from "../lib/presentation";
 import { formatDurationNs } from "../lib/time";
 import {
@@ -44,22 +45,6 @@ type Props = {
 };
 
 const FAILURE_PAYLOAD_CHUNK_BYTES = 256 * 1024;
-
-const PRETTY_KEYS = new Set([
-  "debrix.messages",
-  "debrix.messages.preview",
-  "debrix.response",
-  "debrix.response.preview",
-]);
-
-function prettyValue(key: string, value: string): string {
-  if (!PRETTY_KEYS.has(key) && !key.endsWith(".preview")) return value;
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
-}
 
 function statusLabel(code: number): string {
   if (code === STATUS_ERROR) return "ERROR";
@@ -139,7 +124,11 @@ function Pill({
       {(hovering || copied) && (
         <span className="absolute inset-0 flex items-center justify-center gap-1 rounded bg-surface/50 text-fg backdrop-blur-sm">
           {copied ? (
-            <Check size={12} strokeWidth={2} className="shrink-0 text-accent-foreground" />
+            <Check
+              size={12}
+              strokeWidth={2}
+              className="shrink-0 text-accent-foreground"
+            />
           ) : (
             <Copy size={12} strokeWidth={1.75} className="shrink-0" />
           )}
@@ -174,6 +163,7 @@ function PayloadSection({
   onEvidenceError?: Props["onEvidenceError"];
 }) {
   const [full, setFull] = useState<string | null>(null);
+  const [beautified, setBeautified] = useState(true);
   const [loadingFull, setLoadingFull] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [recorded, setRecorded] = useState(() =>
@@ -184,6 +174,7 @@ function PayloadSection({
 
   useEffect(() => {
     setFull(null);
+    setBeautified(true);
     setLoadError(null);
     requestId.current += 1;
     recordedRequestInFlight.current = false;
@@ -191,18 +182,12 @@ function PayloadSection({
   }, [blobRef, legacy, preview]);
 
   // Recorded chunks and inline values are both from the frozen snapshot.
-  const display =
-    (recorded.text
-      ? recorded.done
-        ? prettyValue("debrix.messages", recorded.text)
-        : recorded.text
-      : null) ??
-    full ??
-    (legacy
-      ? prettyValue("debrix.messages", legacy)
-      : preview
-        ? prettyValue("debrix.messages.preview", preview)
-        : null);
+  const source =
+    (recorded.text ? recorded.text : null) ?? full ?? legacy ?? preview ?? null;
+  const presentation = source
+    ? presentPayload(source, beautified && (!recorded.text || recorded.done))
+    : null;
+  const display = presentation?.text ?? null;
 
   const needsBlob =
     Boolean(blobRef) &&
@@ -265,11 +250,7 @@ function PayloadSection({
     setLoadError(null);
     try {
       const text = await invoke<string>("get_payload_text", { blobRef });
-      try {
-        setFull(JSON.stringify(JSON.parse(text), null, 2));
-      } catch {
-        setFull(text);
-      }
+      setFull(text);
     } catch (err) {
       setLoadError(String(err));
     } finally {
@@ -319,6 +300,27 @@ function PayloadSection({
                     ? "Load more"
                     : "Load recorded payload"
                 : "Load full"}
+          </button>
+        ) : null}
+        {presentation?.beautifiable ? (
+          <button
+            type="button"
+            aria-pressed={beautified}
+            aria-label={`Beautify ${title}`}
+            title={
+              beautified
+                ? "Showing decoded JSON with indentation"
+                : "Format decoded JSON with indentation"
+            }
+            onClick={() => setBeautified((current) => !current)}
+            className={
+              beautified
+                ? "inline-flex items-center gap-1 rounded border border-ring/50 bg-accent/10 px-2 py-0.5 text-[11px] text-fg"
+                : "inline-flex items-center gap-1 rounded border border-border-strong px-2 py-0.5 text-[11px] text-muted-foreground hover:border-ring hover:text-fg"
+            }
+          >
+            <WandSparkles size={12} aria-hidden="true" />
+            Beautify
           </button>
         ) : null}
       </div>
@@ -431,10 +433,7 @@ export function SpanDetail({
   const errorSummary = attributes.find((a) => a.key === "debrix.error.summary");
   const mockPrefill = buildAddMockPrefill(span, attributes);
 
-  const otherAttrs = filterVisibleSpanAttributes(
-    span.debrixKind,
-    attributes,
-  );
+  const otherAttrs = filterVisibleSpanAttributes(span.debrixKind, attributes);
 
   return (
     <div className="flex h-full min-h-0 flex-col">

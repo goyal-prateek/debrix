@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
+import { ArrowLeft } from "lucide-react";
 import { PanelResizeHandle } from "./components/PanelResizeHandle";
 import {
   loadRecentSql,
@@ -19,7 +20,6 @@ import { AppearancePanel } from "./components/AppearancePanel";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { IdeConnectionPanel } from "./components/IdeConnectionPanel";
-import { ReplayArmModal } from "./components/ReplayArmModal";
 import { PromoteFailureDialog } from "./components/PromoteFailureDialog";
 import { FailureInbox } from "./components/FailureInbox";
 import {
@@ -32,6 +32,7 @@ import {
   routeForView,
   routeToView,
   useHashRoute,
+  type AppRoute,
   type AppView,
   type FailureWorkspaceView,
 } from "./app/router";
@@ -81,9 +82,7 @@ import {
   type HealthSnapshot,
   type PromoteTraceResult,
   type RelativeTimeRange,
-  type ReplayMode,
   type ReplaySession,
-  type ReplayTapeEntry,
   type SpanDetail as SpanDetailData,
   type SpanRow,
   type TimelineBucket,
@@ -133,6 +132,8 @@ function boundedViewWindow(range: RelativeTimeRange): {
 function App() {
   const { route, navigate } = useHashRoute();
   const view = routeToView(route);
+  const [traceReturnRoute, setTraceReturnRoute] =
+    useState<AppRoute | null>(null);
   const failureLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null);
   const setView = useCallback(
     (next: AppView) => {
@@ -151,6 +152,10 @@ function App() {
     },
     [navigate, route.section],
   );
+
+  useEffect(() => {
+    if (view !== "observe") setTraceReturnRoute(null);
+  }, [view]);
   const navigateFailure = useCallback(
     (
       failureId?: FailureId,
@@ -176,13 +181,6 @@ function App() {
     null,
   );
   const [replayBanner, setReplayBanner] = useState<ReplaySession | null>(null);
-  const [selectedHasReplayTape, setSelectedHasReplayTape] = useState(false);
-  const [selectedHasLlmTape, setSelectedHasLlmTape] = useState(false);
-  const [advancedReplayEnabled, setAdvancedReplayEnabled] = useState(true);
-  const [replayArmOpen, setReplayArmOpen] = useState(false);
-  const [replayLlmPreview, setReplayLlmPreview] = useState<ReplayTapeEntry[]>(
-    [],
-  );
   const [replayBusy, setReplayBusy] = useState(false);
   const [filters, setFilters] = useState<TraceFilters>(DEFAULT_FILTERS);
   const [traces, setTraces] = useState<TraceRow[]>([]);
@@ -951,80 +949,6 @@ function App() {
     return () => window.clearInterval(id);
   }, [replayBanner]);
 
-  useEffect(() => {
-    if (!selectedTraceId) {
-      setSelectedHasReplayTape(false);
-      setSelectedHasLlmTape(false);
-      return;
-    }
-    let cancelled = false;
-    void Promise.all([
-      invoke<boolean>("trace_has_replay_tape", { traceId: selectedTraceId }),
-      invoke<boolean>("trace_has_llm_replay_tape", {
-        traceId: selectedTraceId,
-      }).catch(() => false),
-      invoke<AppSettings>("get_app_settings").catch(() => null),
-    ])
-      .then(([hasTools, hasLlm, settings]) => {
-        if (cancelled) return;
-        setSelectedHasReplayTape(hasTools);
-        setSelectedHasLlmTape(hasLlm);
-        if (settings) {
-          setAdvancedReplayEnabled(settings.advancedReplayEnabled ?? true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSelectedHasReplayTape(false);
-          setSelectedHasLlmTape(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTraceId, spans]);
-
-  const loadLlmReplayPreview = useCallback(async () => {
-    if (!selectedTraceId) return;
-    setReplayBusy(true);
-    try {
-      const tape = await invoke<ReplayTapeEntry[]>("preview_replay_tape", {
-        sourceTraceId: selectedTraceId,
-        mode: "with_llm",
-      });
-      setReplayLlmPreview(tape.filter((e) => e.kind === "llm"));
-    } catch (err) {
-      setError(String(err));
-      setReplayLlmPreview([]);
-    } finally {
-      setReplayBusy(false);
-    }
-  }, [selectedTraceId]);
-
-  const confirmArmReplay = useCallback(
-    async (mode: ReplayMode, llmEnabledSpanIds: string[] | null) => {
-      if (!selectedTraceId) return;
-      setReplayBusy(true);
-      setError(null);
-      try {
-        const session = await invoke<ReplaySession>("start_replay_session", {
-          sourceTraceId: selectedTraceId,
-          mode,
-          llmEnabledSpanIds,
-        });
-        setReplaySession(session);
-        setReplayBanner(null);
-        setReplayArmOpen(false);
-        setReplayLlmPreview([]);
-      } catch (err) {
-        setError(String(err));
-      } finally {
-        setReplayBusy(false);
-      }
-    },
-    [selectedTraceId],
-  );
-
   const cancelReplay = useCallback(async () => {
     if (!replaySession || replaySession.failureId) return;
     setReplayBusy(true);
@@ -1147,7 +1071,7 @@ function App() {
       : view === "observe"
         ? {
             title: "Traces",
-            description: "Run inbox, timing evidence, payloads, and replay.",
+            description: "Run inbox, timing evidence, and payloads.",
           }
         : view === "mocks"
           ? {
@@ -1206,6 +1130,30 @@ function App() {
       >
         <header className="border-b border-border px-4 py-2.5">
           <div className="flex flex-wrap items-start gap-3">
+            {view === "observe" &&
+            (traceReturnRoute ||
+              (route.section === "traces" && route.traceId)) ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="mt-0.5 shrink-0"
+                onClick={() => {
+                  if (traceReturnRoute) {
+                    const destination = traceReturnRoute;
+                    setTraceReturnRoute(null);
+                    navigate(destination);
+                  } else {
+                    window.history.back();
+                  }
+                }}
+              >
+                <ArrowLeft size={14} aria-hidden />
+                {traceReturnRoute?.section === "failures" &&
+                traceReturnRoute.failureView === "experiments"
+                  ? "Back to experiment"
+                  : "Back"}
+              </Button>
+            ) : null}
             <div className="min-w-0">
               <h1
                 id={WORKSPACE_HEADING_ID}
@@ -1404,12 +1352,15 @@ function App() {
             }
             onNavigateFailure={navigateFailure}
             onOpenTrace={(traceId, startedAtNs) =>
-              selectTrace(
-                traceId,
-                startedAtNs == null
-                  ? undefined
-                  : { timeWindow: traceWindowAroundNs(startedAtNs) },
-              )
+              {
+                setTraceReturnRoute(route);
+                selectTrace(
+                  traceId,
+                  startedAtNs == null
+                    ? undefined
+                    : { timeWindow: traceWindowAroundNs(startedAtNs) },
+                );
+              }
             }
             onOpenTraces={() => setView("observe")}
             onRegisterLeaveGuard={(guard) => {
@@ -1685,20 +1636,6 @@ function App() {
                           </button>
                         )}
                       </>
-                    ) : selectedTraceId ? (
-                      <button
-                        type="button"
-                        disabled={replayBusy || !selectedHasReplayTape}
-                        onClick={() => setReplayArmOpen(true)}
-                        className={softBtnMuted}
-                        title={
-                          selectedHasReplayTape
-                            ? "Arm Deterministic Replay for the next agent run"
-                            : "No recorded tool/MCP outputs on this trace"
-                        }
-                      >
-                        Replay
-                      </button>
                     ) : null}
                     {selectedTraceId ? (
                       <button
@@ -1862,19 +1799,6 @@ function App() {
           if (!promotionBusy) setPromoteDialogOpen(false);
         }}
         onContinue={() => void confirmPromotion()}
-      />
-      <ReplayArmModal
-        open={replayArmOpen}
-        hasLlmTape={selectedHasLlmTape}
-        advancedReplayEnabled={advancedReplayEnabled}
-        loading={replayBusy}
-        llmEntries={replayLlmPreview}
-        onClose={() => {
-          setReplayArmOpen(false);
-          setReplayLlmPreview([]);
-        }}
-        onConfirm={(mode, ids) => void confirmArmReplay(mode, ids)}
-        onLoadLlmPreview={loadLlmReplayPreview}
       />
       <InspectorDrawer
         open={
