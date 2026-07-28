@@ -32,6 +32,7 @@ type Props = {
   fixedProof: FixedProof | null;
   regressions: FailureRegressionDetail[];
   activeVerification: boolean;
+  defaults?: Partial<Draft>;
   disabled?: boolean;
   onChanged: () => Promise<void>;
   onStarted: (launch: RegressionLaunch) => Promise<void>;
@@ -70,12 +71,12 @@ function formatDate(value: string): string {
   return Number.isNaN(date.valueOf()) ? value : date.toLocaleString();
 }
 
-function emptyDraft(): Draft {
+function emptyDraft(defaults: Partial<Draft> = {}): Draft {
   return {
-    name: "",
-    instructions: "",
-    entrypointRef: "",
-    executionOwner: "coding_agent",
+    name: defaults.name ?? "",
+    instructions: defaults.instructions ?? "",
+    entrypointRef: defaults.entrypointRef ?? "",
+    executionOwner: defaults.executionOwner ?? "coding_agent",
   };
 }
 
@@ -141,11 +142,14 @@ export function FailureRegressions({
   fixedProof,
   regressions,
   activeVerification,
+  defaults,
   disabled = false,
   onChanged,
   onStarted,
 }: Props) {
-  const [createDraft, setCreateDraft] = useState<Draft>(emptyDraft);
+  const [createDraft, setCreateDraft] = useState<Draft>(() =>
+    emptyDraft(defaults),
+  );
   const [editingId, setEditingId] = useState<RegressionId | null>(null);
   const [editDraft, setEditDraft] = useState<Draft>(emptyDraft);
   const [archiveConfirmId, setArchiveConfirmId] = useState<RegressionId | null>(
@@ -167,12 +171,18 @@ export function FailureRegressions({
   );
 
   useEffect(() => {
-    setCreateDraft(emptyDraft());
+    setCreateDraft(emptyDraft(defaults));
     setEditingId(null);
     setEditDraft(emptyDraft());
     setArchiveConfirmId(null);
     setMessage("");
-  }, [fixedProof?.id]);
+  }, [
+    defaults?.entrypointRef,
+    defaults?.executionOwner,
+    defaults?.instructions,
+    defaults?.name,
+    fixedProof?.id,
+  ]);
 
   const run = async (key: string, operation: () => Promise<void>) => {
     setBusyKey(key);
