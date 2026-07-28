@@ -15,6 +15,14 @@ export const VERIFICATION_STEPS = [
   "Record verdict and evidence",
 ] as const;
 
+export function parseJsonScalarInput(value: string): unknown {
+  const trimmed = value.trim();
+  const normalized = trimmed
+    .replace(/^[“”]/, '"')
+    .replace(/[“”]$/, '"');
+  return JSON.parse(normalized);
+}
+
 export function isActiveVerification(
   attempt: VerificationAttempt | null,
 ): boolean {

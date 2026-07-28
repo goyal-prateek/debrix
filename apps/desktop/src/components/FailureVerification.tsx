@@ -5,6 +5,7 @@ import {
   compatibilityCopy,
   composeVerificationCommand,
   isActiveVerification,
+  parseJsonScalarInput,
   selectLatestVerificationAttempt,
   selectAttemptOutcomeContract,
   VERIFICATION_STEPS,
@@ -500,7 +501,7 @@ export function FailureVerification({
           let expected: unknown;
           if (!existenceOperator) {
             try {
-              expected = JSON.parse(traceExpected);
+              expected = parseJsonScalarInput(traceExpected);
             } catch {
               throw new LocalValidationError(
                 "Expected must be a JSON string, boolean, or number.",
@@ -1211,6 +1212,9 @@ export function FailureVerification({
                       value={traceExpected}
                       disabled={fixed || busy}
                       placeholder={'1, true, or "useful"'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       onChange={(event) =>
                         setTraceExpected(event.currentTarget.value)
                       }

@@ -8,6 +8,7 @@ import {
   compatibilityCopy,
   composeVerificationCommand,
   isActiveVerification,
+  parseJsonScalarInput,
   regressionRecurrenceCopy,
   selectAttemptOutcomeContract,
   selectLatestVerificationAttempt,
@@ -59,6 +60,12 @@ const setup = (contract: boolean, change: boolean): FailureVerificationSetup =>
   }) as FailureVerificationSetup;
 
 describe("Failure verification presentation", () => {
+  it("accepts JSON strings whose outer quotes were smartened by macOS", () => {
+    expect(parseJsonScalarInput('"auto_refund"')).toBe("auto_refund");
+    expect(parseJsonScalarInput("“auto_refund”")).toBe("auto_refund");
+    expect(parseJsonScalarInput('“auto_refund"')).toBe("auto_refund");
+  });
+
   it("derives the four progressive workflow steps", () => {
     expect(verificationStep(setup(false, false), null, false)).toBe(1);
     expect(verificationStep(setup(true, false), null, false)).toBe(2);
