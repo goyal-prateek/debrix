@@ -205,6 +205,24 @@ artifacts, third-party agents only need:
 
 ## Decision log
 
+### 2026-07-28 — Landing SEO uses one category page and a focused guide cluster
+
+**Context:** The homepage is newly indexed for “AI agent debugger,” but the
+site exposed only `/` and `/about`. Creating a second category page would
+compete with the homepage, while narrower tool-call and replay/tracing searches
+need useful, crawlable explanations. A dedicated early-access destination is
+also useful for branded discovery and conversion.
+
+**Decision:** Keep `/` as the only “AI agent debugger” category page. Add a
+static `/guides` hub, separate tool-call and replay/tracing guides, and an
+indexable `/early-access` page. Every route must carry unique metadata,
+canonical and social tags, appropriate JSON-LD, sitemap coverage, and
+server-rendered content; generated SEO contracts run in CI and the tag-only
+release workflow. Keep early access a branded conversion page rather than a
+generic keyword target. Defer LangGraph and OpenAI guide pages until native
+public adapters and documentation ship, then publish separate framework pages
+instead of implying integrations through generic manual instrumentation.
+
 ### 2026-07-27 — Traces no longer starts standalone replay
 
 **Context:** Guided Failure experiments now own the debugging workflow and use

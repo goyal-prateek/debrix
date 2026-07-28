@@ -1,0 +1,201 @@
+---
+import GuideLayout from '@/layouts/GuideLayout.astro'
+
+const title = 'How to Debug AI Agent Tool Calls'
+const description =
+  'Learn how to inspect AI agent tool arguments and results, reproduce failures, test one controlled change, and verify the real fix with Debrix.'
+const pathname = '/guides/debug-ai-agent-tool-calls'
+const sections = [
+  { id: 'recognize', label: 'Recognize tool-call failures' },
+  { id: 'instrument', label: 'Capture tool-call evidence' },
+  { id: 'inspect', label: 'Inspect the failed boundary' },
+  { id: 'experiment', label: 'Run a controlled experiment' },
+  { id: 'verify', label: 'Verify the real fix' },
+  { id: 'checklist', label: 'Debugging checklist' },
+]
+const faqItems = [
+  {
+    question: 'Can Debrix tell me the root cause automatically?',
+    answer:
+      'No. Debrix records the intervention, what stayed fixed, how the trajectory changed, and how the outcome was validated. That evidence can narrow the fault boundary without pretending that one passing override proves the complete root cause.',
+  },
+  {
+    question: 'Does a mocked tool result prove the tool is broken?',
+    answer:
+      'No. It proves that downstream behavior can succeed with different data. The original arguments, tool implementation, external state, and earlier prompt or code may still be possible causes.',
+  },
+  {
+    question: 'Do I need to replace my agent framework?',
+    answer:
+      'No. Instrument the existing Python runtime with the public Debrix SDK. Native framework adapters are not currently shipped, so framework-specific boundaries should be instrumented explicitly.',
+  },
+  {
+    question: 'Can a coding agent drive the investigation?',
+    answer:
+      'Yes. Cursor, Claude Code, or Codex can use the Debrix MCP workflow to inspect evidence and guide experiments while you or the coding agent still invoke the existing project.',
+  },
+]
+---
+
+<GuideLayout
+  {title}
+  {description}
+  eyebrow="Tool-call debugging"
+  intro="A failed tool call can originate in the arguments, the tool implementation, external state, or an earlier agent decision. Debug it by preserving the original evidence, changing one boundary at a time, and verifying the production change separately."
+  {pathname}
+  {sections}
+  {faqItems}
+  currentSlug="debug-ai-agent-tool-calls"
+>
+  <section id="recognize">
+    <h2>Recognize the tool-call failure you actually have</h2>
+    <p>
+      AI agent tool failures are not limited to exceptions. A call can complete
+      successfully at the transport layer and still return the wrong data, use
+      malformed arguments, time out, or send the agent down an unproductive path.
+      Start by naming the observed failure rather than guessing at its cause.
+    </p>
+    <ul>
+      <li><strong>Wrong arguments:</strong> the agent selected the tool but violated its input contract.</li>
+      <li><strong>Bad result:</strong> the tool returned empty, stale, malformed, or semantically incorrect data.</li>
+      <li><strong>Execution error:</strong> the tool raised an exception, timed out, or lost its dependency.</li>
+      <li><strong>Downstream misuse:</strong> the result was valid, but a later model or agent step interpreted it incorrectly.</li>
+    </ul>
+    <div class="guide-callout">
+      <p>
+        A final answer alone cannot distinguish these cases. Preserve the call
+        arguments, result or error, surrounding messages, and downstream events
+        from the same run.
+      </p>
+    </div>
+  </section>
+
+  <section id="instrument">
+    <h2>Capture the agent and tool boundaries</h2>
+    <p>
+      Debrix uses explicit, framework-agnostic Python instrumentation. Keep your
+      existing runtime and wrap the root agent plus the tools you need to inspect.
+      The desktop app receives the trace locally over OTLP.
+    </p>
+    <pre aria-label="Python example instrumenting an agent and tool call"><code>from debrix import configure, force_flush, trace_agent, trace_tool
+
+configure(batch=False, service_name="travel-agent")
+
+@trace_tool(name="search_places")
+def search_places(country_code: str) -&gt; list[str]:
+    return places_api.search(country_code=country_code)
+
+@trace_agent(name="travel_planner")
+def run_agent(request: str) -&gt; str:
+    destinations = search_places(country_code="FR")
+    return plan_trip(request, destinations)
+
+run_agent("Plan a weekend in France")
+force_flush()</code></pre>
+    <p>
+      The <code>@trace_tool</code> decorator records replay input and output for
+      the call. <code>@trace_agent</code> records the agent boundary and its
+      JSON-safe bound arguments. Call <code>force_flush()</code> before a
+      short-lived script exits so spans and complete payloads arrive together.
+    </p>
+    <p>
+      For MCP tools, use the public <code>MockableClient</code> wrapper around
+      the real MCP client. For model calls, record messages and responses on an
+      LLM span or use the supported Debrix LLM helper. Native LangGraph and
+      OpenAI adapters are not implied by this instrumentation.
+    </p>
+  </section>
+
+  <section id="inspect">
+    <h2>Inspect the failed boundary in context</h2>
+    <p>
+      Open the failed run in the Debrix UI, or let a coding agent inspect it over
+      MCP. If the trace completed with an application-level wrong answer, mark it
+      failed before promoting it into a durable Failure investigation.
+    </p>
+    <h3>Read the evidence in execution order</h3>
+    <ol>
+      <li>Confirm the original user request and the outcome that was expected.</li>
+      <li>Inspect the exact tool name and arguments that the agent produced.</li>
+      <li>Compare the returned value or error with the tool’s real contract.</li>
+      <li>Follow later model, tool, and agent events to see where the bad value propagated.</li>
+      <li>Define or approve the outcome contract that will label experiments passed, failed, or inconclusive.</li>
+    </ol>
+    <p>
+      Keep observations separate from hypotheses. “The tool returned an empty
+      list” is evidence. “The tool implementation is broken” is only one possible
+      explanation until an experiment distinguishes it from bad arguments or
+      external state.
+    </p>
+  </section>
+
+  <section id="experiment">
+    <h2>Change one captured boundary at a time</h2>
+    <p>
+      A controlled Failure experiment reconstructs the recorded prefix, pauses at
+      the selected boundary, and lets you keep, edit, or skip the captured value
+      before the existing agent continues. Every later event retains explicit
+      provenance:
+    </p>
+    <ul>
+      <li><strong>Recorded</strong> evidence was replayed from the original run.</li>
+      <li><strong>Edited</strong> evidence was deliberately changed for the experiment.</li>
+      <li><strong>Live</strong> evidence came from the real runtime after the intervention.</li>
+    </ul>
+    <h3>Use two experiments to separate common causes</h3>
+    <p>
+      First, replace only the bad tool result with a valid recorded value. If the
+      downstream outcome passes, you have evidence that later behavior can work
+      with valid data—but not that the tool implementation is the cause.
+    </p>
+    <p>
+      Next, edit only the tool arguments and let the real tool execute live. If
+      corrected arguments repeatedly produce valid results, the fault boundary
+      narrows toward the input contract or the code, prompt, or state that formed
+      the call.
+    </p>
+    <div class="guide-callout">
+      <p>
+        One edited boundary supports bounded single-variable language. Multiple
+        edits form a compound experiment and show only the combined effect.
+      </p>
+    </div>
+  </section>
+
+  <section id="verify">
+    <h2>Verify the production change without the diagnostic override</h2>
+    <p>
+      A passing branch is a diagnostic result, not the fix. Apply the real change
+      to the code, prompt, schema, model, policy, or tool implementation. Then
+      create a verification attempt in Debrix and invoke the original scenario
+      through the existing project with the one-time launch environment supplied
+      by the UI or MCP.
+    </p>
+    <p>
+      Managed verification bypasses Tool Mocker, controlled branches, and replay
+      for supported boundaries. Debrix does not launch the project or invent the
+      success criterion. Your approved deterministic test, state or trace
+      predicate, human verdict, or explicitly labelled probabilistic judge
+      supplies the result.
+    </p>
+    <p>
+      Once the current production change passes the original scenario with no
+      exploratory overrides, save the case as a regression. The historical
+      diagnostic evidence remains separate from the verified fix.
+    </p>
+  </section>
+
+  <section id="checklist">
+    <h2>AI agent tool-call debugging checklist</h2>
+    <ol>
+      <li>Capture the root agent, tool arguments, tool result or error, and downstream events.</li>
+      <li>Promote the representative failed run into a durable Failure.</li>
+      <li>Define the expected outcome and its validation source.</li>
+      <li>Inspect evidence before writing a root-cause claim.</li>
+      <li>Run one controlled intervention per causal hypothesis.</li>
+      <li>Apply the actual production change outside the diagnostic branch.</li>
+      <li>Rerun the original scenario with overrides removed.</li>
+      <li>Save the passing verified case as a regression.</li>
+    </ol>
+  </section>
+</GuideLayout>

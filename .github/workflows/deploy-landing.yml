@@ -80,6 +80,9 @@ jobs:
       - name: Build landing page
         run: pnpm --filter debrix-landing build
 
+      - name: Check generated SEO contracts
+        run: pnpm --filter debrix-landing check:seo
+
       - name: Summarize build output
         shell: bash
         run: |
