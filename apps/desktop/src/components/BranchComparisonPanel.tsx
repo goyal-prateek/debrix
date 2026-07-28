@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
-  Check,
   CircleHelp,
   GitCompareArrows,
   Pencil,
@@ -202,15 +201,6 @@ export function BranchComparisonPanel({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [assessmentValue, setAssessmentValue] =
-    useState<BranchDiagnosticAssessmentValue>("not_evaluated");
-  const [assessmentSource, setAssessmentSource] = useState<
-    "human" | "external_validator"
-  >("human");
-  const [assessmentNote, setAssessmentNote] = useState("");
-  const [validatorName, setValidatorName] = useState("");
-  const [validatorRecordId, setValidatorRecordId] = useState("");
-  const [validatorReference, setValidatorReference] = useState("");
   const [findingBody, setFindingBody] = useState("");
   const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
   const [editingBody, setEditingBody] = useState("");
@@ -266,59 +256,6 @@ export function BranchComparisonPanel({
     () => (comparison ? currentEvidence(comparison, workspace) : null),
     [comparison, workspace],
   );
-
-  const recordAssessment = async () => {
-    if (
-      !comparison?.canonicalDigest ||
-      !comparison.result ||
-      !latest ||
-      latest.status !== "completed"
-    ) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await invoke("record_branch_assessment", {
-        input: {
-          branchId: branch.id,
-          value: assessmentValue,
-          source: assessmentSource,
-          label:
-            assessmentNote.trim() ||
-            assessmentLabel(assessmentValue),
-          evidence: {
-            schemaVersion: 1,
-            attemptId: latest.id,
-            resultSnapshotId: comparison.result.id,
-            comparisonDigest: comparison.canonicalDigest,
-            externalValidator:
-              assessmentSource === "external_validator"
-                ? {
-                    name: validatorName,
-                    recordId: validatorRecordId,
-                    reference: validatorReference.trim() || null,
-                    metadata: {},
-                  }
-                : null,
-          },
-        },
-      });
-      setAssessmentNote("");
-      setValidatorName("");
-      setValidatorRecordId("");
-      setValidatorReference("");
-      await onChanged();
-    } catch (value) {
-      const structured = coerceFailureServiceError(value);
-      const presented = structured
-        ? presentFailureError(structured)
-        : presentUnknownFailureError();
-      setError(`${presented.title} ${presented.message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const createFinding = async () => {
     if (!evidence || !findingBody.trim()) return;
@@ -419,11 +356,6 @@ export function BranchComparisonPanel({
     comparison?.availability === "ready" &&
     comparison.baselineHasError === true &&
     comparison.resultHasError === false;
-  const assessmentReady =
-    Boolean(evidence) &&
-    (assessmentSource === "human" ||
-      (Boolean(validatorName.trim()) && Boolean(validatorRecordId.trim())));
-
   return (
     <div className="space-y-5">
       <section aria-labelledby="structural-comparison-heading">
@@ -708,112 +640,6 @@ export function BranchComparisonPanel({
             </StatusBanner>
           ) : null}
 
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            <label className="text-[10px] font-medium text-muted-foreground">
-              Assessment
-              <select
-                value={assessmentValue}
-                disabled={!evidence || busy}
-                onChange={(event) =>
-                  setAssessmentValue(
-                    event.target.value as BranchDiagnosticAssessmentValue,
-                  )
-                }
-                className="mt-1 h-8 w-full cursor-pointer rounded border border-border bg-control px-2 text-xs text-fg outline-none focus:border-ring focus:ring-1 focus:ring-ring disabled:cursor-not-allowed"
-              >
-                {assessmentOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-[10px] font-medium text-muted-foreground">
-              Source
-              <select
-                value={assessmentSource}
-                disabled={!evidence || busy}
-                onChange={(event) =>
-                  setAssessmentSource(
-                    event.target.value as
-                      | "human"
-                      | "external_validator",
-                  )
-                }
-                className="mt-1 h-8 w-full cursor-pointer rounded border border-border bg-control px-2 text-xs text-fg outline-none focus:border-ring focus:ring-1 focus:ring-ring disabled:cursor-not-allowed"
-              >
-                <option value="human">Human</option>
-                <option value="external_validator">
-                  External validator record
-                </option>
-              </select>
-            </label>
-            <label className="text-[10px] font-medium text-muted-foreground">
-              Evidence note
-              <input
-                value={assessmentNote}
-                disabled={!evidence || busy}
-                maxLength={200}
-                onChange={(event) => setAssessmentNote(event.target.value)}
-                placeholder="What did you observe?"
-                className="mt-1 h-8 w-full rounded border border-border bg-control px-2 text-xs text-fg outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring"
-              />
-            </label>
-            <Button
-              size="sm"
-              variant="primary"
-              className="self-end justify-self-end px-4 shadow-low"
-              disabled={!assessmentReady || busy}
-              onClick={() => void recordAssessment()}
-            >
-              <Check size={13} aria-hidden />
-              {busy ? "Recording…" : "Record assessment"}
-            </Button>
-          </div>
-          {assessmentSource === "external_validator" ? (
-            <div className="mt-2 grid gap-2 sm:grid-cols-3">
-              <label className="text-[10px] font-medium text-muted-foreground">
-                Validator name
-                <input
-                  value={validatorName}
-                  required
-                  maxLength={200}
-                  disabled={!evidence || busy}
-                  onChange={(event) => setValidatorName(event.target.value)}
-                  placeholder="CI, benchmark, reviewer…"
-                  className="mt-1 h-8 w-full rounded border border-border bg-control px-2 text-xs text-fg outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring"
-                />
-              </label>
-              <label className="text-[10px] font-medium text-muted-foreground">
-                External record ID
-                <input
-                  value={validatorRecordId}
-                  required
-                  maxLength={500}
-                  disabled={!evidence || busy}
-                  onChange={(event) => setValidatorRecordId(event.target.value)}
-                  placeholder="run-1234"
-                  className="mt-1 h-8 w-full rounded border border-border bg-control px-2 font-mono text-xs text-fg outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring"
-                />
-              </label>
-              <label className="text-[10px] font-medium text-muted-foreground">
-                Reference (optional)
-                <input
-                  value={validatorReference}
-                  maxLength={2_000}
-                  disabled={!evidence || busy}
-                  onChange={(event) => setValidatorReference(event.target.value)}
-                  placeholder="URL or artifact reference"
-                  className="mt-1 h-8 w-full rounded border border-border bg-control px-2 text-xs text-fg outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring"
-                />
-              </label>
-              <p className="text-[9px] leading-4 text-muted-foreground sm:col-span-3">
-                Debrix stores this supplied record as evidence. It does not run
-                the validator.
-              </p>
-            </div>
-          ) : null}
-
           {workspace.assessments.length ? (
             <details className="mt-3 text-[10px] text-muted-foreground">
               <summary className="cursor-pointer font-medium text-fg focus-visible:outline-2 focus-visible:outline-ring">
@@ -844,7 +670,7 @@ export function BranchComparisonPanel({
             id="branch-findings-heading"
             className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
           >
-            Evidence-linked findings
+            What we learned
           </h3>
           <span className="font-mono text-[9px] text-muted-foreground">
             {workspace.findings.length}
@@ -852,21 +678,21 @@ export function BranchComparisonPanel({
         </div>
         <div className="mt-2 rounded border border-border bg-inset p-3">
           <label className="text-[10px] font-medium text-muted-foreground">
-            New finding
+            Optional conclusion
             <textarea
               value={findingBody}
               disabled={!evidence || busy}
               maxLength={50_000}
               rows={3}
               onChange={(event) => setFindingBody(event.target.value)}
-              placeholder="Describe what this comparison supports…"
+              placeholder="Describe the bounded conclusion this comparison supports…"
               className="mt-1 w-full resize-y rounded border border-border bg-control px-2 py-1.5 text-xs leading-5 text-fg outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring"
             />
           </label>
           <div className="mt-2 flex items-center justify-between gap-2">
             <p className="text-[9px] text-muted-foreground">
               Links the current snapshots, comparison digest, intervention,
-              assessment, and first divergence.
+              and first divergence.
             </p>
             <Button
               size="sm"
@@ -874,7 +700,7 @@ export function BranchComparisonPanel({
               onClick={() => void createFinding()}
             >
               <Plus size={13} aria-hidden />
-              Add finding
+              Save conclusion
             </Button>
           </div>
         </div>
