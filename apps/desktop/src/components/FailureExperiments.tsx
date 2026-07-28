@@ -112,6 +112,25 @@ function isRunning(session: ExperimentSession): boolean {
   );
 }
 
+export function preferredExperimentSession<
+  T extends Pick<ExperimentSession, "status">,
+>(sessions: T[]): T | null {
+  const visible = sessions.filter((session) => session.status !== "discarded");
+  return (
+    visible.find((session) =>
+      ["armed", "replaying", "paused", "running_live"].includes(
+        session.status,
+      ),
+    ) ??
+    visible.find((session) =>
+      ["draft", "completed", "failed"].includes(session.status),
+    ) ??
+    visible.find((session) => session.status !== "cancelled") ??
+    visible[0] ??
+    null
+  );
+}
+
 function breakpointLabel(candidate: BranchBoundaryCandidate): string {
   const kind = {
     input: "Input",
@@ -186,9 +205,7 @@ export function FailureExperiments({
   );
   const selectedSession =
     visibleSessions.find((session) => session.id === selectedSessionId) ??
-    visibleSessions.find((session) => session.status !== "promoted") ??
-    visibleSessions[0] ??
-    null;
+    preferredExperimentSession(visibleSessions);
   const previousSessions = selectedSession
     ? visibleSessions.filter((session) => session.id !== selectedSession.id)
     : [];
@@ -238,9 +255,7 @@ export function FailureExperiments({
           current &&
           sessionList.sessions.some((session) => session.id === current)
             ? current
-            : (sessionList.sessions.find(
-                (session) => !["promoted", "discarded"].includes(session.status),
-              )?.id ?? sessionList.sessions[0]?.id ?? null),
+            : preferredExperimentSession(sessionList.sessions)?.id ?? null,
         );
         const active = sessionList.sessions.find(isRunning) ?? null;
         await refreshControl(active);

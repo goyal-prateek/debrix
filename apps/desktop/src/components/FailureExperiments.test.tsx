@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { FailureDetail } from "../lib/types";
-import { FailureExperiments } from "./FailureExperiments";
+import {
+  FailureExperiments,
+  preferredExperimentSession,
+} from "./FailureExperiments";
 
 const detail = {
   failure: {
@@ -73,6 +76,24 @@ function buttonTag(html: string, id: string): string {
 }
 
 describe("FailureExperiments", () => {
+  it("keeps cancelled sessions in history when a saved result exists", () => {
+    const selected = preferredExperimentSession([
+      { status: "cancelled" },
+      { status: "promoted" },
+    ]);
+
+    expect(selected?.status).toBe("promoted");
+  });
+
+  it("keeps an active session ahead of saved history", () => {
+    const selected = preferredExperimentSession([
+      { status: "promoted" },
+      { status: "paused" },
+    ]);
+
+    expect(selected?.status).toBe("paused");
+  });
+
   it("keeps baseline history secondary while it is open", () => {
     const html = renderExperiments("baseline");
     const baseline = buttonTag(html, "experiment-mode-baseline");

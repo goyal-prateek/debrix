@@ -73,7 +73,7 @@ export function ExperimentConclusion({ failureId, session }: Props) {
           input: {
             failureId,
             branchId: session.branch.id,
-            target: session.branch.parentBranchId ? "parent" : "original",
+            target: "parent",
           },
         }),
       ]);
@@ -83,7 +83,7 @@ export function ExperimentConclusion({ failureId, session }: Props) {
     } catch (value) {
       setError(safeMessage(value));
     }
-  }, [failureId, session.branch.id, session.branch.parentBranchId]);
+  }, [failureId, session.branch.id]);
 
   useEffect(() => {
     void refresh();
