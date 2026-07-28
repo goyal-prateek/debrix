@@ -4564,7 +4564,7 @@ impl Db {
                 r#"
                 SELECT rule.branch_id, rule.ordinal, rule.role,
                        rule.sequence_index, rule.recorded_value_json,
-                       rule.descriptor_json
+                       rule.descriptor_json, rule.boundary_kind
                 FROM branch_boundary_rules rule
                 JOIN branch_attempts attempt ON attempt.branch_id = rule.branch_id
                 WHERE rule.id = ?1 AND attempt.id = ?2
@@ -4578,6 +4578,7 @@ impl Db {
                         row.get::<_, i64>(3)?,
                         row.get::<_, String>(4)?,
                         row.get::<_, String>(5)?,
+                        row.get::<_, String>(6)?,
                     ))
                 },
             )
@@ -4601,6 +4602,20 @@ impl Db {
             ));
         }
 
+        let boundary_kind = BoundaryKind::from_stored(&rule.6)?;
+        let current_value = if attempt.status != BranchAttemptStatus::RunningLive
+            && matches!(
+                boundary_kind,
+                BoundaryKind::Result | BoundaryKind::Error | BoundaryKind::ModelOutput
+            ) {
+            decode_json(
+                rule.4.clone(),
+                "branch_boundary_rule",
+                &input.boundary_rule_id,
+            )?
+        } else {
+            input.current_value.clone()
+        };
         let now = now_rfc3339_millis();
         let occurrence_id = OccurrenceId::parse(generate_prefixed_id("occurrence"))?;
         tx.execute(
@@ -4625,7 +4640,7 @@ impl Db {
                 input.parent_runtime_span_id,
                 input.sequence_index,
                 rule.4,
-                canonical_json(&input.current_value, "serialize_control_current_value")?,
+                canonical_json(&current_value, "serialize_control_current_value")?,
                 rule.5,
                 now,
             ],

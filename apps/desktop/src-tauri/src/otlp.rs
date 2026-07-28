@@ -1863,7 +1863,7 @@ mod tests {
     #[tokio::test]
     async fn llm_model_output_decision_returns_complete_response_without_provider_work() {
         let db = Db::open_in_memory().unwrap();
-        seed_control_branch(
+        let attempt = seed_control_branch(
             &db,
             vec![llm_rule(crate::branches::BoundaryKind::ModelOutput)],
         );
@@ -1907,6 +1907,12 @@ mod tests {
         let occurrence_id =
             crate::branches::OccurrenceId::parse(waiting["occurrence_id"].as_str().unwrap())
                 .unwrap();
+        let occurrence = db
+            .read_latest_control_occurrence(&attempt.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(occurrence.current_value["kind"], "result");
+        assert_eq!(occurrence.current_value["value"]["content"], "recorded");
         db.submit_branch_decision(
             SubmitDecisionInput {
                 occurrence_id,

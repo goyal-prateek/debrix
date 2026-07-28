@@ -232,6 +232,16 @@ async def test_experiment_controller_resolves_one_edit_and_records_finding() -> 
     assert sum(item["resolution"] == "edited" for item in mcp.resolutions) == 1
     assert runner.processes[0].wait_count == 1
     assert any(name == "create_branch_finding" for name, _ in mcp.calls)
+    comparison_calls = [
+        args for name, args in mcp.calls if name == "get_branch_comparison"
+    ]
+    assert comparison_calls == [
+        {
+            "failure_id": "failure-test",
+            "branch_id": "branch-test",
+            "target": "parent",
+        }
+    ]
 
 
 class HangingProcess(FakeProcess):

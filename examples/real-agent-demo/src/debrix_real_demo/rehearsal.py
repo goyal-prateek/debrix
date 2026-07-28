@@ -324,7 +324,7 @@ async def run_experiment(
         {
             "failure_id": failure_id,
             "branch_id": branch_id,
-            "target": "original",
+            "target": "parent",
         },
     )
     latest_attempt = session.get("latest_attempt")
