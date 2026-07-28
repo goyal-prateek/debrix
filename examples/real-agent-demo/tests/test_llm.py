@@ -23,6 +23,7 @@ def test_openrouter_request_is_pinned_and_records_usage() -> None:
         payload = __import__("json").loads(request.content)
         assert payload["model"] == "provider/pinned"
         assert payload["temperature"] == 0
+        assert payload["max_tokens"] == 2_048
         assert payload["messages"] == [{"role": "user", "content": "hello"}]
         return httpx.Response(
             200,

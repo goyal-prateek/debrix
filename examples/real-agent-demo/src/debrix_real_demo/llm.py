@@ -39,6 +39,7 @@ class OpenRouterProvider:
             "model": self.settings.model,
             "messages": [dict(message) for message in messages],
             "temperature": 0,
+            "max_tokens": 2_048,
         }
         if tools:
             payload["tools"] = [dict(tool) for tool in tools]
