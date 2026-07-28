@@ -35,6 +35,7 @@ import type {
 } from "../lib/types";
 import { BreakpointWorkspace } from "./BreakpointWorkspace";
 import { FailureBranches } from "./FailureBranches";
+import { ExperimentBreakpointSummary } from "./ExperimentBreakpointSummary";
 import { ExperimentConclusion } from "./ExperimentConclusion";
 import { FailureReproductions } from "./FailureReproductions";
 import { Badge } from "./ui/Badge";
@@ -1083,52 +1084,7 @@ export function FailureExperiments({
                           : statusLabel(selectedSession.status)}
                       </p>
                     </div>
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Breakpoint summary
-                    </h4>
-                    <ol className="mt-2 space-y-2">
-                      {selectedSession.branch.boundaryRules
-                        .filter((rule) => rule.role === "selected")
-                        .map((rule) => {
-                          const intervention =
-                            selectedSession.interventions.find(
-                              (value) => value.boundaryRuleId === rule.id,
-                            );
-                          const skipped =
-                            selectedSession.skippedBoundaryRuleIds.includes(rule.id);
-                          const state = skipped
-                            ? "Skipped"
-                            : intervention?.changed
-                              ? "Edited"
-                              : "Unchanged";
-                          return (
-                            <li
-                              key={rule.id}
-                              className="flex items-start justify-between gap-3 rounded-md border border-border bg-bg p-3"
-                            >
-                              <div>
-                                <p className="text-xs font-medium text-fg">
-                                  {rule.operationName} · {rule.boundaryKind}
-                                </p>
-                                <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                                  sequence {rule.sequenceIndex}
-                                </p>
-                              </div>
-                              <Badge
-                                tone={
-                                  state === "Edited"
-                                    ? "edited"
-                                    : state === "Skipped"
-                                      ? "neutral"
-                                      : "recorded"
-                                }
-                              >
-                                {state}
-                              </Badge>
-                            </li>
-                          );
-                        })}
-                    </ol>
+                    <ExperimentBreakpointSummary session={selectedSession} />
                     {selectedSession.status === "promoted" ? (
                       <p className="mt-3 text-xs text-muted-foreground">
                         {selectedSession.editedBreakpointCount === 1
