@@ -24,6 +24,9 @@ pnpm-debug.log*
 **/target/
 **/src-tauri/gen/
 *.rs.bk
+.tauri/
+*.p12
+AuthKey_*.p8
 
 # Python
 __pycache__/

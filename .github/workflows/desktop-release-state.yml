@@ -1,0 +1,57 @@
+name: Change desktop release state
+
+run-name: ${{ inputs.action }} desktop release ${{ inputs.release_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: "Desktop Gate release UUID"
+        required: true
+        type: string
+      action:
+        description: "Explicit state transition"
+        required: true
+        type: choice
+        options:
+          - publish
+          - revoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-state-${{ inputs.release_id }}
+  cancel-in-progress: false
+
+jobs:
+  transition:
+    name: Apply protected production transition
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: desktop-production
+    env:
+      DESKTOP_GATE_PUBLISHER_TOKEN: ${{ secrets.DESKTOP_GATE_PUBLISHER_TOKEN }}
+      RELEASE_ACTION: ${{ inputs.action }}
+      RELEASE_ID: ${{ inputs.release_id }}
+
+    steps:
+      - name: Validate and apply transition
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]; then
+            echo "Release ID must be a UUID" >&2
+            exit 1
+          fi
+          test -n "$DESKTOP_GATE_PUBLISHER_TOKEN"
+          response_path="$RUNNER_TEMP/release-transition.json"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $DESKTOP_GATE_PUBLISHER_TOKEN" \
+            --header "Idempotency-Key: $RELEASE_ACTION-$RELEASE_ID-${{ github.run_id }}" \
+            --output "$response_path" \
+            "https://api.debrix.io/www/desktop-gate/v1/admin/releases/$RELEASE_ID/$RELEASE_ACTION"
+          expected_state="$([[ "$RELEASE_ACTION" == "publish" ]] && echo PUBLISHED || echo REVOKED)"
+          test "$(jq -er '.state' "$response_path")" = "$expected_state"
+          echo "Desktop release $RELEASE_ID is now $expected_state" >> "$GITHUB_STEP_SUMMARY"

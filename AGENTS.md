@@ -848,3 +848,35 @@ re-introduce them from scratch.
 
 **Follow-up:** Implement control API + Tauri login/config check + PostHog/
 Sentry before first invitee download.
+
+### 2026-07-30 — Gate 0–2 production-only desktop control plane
+
+**Context:** Gate now has to support a private Apple Silicon cohort before an
+Apple Developer membership exists, without adding a staging host or a second
+backend process.
+
+**Decision:** `python-engine/apps/www` owns
+`/www/desktop-gate/v1`; the desktop talks only to
+`https://api.debrix.io`, never directly to Supabase or S3. Supabase Gate
+persistence is an optional, independently degraded dependency of the existing
+`www` process. Releases are private S3 objects and follow
+`DRAFT → PUBLISHED → REVOKED`; building never publishes.
+
+The permanent desktop identity is `io.debrix.app`. Before SQLite opens, a
+legacy-only `com.debrix.app` root is copied through SQLite's backup API,
+payload hashes and `PRAGMA quick_check` are verified, and a temporary root is
+atomically promoted. The legacy root is retained; when both roots exist the new
+root is authoritative.
+
+Release tags are `desktop-vX.Y.Z[-rc.N]` and Apple Silicon only. Tauri updater
+Ed25519 signatures are mandatory. With no Apple secrets the whole bundle is
+ad-hoc signed for the manually supported cohort; a complete secret set enables
+Developer ID signing, hardened runtime, notarization, and stapling. Partial
+Apple credentials fail. `DEBRIX_REQUIRE_DEVELOPER_ID` stays false until the
+membership exists, then changes to true without application-code changes.
+
+**Scope boundary:** Gate 0–2 fetches and caches compatibility policy but does
+not block UI or download updates. Authentication, authenticated artifacts,
+update UI/enforcement, device caps, and remaining product-hardening follow in
+later Gate phases. Notion's Gate tracker remains the accepted traceability and
+threat-model record.

@@ -25,6 +25,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": [
       "app",
       "dmg"
@@ -35,13 +36,20 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": true
+    }
   },
   "plugins": {
     "deep-link": {
       "desktop": {
         "schemes": ["debrix"]
       }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERBNTJDQTVDNjY0MThCOUQKUldTZGkwRm1YTXBTMmdwTnBSRGhJdEFkWFNCdnFiUkNrTGFnS3lIaVp4cDRBRVppZDhQdjhhM3AK"
     }
   }
 }

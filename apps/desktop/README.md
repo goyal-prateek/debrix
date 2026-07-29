@@ -43,5 +43,71 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
+Release builds target Apple Silicon only and use the permanent bundle identifier
+`io.debrix.app`. The checked-in baseline signs ad hoc; the protected release
+workflow switches to Developer ID automatically only when the complete Apple
+credential set is present.
+
+## Private cohort installation
+
+Until Developer ID credentials are configured, Debrix is distributed only to a
+small manually supported cohort using an expiring private S3 link. These builds
+are ad-hoc signed but not notarized.
+
+1. Download the DMG and compare its SHA-256 with the value supplied separately
+   by the Debrix operator.
+2. Open the DMG and drag Debrix into Applications.
+3. Try to open Debrix once. macOS will block the unnotarized application.
+4. Open **System Settings → Privacy & Security**, find the Debrix warning, and
+   choose **Open Anyway**.
+5. Authenticate to macOS and confirm **Open**.
+
+Do not disable Gatekeeper or remove quarantine attributes globally. Developer ID
+releases instead require notarization, stapling, and a successful Gatekeeper
+assessment in CI.
+
+If startup reports a data migration diagnostic, stop and preserve both
+`~/Library/Application Support/com.debrix.app` and
+`~/Library/Application Support/io.debrix.app`. The old root is intentionally
+left untouched for rollback; do not merge or delete either folder while
+recovering.
+
+## Release operations
+
+The Gate plan and security policy remain canonical in Notion. The repository
+enforces them as follows:
+
+- `desktop-vX.Y.Z[-rc.N]` starts
+  `.github/workflows/desktop-release.yml`.
+- The Tauri version is canonical and must match the tag, Cargo package, desktop
+  package, bundle identifier, and updater-key metadata.
+- The workflow tests, builds, signs, verifies, uploads to the private
+  `drafts/desktop/` S3 prefix, and creates a Gate `DRAFT`. It never publishes.
+- `.github/workflows/desktop-release-state.yml` is the explicit protected
+  publish/revoke action.
+- `.github/workflows/desktop-config.yml` creates immutable remote-config
+  versions.
+
+Configure a protected `desktop-production` GitHub environment with:
+
+- `TAURI_SIGNING_PRIVATE_KEY` and
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`;
+- `DESKTOP_RELEASES_BUCKET`, `DESKTOP_GATE_PUBLISHER_TOKEN`,
+  `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`;
+- either no Apple secrets, or the complete set:
+  `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
+  `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, `APPLE_API_KEY`,
+  `APPLE_API_ISSUER`, and `APPLE_API_PRIVATE_KEY`.
+
+Set the environment variable `DEBRIX_REQUIRE_DEVELOPER_ID=false` initially.
+Change it to `true` after Apple membership and production credentials are ready.
+Partial Apple credentials always fail.
+
+The permanent updater private key generated for this workspace is outside the
+repository at `~/.tauri/debrix-updater.key`; its password is in the adjacent
+mode-600 `.password` file. Copy both into the protected GitHub secrets and make
+an encrypted offline recovery backup before the first cohort release. Losing
+this key prevents shipping updates to existing installations.
+
 See Notion → Product → Roadmap and Product → Architecture → Failure Workspace
 Domain Model.
