@@ -445,6 +445,8 @@ pub(crate) fn load_or_create_installation_id(data_root: &Path) -> Result<Uuid, C
 #[serde(rename_all = "camelCase")]
 pub struct CachedGatePolicy {
     pub received_at: String,
+    #[serde(default)]
+    pub request_id: Option<Uuid>,
     pub policy: GatePolicy,
 }
 
@@ -497,6 +499,17 @@ impl DesktopGateState {
         self.snapshot.read().await.clone()
     }
 
+    pub async fn refresh_production(&self) -> Result<DesktopGateSnapshot, ControlPlaneError> {
+        if cfg!(debug_assertions)
+            && std::env::var("DEBRIX_GATE_ENABLE_IN_DEBUG").as_deref() != Ok("true")
+        {
+            return Ok(self.snapshot().await);
+        }
+        let client = HttpControlPlaneClient::production()?;
+        self.refresh_with(&client).await?;
+        Ok(self.snapshot().await)
+    }
+
     async fn refresh_with(&self, client: &dyn ControlPlaneClient) -> Result<(), ControlPlaneError> {
         {
             let mut snapshot = self.snapshot.write().await;
@@ -509,6 +522,7 @@ impl DesktopGateState {
             let response = client.bootstrap(&request).await?;
             let cached = CachedGatePolicy {
                 received_at: Utc::now().to_rfc3339(),
+                request_id: Some(response.request_id),
                 policy: response.policy,
             };
             let bytes = serde_json::to_vec_pretty(&cached).map_err(|_| {
@@ -670,18 +684,13 @@ pub fn spawn_production_refresh(state: DesktopGateState) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let client = match HttpControlPlaneClient::production() {
-            Ok(client) => client,
-            Err(error) => {
-                let mut snapshot = state.snapshot.write().await;
-                snapshot.status = GateFetchStatus::Degraded;
-                snapshot.last_error = Some(error);
-                return;
-            }
-        };
         // Deliberately do not log the request, installation ID, response, or
         // cached policy. The typed snapshot is available to diagnostics only.
-        let _ = state.refresh_with(&client).await;
+        if let Err(error) = state.refresh_production().await {
+            let mut snapshot = state.snapshot.write().await;
+            snapshot.status = GateFetchStatus::Degraded;
+            snapshot.last_error = Some(error);
+        }
     });
 }
 

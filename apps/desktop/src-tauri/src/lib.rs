@@ -16,10 +16,13 @@ pub mod ports;
 mod semconv;
 pub mod services;
 pub mod settings;
+pub mod updates;
 pub mod verification;
 
 use app_icon::AppIconPreference;
-use auth::{DesktopAuthError, DesktopAuthSnapshot, DesktopAuthState, RequestCodeResponse};
+use auth::{
+    DesktopAuthError, DesktopAuthSnapshot, DesktopAuthState, DesktopAuthStatus, RequestCodeResponse,
+};
 use branches::{
     ArmBranchInput, ArmExperimentSessionInput, Branch, BranchAssessment, BranchAttempt,
     BranchBoundaryPreview, BranchComparison, BranchControlView, BranchControllerResult,
@@ -31,7 +34,9 @@ use branches::{
     PreviewBranchBoundariesInput, PromoteExperimentSessionInput, PromoteExperimentSessionResult,
     RecordBranchAssessmentInput, ResolveBranchBreakpointInput, UpdateBranchFindingInput,
 };
-use control_plane::{DesktopGateSnapshot, DesktopGateState};
+use control_plane::{
+    ControlPlaneError, DesktopGateSnapshot, DesktopGateState, GateFetchStatus, UpdatePolicy,
+};
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
     ReplaySession, ReplayTapeEntry, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
@@ -58,7 +63,7 @@ use serde::Serialize;
 use services::status::AppStatus;
 use settings::{load_settings, save_settings, AppSettings};
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
 use verification::{
     ActualChange, ArchiveRegressionInput, ArmFixVerificationInput, CancelVerificationAttemptInput,
     EvaluateTracePredicateInput, FailureRegressionDetail, FixedProof, GenerateRegressionInput,
@@ -107,6 +112,60 @@ async fn get_desktop_gate_snapshot(
 }
 
 #[tauri::command]
+async fn refresh_desktop_gate_policy(
+    state: tauri::State<'_, DesktopGateState>,
+) -> Result<DesktopGateSnapshot, ControlPlaneError> {
+    state.refresh_production().await
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopRecoveryDiagnostics {
+    app_version: String,
+    os_version: String,
+    gate_status: GateFetchStatus,
+    auth_status: DesktopAuthStatus,
+    update_policy: Option<UpdatePolicy>,
+    policy_age_seconds: Option<i64>,
+    session_expires_at: Option<String>,
+    gate_request_id: Option<uuid::Uuid>,
+    gate_error_request_id: Option<uuid::Uuid>,
+    auth_error_request_id: Option<uuid::Uuid>,
+}
+
+#[tauri::command]
+async fn get_desktop_recovery_diagnostics(
+    gate_state: tauri::State<'_, DesktopGateState>,
+    auth_state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopRecoveryDiagnostics, String> {
+    let gate = gate_state.snapshot().await;
+    let auth = auth_state.snapshot().await;
+    let cache = gate.last_valid_policy.as_ref();
+    let policy_age_seconds = cache.and_then(|cached| {
+        chrono::DateTime::parse_from_rfc3339(&cached.received_at)
+            .ok()
+            .map(|received_at| {
+                chrono::Utc::now()
+                    .signed_duration_since(received_at)
+                    .num_seconds()
+                    .max(0)
+            })
+    });
+    Ok(DesktopRecoveryDiagnostics {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os_version: control_plane::macos_version(),
+        gate_status: gate.status,
+        auth_status: auth.status,
+        update_policy: cache.map(|cached| cached.policy.update_policy),
+        policy_age_seconds,
+        session_expires_at: auth.session_expires_at,
+        gate_request_id: cache.and_then(|cached| cached.request_id),
+        gate_error_request_id: gate.last_error.and_then(|error| error.request_id),
+        auth_error_request_id: auth.last_error.and_then(|error| error.request_id),
+    })
+}
+
+#[tauri::command]
 async fn get_desktop_auth_snapshot(
     state: tauri::State<'_, DesktopAuthState>,
 ) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
@@ -142,6 +201,15 @@ async fn logout_desktop_session(
     state: tauri::State<'_, DesktopAuthState>,
 ) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
     state.logout().await
+}
+
+#[tauri::command]
+async fn install_desktop_update(
+    app: AppHandle,
+    auth_state: tauri::State<'_, DesktopAuthState>,
+    gate_state: tauri::State<'_, DesktopGateState>,
+) -> Result<(), updates::DesktopUpdateError> {
+    updates::install(&app, &auth_state, &gate_state).await
 }
 
 /// Recent spans from SQLite (kept for smoke / debugging).
@@ -1442,11 +1510,14 @@ pub fn run() {
             otlp_stats,
             ingest_health,
             get_desktop_gate_snapshot,
+            refresh_desktop_gate_policy,
+            get_desktop_recovery_diagnostics,
             get_desktop_auth_snapshot,
             request_desktop_login_code,
             verify_desktop_login_code,
             refresh_desktop_session,
             logout_desktop_session,
+            install_desktop_update,
             list_recent_spans,
             list_traces,
             list_spans_for_trace,

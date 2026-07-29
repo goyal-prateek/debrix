@@ -181,6 +181,17 @@ impl DesktopAuthSnapshot {
             last_error: Some(error),
         }
     }
+
+    fn degraded_with_credentials(credentials: &StoredCredentials, error: DesktopAuthError) -> Self {
+        Self {
+            status: DesktopAuthStatus::Degraded,
+            account_id: Some(credentials.account_id),
+            installation_id: Some(credentials.installation_id),
+            access_expires_at: Some(credentials.access_expires_at.clone()),
+            session_expires_at: Some(credentials.session_expires_at.clone()),
+            last_error: Some(error),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -701,6 +712,17 @@ impl DesktopAuthState {
         self.snapshot.read().await.clone()
     }
 
+    pub(crate) async fn access_token_for_update(&self) -> Result<String, DesktopAuthError> {
+        self.credentials
+            .read()
+            .await
+            .as_ref()
+            .map(|credentials| credentials.access_token.clone())
+            .ok_or_else(|| {
+                DesktopAuthError::safety("AUTH_REQUIRED", "Sign in to download this update.")
+            })
+    }
+
     pub async fn request_code(
         &self,
         email: String,
@@ -777,7 +799,8 @@ impl DesktopAuthState {
             }
             Err(error) => {
                 let mut snapshot = self.snapshot.write().await;
-                *snapshot = DesktopAuthSnapshot::degraded(Some(installation_id), error.clone());
+                *snapshot =
+                    DesktopAuthSnapshot::degraded_with_credentials(&credentials, error.clone());
                 Err(error)
             }
         }
@@ -825,7 +848,7 @@ impl DesktopAuthState {
             }
             Err(error) => {
                 let mut snapshot = self.snapshot.write().await;
-                *snapshot = DesktopAuthSnapshot::degraded(Some(installation_id), error);
+                *snapshot = DesktopAuthSnapshot::degraded_with_credentials(&credentials, error);
             }
             _ => {
                 let _ = self.clear_credentials().await;
@@ -1010,6 +1033,30 @@ mod tests {
     fn token_and_expiry_validation_fail_closed() {
         assert!(validate_token("too-short").is_err());
         assert!(validate_expiry_range("2026-08-01T00:00:00Z", "2026-07-31T00:00:00Z").is_err());
+    }
+
+    #[test]
+    fn transient_outage_preserves_only_sanitized_offline_session_state() {
+        let credentials = StoredCredentials {
+            account_id: Uuid::new_v4(),
+            installation_id: Uuid::new_v4(),
+            access_token: "a".repeat(43),
+            access_expires_at: "2026-07-30T04:00:00Z".to_string(),
+            refresh_token: "r".repeat(43),
+            session_expires_at: "2026-08-29T04:00:00Z".to_string(),
+        };
+        let snapshot = DesktopAuthSnapshot::degraded_with_credentials(
+            &credentials,
+            DesktopAuthError::transport(),
+        );
+        let serialized = serde_json::to_string(&snapshot).unwrap();
+        assert_eq!(snapshot.status, DesktopAuthStatus::Degraded);
+        assert_eq!(
+            snapshot.session_expires_at.as_deref(),
+            Some("2026-08-29T04:00:00Z")
+        );
+        assert!(!serialized.contains(&credentials.access_token));
+        assert!(!serialized.contains(&credentials.refresh_token));
     }
 
     #[test]
