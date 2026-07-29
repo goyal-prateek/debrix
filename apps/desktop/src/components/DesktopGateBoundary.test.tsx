@@ -1,6 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DesktopLogin, type DesktopAuthSnapshot } from "./DesktopGateBoundary";
+import {
+  DesktopRecoveryPanel,
+  DesktopUpdateBlocker,
+  OptionalUpdateBanner,
+} from "./DesktopPolicyBoundary";
 
 const signedOut: DesktopAuthSnapshot = {
   status: "SIGNED_OUT",
@@ -41,5 +46,76 @@ describe("DesktopLogin", () => {
     expect(html).toContain("Sign-in is temporarily unavailable.");
     expect(html).toContain("Request 00000000-0000-4000-8000-000000000002");
     expect(html).not.toContain("@");
+  });
+});
+
+const updateActions = {
+  busy: false,
+  error: null,
+  onDiagnostics: () => undefined,
+  onExport: () => undefined,
+  onLogout: () => undefined,
+  onRetry: () => undefined,
+  onUpdate: () => undefined,
+};
+
+const requiredPolicy = {
+  releaseChannel: "gate" as const,
+  latestVersion: "1.0.0",
+  minimumSupportedVersion: "1.0.0",
+  updatePolicy: "REQUIRED" as const,
+  offlineGraceSeconds: 259_200,
+  disabledFeatures: [],
+  configVersion: 1,
+};
+
+describe("desktop update enforcement", () => {
+  it("keeps only update, auth, diagnostics, export, and recovery actions", () => {
+    const html = renderToStaticMarkup(
+      <DesktopUpdateBlocker
+        actions={updateActions}
+        policy={requiredPolicy}
+      />,
+    );
+
+    expect(html).toContain("Update Debrix");
+    expect(html).toContain("Retry safety check");
+    expect(html).toContain("Diagnostics");
+    expect(html).toContain("Export recovery report");
+    expect(html).toContain("Sign out or change account");
+    expect(html).not.toContain("trace_");
+    expect(html).not.toContain("amazonaws.com");
+  });
+
+  it("offers all three optional-update decisions without blocking copy", () => {
+    const html = renderToStaticMarkup(
+      <OptionalUpdateBanner
+        actions={updateActions}
+        onRemind={() => undefined}
+        onSkip={() => undefined}
+        policy={{ ...requiredPolicy, updatePolicy: "OPTIONAL" }}
+      />,
+    );
+
+    expect(html).toContain("Download");
+    expect(html).toContain("Remind tomorrow");
+    expect(html).toContain("Skip");
+    expect(html).toContain("This update is optional");
+  });
+
+  it("makes grace expiry explicit and promises no evidence mutation", () => {
+    const html = renderToStaticMarkup(
+      <DesktopRecoveryPanel
+        actions={updateActions}
+        decision={{
+          kind: "grace-expired",
+          reason: "Reconnect and sign in again.",
+        }}
+      />,
+    );
+
+    expect(html).toContain("Recovery mode");
+    expect(html).toContain("leaves all local evidence untouched");
+    expect(html).toContain("Retry connection");
   });
 });

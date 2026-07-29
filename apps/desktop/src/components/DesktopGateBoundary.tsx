@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { DesktopPolicyBoundary } from "./DesktopPolicyBoundary";
 
 export type DesktopAuthStatus =
   | "BYPASSED"
@@ -294,11 +295,21 @@ export function DesktopGateBoundary({
     );
   }
 
-  if (
-    snapshot.status === "BYPASSED" ||
-    snapshot.status === "AUTHENTICATED"
-  ) {
+  if (snapshot.status === "BYPASSED") {
     return children;
+  }
+  if (
+    snapshot.status === "AUTHENTICATED" ||
+    (snapshot.status === "DEGRADED" && Boolean(snapshot.accountId))
+  ) {
+    return (
+      <DesktopPolicyBoundary
+        authSnapshot={snapshot}
+        onAuthChanged={setSnapshot}
+      >
+        {children}
+      </DesktopPolicyBoundary>
+    );
   }
 
   return (
