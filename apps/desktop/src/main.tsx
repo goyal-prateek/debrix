@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { DesignSystemShowcase } from "./components/DesignSystemShowcase";
+import { DesktopGateBoundary } from "./components/DesktopGateBoundary";
 import { ThemeProvider } from "./theme/theme";
 import "./index.css";
 
@@ -13,7 +14,9 @@ const RootView =
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider>
-      <RootView />
+      <DesktopGateBoundary>
+        <RootView />
+      </DesktopGateBoundary>
     </ThemeProvider>
   </React.StrictMode>,
 );

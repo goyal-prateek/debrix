@@ -880,3 +880,25 @@ not block UI or download updates. Authentication, authenticated artifacts,
 update UI/enforcement, device caps, and remaining product-hardening follow in
 later Gate phases. Notion's Gate tracker remains the accepted traceability and
 threat-model record.
+
+### 2026-07-30 — Gate 3 server-owned identity and Keychain sessions
+
+**Context:** The private desktop cohort needs replaceable invite authentication
+on Supabase's free tier without exposing Supabase or long-lived credentials to
+the webview.
+
+**Decision:** Supabase Auth is a server-only identity-proof provider behind
+`python-engine/apps/www`. The Gate backend generates and verifies six-digit
+email OTPs, sends them with the existing Debrix Resend provider, and exchanges
+successful proof for Debrix-owned opaque access/refresh credentials. Public
+signup remains closed by the Gate account allowlist. Only token hashes persist
+server-side; the desktop stores credentials only in macOS Keychain under
+`io.debrix.app.desktop-gate`, and Tauri commands expose sanitized session state
+instead of tokens.
+
+Sessions use short-lived access credentials and rotating, renewable 30-day
+refresh credentials. Replayed refresh credentials revoke the session. The
+default active installation cap is 10 with publisher-controlled account,
+installation, session, and per-account device-limit mutations. Release builds
+enforce the invite login boundary; debug builds bypass it unless
+`DEBRIX_GATE_ENABLE_IN_DEBUG=true`.

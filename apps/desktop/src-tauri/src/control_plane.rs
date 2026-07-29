@@ -411,7 +411,7 @@ struct InstallationSettings {
     installation_id: Uuid,
 }
 
-fn load_or_create_installation_id(data_root: &Path) -> Result<Uuid, ControlPlaneError> {
+pub(crate) fn load_or_create_installation_id(data_root: &Path) -> Result<Uuid, ControlPlaneError> {
     let path = data_root.join(INSTALLATION_FILE);
     if path.exists() {
         let bytes = fs::read(path).map_err(|_| {
@@ -645,7 +645,7 @@ fn sync_parent(parent: &Path) {
     }
 }
 
-fn macos_version() -> String {
+pub(crate) fn macos_version() -> String {
     #[cfg(target_os = "macos")]
     {
         if let Ok(output) = std::process::Command::new("/usr/bin/sw_vers")

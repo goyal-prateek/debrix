@@ -1,4 +1,5 @@
 pub mod app_icon;
+pub mod auth;
 pub mod branches;
 pub mod control;
 pub mod control_plane;
@@ -18,6 +19,7 @@ pub mod settings;
 pub mod verification;
 
 use app_icon::AppIconPreference;
+use auth::{DesktopAuthError, DesktopAuthSnapshot, DesktopAuthState, RequestCodeResponse};
 use branches::{
     ArmBranchInput, ArmExperimentSessionInput, Branch, BranchAssessment, BranchAttempt,
     BranchBoundaryPreview, BranchComparison, BranchControlView, BranchControllerResult,
@@ -102,6 +104,44 @@ async fn get_desktop_gate_snapshot(
     state: tauri::State<'_, DesktopGateState>,
 ) -> Result<DesktopGateSnapshot, String> {
     Ok(state.snapshot().await)
+}
+
+#[tauri::command]
+async fn get_desktop_auth_snapshot(
+    state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    Ok(state.snapshot().await)
+}
+
+#[tauri::command]
+async fn request_desktop_login_code(
+    state: tauri::State<'_, DesktopAuthState>,
+    email: String,
+) -> Result<RequestCodeResponse, DesktopAuthError> {
+    state.request_code(email).await
+}
+
+#[tauri::command]
+async fn verify_desktop_login_code(
+    state: tauri::State<'_, DesktopAuthState>,
+    email: String,
+    code: String,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    state.verify_code(email, code).await
+}
+
+#[tauri::command]
+async fn refresh_desktop_session(
+    state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    state.refresh().await
+}
+
+#[tauri::command]
+async fn logout_desktop_session(
+    state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    state.logout().await
 }
 
 /// Recent spans from SQLite (kept for smoke / debugging).
@@ -1381,6 +1421,9 @@ pub fn run() {
             let desktop_gate = DesktopGateState::load(data_dir.clone());
             app.manage(desktop_gate.clone());
             control_plane::spawn_production_refresh(desktop_gate);
+            let desktop_auth = DesktopAuthState::production(&data_dir);
+            app.manage(desktop_auth.clone());
+            auth::spawn_session_restore(desktop_auth);
 
             let mcp = McpState {
                 db,
@@ -1399,6 +1442,11 @@ pub fn run() {
             otlp_stats,
             ingest_health,
             get_desktop_gate_snapshot,
+            get_desktop_auth_snapshot,
+            request_desktop_login_code,
+            verify_desktop_login_code,
+            refresh_desktop_session,
+            logout_desktop_session,
             list_recent_spans,
             list_traces,
             list_spans_for_trace,
