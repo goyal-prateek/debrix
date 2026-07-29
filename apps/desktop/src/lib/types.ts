@@ -1106,6 +1106,7 @@ export type BranchControlView = {
   activeAttempt: BranchAttempt | null;
   occurrence: BreakpointOccurrence | null;
   decision: BranchDecision | null;
+  afterDivergence: boolean;
 };
 
 export type ExperimentSessionId = `experiment_${string}`;

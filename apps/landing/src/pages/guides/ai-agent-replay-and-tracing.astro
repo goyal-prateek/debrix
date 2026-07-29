@@ -1,0 +1,207 @@
+---
+import GuideLayout from '@/layouts/GuideLayout.astro'
+
+const title = 'AI Agent Replay and Tracing Guide'
+const description =
+  'Learn how AI agent tracing captures evidence, how controlled replay tests hypotheses, and how Debrix verifies fixes without exploratory overrides.'
+const pathname = '/guides/ai-agent-replay-and-tracing'
+const sections = [
+  { id: 'trace-versus-replay', label: 'Tracing versus replay' },
+  { id: 'capture', label: 'Capture a useful baseline' },
+  { id: 'controlled-replay', label: 'Replay a controlled experiment' },
+  { id: 'interpret', label: 'Interpret the evidence' },
+  { id: 'verify', label: 'Verify and prevent recurrence' },
+  { id: 'checklist', label: 'Replay and tracing checklist' },
+]
+const faqItems = [
+  {
+    question: 'Is replay the same as rerunning the agent?',
+    answer:
+      'No. A normal rerun can change model output, tool data, and external state at once. Controlled replay reconstructs recorded evidence up to selected boundaries and labels what remains recorded, what was edited, and what runs live.',
+  },
+  {
+    question: 'Does deterministic replay make the entire agent deterministic?',
+    answer:
+      'Not necessarily. Debrix can replay supported Tool, MCP, and LLM boundaries, while later live execution can still be nondeterministic. The provenance on each event makes that boundary explicit.',
+  },
+  {
+    question: 'What happens when the outcome cannot be evaluated?',
+    answer:
+      'The result should remain inconclusive. Debrix records the validation source and does not turn missing, corrupt, or incompatible evidence into a pass or fail.',
+  },
+  {
+    question: 'Does Debrix replace production tracing?',
+    answer:
+      'No. Keep the platforms that detect, cluster, and measure production issues. Debrix focuses on the controlled local investigation of one representative failure.',
+  },
+]
+---
+
+<GuideLayout
+  {title}
+  {description}
+  eyebrow="Replay and tracing"
+  intro="Tracing tells you what happened. Controlled replay helps you test which captured boundary changes the outcome. Verification then proves whether the real production change fixes the original scenario without exploratory controls."
+  {pathname}
+  {sections}
+  {faqItems}
+  currentSlug="ai-agent-replay-and-tracing"
+>
+  <section id="trace-versus-replay">
+    <h2>Tracing and replay answer different questions</h2>
+    <p>
+      An AI agent trace is a time-ordered record of model calls, tool calls, MCP
+      operations, agent boundaries, errors, and relevant payloads. It is the
+      evidence for <strong>what happened</strong> in a particular execution.
+    </p>
+    <p>
+      Replay uses selected recorded evidence during another invocation. It helps
+      hold part of the execution still while you test a hypothesis. A normal
+      rerun cannot provide the same comparison when model sampling, tool data,
+      network state, or timing all change together.
+    </p>
+    <div class="guide-callout">
+      <p>
+        A trace is evidence. A replay is an experiment. Neither one alone proves
+        that the production code is fixed.
+      </p>
+    </div>
+  </section>
+
+  <section id="capture">
+    <h2>Capture a baseline that can support replay</h2>
+    <p>
+      Instrument the existing Python runtime at the boundaries that matter. Tool
+      and MCP spans need complete inputs and outputs for exact replay. LLM spans
+      need the request messages and model response if the investigation will hold
+      them recorded or pause at a message or output boundary.
+    </p>
+    <pre aria-label="Python example capturing tool and model boundaries"><code>from debrix import (
+    SpanKind,
+    configure,
+    force_flush,
+    trace_agent,
+    trace_span,
+    trace_tool,
+)
+
+configure(batch=False, service_name="support-agent")
+
+@trace_tool(name="lookup_account")
+def lookup_account(account_id: str) -&gt; dict:
+    return support_api.lookup(account_id)
+
+@trace_agent(name="support_agent")
+def run_agent(account_id: str, question: str) -&gt; str:
+    account = lookup_account(account_id)
+    messages = build_messages(account, question)
+
+    with trace_span("complete", kind=SpanKind.LLM) as span:
+        span.record_messages(messages)
+        answer, usage = call_model(messages)
+        span.record_response(dict(content=answer, usage=usage))
+        return answer
+
+print(run_agent("acct_42", "Why was my request denied?"))
+force_flush()</code></pre>
+    <p>
+      Debrix stores complete instrumented message and response payloads locally.
+      Bounded previews keep the UI responsive, while the immutable payload
+      evidence supports comparisons and replay decisions.
+    </p>
+    <p>
+      When a run ends with a wrong answer rather than a thrown error, mark it
+      failed and preserve it as a Failure before the source trace is cleaned up.
+      Add the expected outcome and how it will be evaluated.
+    </p>
+  </section>
+
+  <section id="controlled-replay">
+    <h2>Replay through a guided Failure experiment</h2>
+    <p>
+      Choose one or more captured boundaries in the Failure workspace, arm the
+      experiment, and invoke the existing instrumented project. Debrix rebuilds
+      the recorded prefix in order and pauses at each selected boundary. The
+      engineer or coding agent decides whether to keep the recorded value, edit
+      it, or skip it before execution continues.
+    </p>
+    <h3>Read provenance as part of the result</h3>
+    <ul>
+      <li><strong>Recorded:</strong> returned from immutable evidence instead of the real dependency.</li>
+      <li><strong>Edited:</strong> deliberately changed for this experiment.</li>
+      <li><strong>Live:</strong> executed by the real runtime after the controlled boundary.</li>
+    </ul>
+    <p>
+      Tools-only replay holds supported Tool and MCP outputs recorded. A
+      tools-plus-LLM replay can also return pinned model responses through the
+      public Debrix LLM helper. When a controlled experiment owns a boundary,
+      control loss fails closed instead of silently switching to an unmanaged
+      live call.
+    </p>
+    <p>
+      Debrix owns the replay and intervention plan, not the application process.
+      The user or coding agent continues to invoke the existing project command;
+      the desktop app does not become a custom agent runtime.
+    </p>
+  </section>
+
+  <section id="interpret">
+    <h2>State only what the replay evidence proves</h2>
+    <p>
+      Compare the branch with its original or parent evidence. A single edited
+      boundary can support a bounded causal statement: for example, “downstream
+      behavior succeeds when this recorded tool result is replaced with valid
+      data.” It does not prove why the original tool result was wrong.
+    </p>
+    <p>
+      Multiple edits form a compound branch. The result describes the combined
+      effect and should not be presented as proof that each edit was necessary or
+      sufficient. Later live calls remain nondeterministic even when the prefix
+      was replayed exactly.
+    </p>
+    <h3>Keep the validator visible</h3>
+    <p>
+      Every conclusion depends on an approved outcome contract: a deterministic
+      test or assertion, a trace or state predicate, a human verdict, or a
+      clearly labelled probabilistic judge. Record pass, fail, or inconclusive
+      together with that source. Without a validator, the replay is inspectable
+      evidence—not proof of success.
+    </p>
+  </section>
+
+  <section id="verify">
+    <h2>Remove replay before verifying the actual fix</h2>
+    <p>
+      Use the replay result to decide what production code, prompt, schema, model,
+      or policy to change. Then start managed verification from the Debrix UI or
+      MCP and run the original scenario through the existing project using the
+      one-time launch environment.
+    </p>
+    <p>
+      The verification path bypasses supported Tool Mocker, replay, and
+      controlled-branch behavior before those controls can influence the
+      execution. A passing current-revision result can create immutable proof
+      that the real change—not the exploratory branch—fixed the Failure.
+    </p>
+    <p>
+      Generate a regression from that proof and rerun it through the same
+      no-override path. The original trace, every experiment, the verified
+      change, and later regression results remain linked without rewriting
+      historical evidence.
+    </p>
+  </section>
+
+  <section id="checklist">
+    <h2>AI agent replay and tracing checklist</h2>
+    <ol>
+      <li>Capture complete inputs and outputs at every boundary you may replay.</li>
+      <li>Preserve one representative failed run and define the expected outcome.</li>
+      <li>Choose the smallest intervention that distinguishes the current hypotheses.</li>
+      <li>Inspect recorded, edited, and live provenance before drawing a conclusion.</li>
+      <li>Label multi-edit results as combined effects.</li>
+      <li>Apply the real production change outside the experiment.</li>
+      <li>Verify the original scenario with all exploratory controls bypassed.</li>
+      <li>Generate and rerun a regression from the verified proof.</li>
+    </ol>
+  </section>
+</GuideLayout>

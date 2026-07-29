@@ -1174,15 +1174,21 @@ pub fn get_experiment_control(
     let session = db
         .read_experiment_session_by_id(&input.session_id)?
         .ok_or_else(|| FailureServiceError::validation("sessionId", "does not exist"))?;
-    let control = control_view(db, &session.failure_id)?;
-    let is_session_attempt = control
-        .active_attempt
+    let occurrence = session
+        .latest_attempt
         .as_ref()
-        .is_some_and(|attempt| attempt.branch_id == session.branch.id);
+        .map(|attempt| db.read_latest_control_occurrence(&attempt.id))
+        .transpose()?
+        .flatten();
+    let decision = occurrence
+        .as_ref()
+        .map(|occurrence| get_decision(db, &occurrence.id))
+        .transpose()?
+        .flatten();
     Ok(ExperimentControlView {
         session,
-        occurrence: is_session_attempt.then_some(control.occurrence).flatten(),
-        decision: is_session_attempt.then_some(control.decision).flatten(),
+        occurrence,
+        decision,
     })
 }
 
@@ -1263,11 +1269,31 @@ pub fn control_view(
         .map(|occurrence| get_decision(db, &occurrence.id))
         .transpose()?
         .flatten();
+    let after_divergence = if let Some(attempt) = active_attempt.as_ref() {
+        db.read_branch_workspace_node(GetBranchWorkspaceNodeInput {
+            failure_id: failure_id.clone(),
+            branch_id: attempt.branch_id.clone(),
+        })?
+        .attempts
+        .into_iter()
+        .find(|record| record.attempt.id == attempt.id)
+        .is_some_and(|record| {
+            record.occurrences.iter().any(|record| {
+                record
+                    .decision
+                    .as_ref()
+                    .is_some_and(|decision| decision.provenance == Some(Provenance::Edited))
+            })
+        })
+    } else {
+        false
+    };
     Ok(BranchControlView {
         graph,
         active_attempt,
         occurrence,
         decision,
+        after_divergence,
     })
 }
 
@@ -1373,7 +1399,7 @@ pub fn validate_runtime_input_contract(
             json!({"boundaryRuleId": rule.id}),
         ));
     };
-    if current_descriptor != &rule.descriptor {
+    if descriptor_contract(&rule.descriptor) != descriptor_contract(current_descriptor) {
         return Err(FailureServiceError::new(
             crate::failures::FailureErrorCode::SdkIncompatible,
             "The runtime input descriptor no longer matches the frozen boundary.",
@@ -1424,6 +1450,25 @@ pub fn validate_runtime_input_contract(
         ));
     }
     Ok(())
+}
+
+fn descriptor_contract(value: &Value) -> Value {
+    match value {
+        Value::Array(values) => Value::Array(values.iter().map(descriptor_contract).collect()),
+        Value::Object(values) => Value::Object(
+            values
+                .iter()
+                .filter(|(key, _)| {
+                    !matches!(
+                        key.as_str(),
+                        "pythonType" | "editable" | "required" | "hasDefault"
+                    )
+                })
+                .map(|(key, value)| (key.clone(), descriptor_contract(value)))
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
 }
 
 pub fn is_running_live_trace(db: &Db, trace_id: &str) -> Result<bool, FailureServiceError> {
@@ -1568,6 +1613,26 @@ pub fn resolve_breakpoint(
                 },
                 Some(Provenance::Recorded),
                 occurrence.recorded_value.clone(),
+            )
+        }
+        ControllerResolution::Live => {
+            if input.value.is_some() {
+                return Err(FailureServiceError::validation(
+                    "value",
+                    "must be omitted when resolution is live",
+                ));
+            }
+            (
+                if matches!(
+                    rule.boundary_kind,
+                    BoundaryKind::Input | BoundaryKind::Messages
+                ) {
+                    DecisionKind::Invoke
+                } else {
+                    DecisionKind::Return
+                },
+                Some(Provenance::Live),
+                occurrence.current_value.clone(),
             )
         }
         ControllerResolution::Edited => (
@@ -2115,7 +2180,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_message_contract_requires_exact_descriptor_shape_and_roles() {
+    fn runtime_message_contract_accepts_equivalent_descriptor_metadata() {
         let descriptor = json!({
             "schemaVersion": 1,
             "operationKind": "llm",
@@ -2125,6 +2190,19 @@ mod tests {
                 "kind": "sequence",
                 "jsonKind": "array",
                 "pythonType": "builtins.list"
+            }]
+        });
+        let frozen_descriptor = json!({
+            "schemaVersion": 1,
+            "operationKind": "llm",
+            "jsonKind": "object",
+            "parameters": [{
+                "name": "messages",
+                "kind": "sequence",
+                "required": true,
+                "hasDefault": false,
+                "editable": true,
+                "jsonKind": "array"
             }]
         });
         let recorded_value = json!({
@@ -2150,7 +2228,7 @@ mod tests {
             baseline_span_id: "0000000000000001".into(),
             baseline_event_id: None,
             recorded_value: recorded_value.clone(),
-            descriptor: descriptor.clone(),
+            descriptor: frozen_descriptor,
             recorded_digest: "a".repeat(64),
         };
         let edited = json!({
@@ -2164,6 +2242,15 @@ mod tests {
             ]
         });
         validate_runtime_input_contract(&rule, &edited, Some(&descriptor)).unwrap();
+
+        let mut wrong_descriptor = descriptor.clone();
+        wrong_descriptor["parameters"][0]["jsonKind"] = Value::String("object".into());
+        assert_eq!(
+            validate_runtime_input_contract(&rule, &edited, Some(&wrong_descriptor))
+                .unwrap_err()
+                .code,
+            crate::failures::FailureErrorCode::SdkIncompatible
+        );
 
         let mut wrong_role = edited.clone();
         wrong_role["messages"][0]["role"] = Value::String("system".into());
@@ -2259,6 +2346,127 @@ mod tests {
             error.code,
             crate::failures::FailureErrorCode::EvidenceCorrupt
         );
+    }
+
+    #[test]
+    fn experiment_control_reads_the_draft_sessions_waiting_occurrence() {
+        let db = Db::open_in_memory().unwrap();
+        let failure_id = db.seed_branch_failure_for_control_test();
+        let actor = MutationActor {
+            kind: ActorKind::DesktopUser,
+            label: "Desktop user".into(),
+        };
+        let session = db
+            .create_experiment_session_record(
+                CreateBranchInput {
+                    failure_id,
+                    parent_branch_id: None,
+                    title: "Inspect lookup".into(),
+                    hypothesis: "Changing the lookup should change the result".into(),
+                    change_summary: None,
+                    constants: json!({}),
+                    boundary_rules: vec![CreateBoundaryRuleInput {
+                        role: BoundaryRole::Selected,
+                        boundary_kind: BoundaryKind::Input,
+                        operation_kind: OperationKind::Tool,
+                        operation_name: "lookup".into(),
+                        operation_server: None,
+                        agent_scope: Some("planner".into()),
+                        sequence_index: 0,
+                        baseline_span_id: "0000000000000001".into(),
+                        baseline_event_id: None,
+                        recorded_value: json!({"topic":"recorded"}),
+                        descriptor: json!({
+                            "schemaVersion": 1,
+                            "operationKind": "tool",
+                            "jsonKind": "object",
+                            "parameters": []
+                        }),
+                    }],
+                },
+                ExperimentSessionId::parse(generate_prefixed_id("experiment")).unwrap(),
+                "Changing the lookup should change the result".into(),
+                actor.clone(),
+            )
+            .unwrap();
+        let armed = arm_experiment_session(
+            &db,
+            ArmExperimentSessionInput {
+                session_id: session.id.clone(),
+            },
+            actor.clone(),
+        )
+        .unwrap()
+        .latest_attempt
+        .unwrap();
+        let trace_id = "a".repeat(32);
+        transition_attempt(
+            &db,
+            TransitionBranchAttemptInput {
+                attempt_id: armed.id.clone(),
+                expected_version: armed.version,
+                next_status: BranchAttemptStatus::Replaying,
+                bound_trace_id: Some(trace_id.clone()),
+                failure_code: None,
+                failure_message: None,
+            },
+            MutationActor {
+                kind: ActorKind::System,
+                label: "Control test".into(),
+            },
+        )
+        .unwrap();
+        let canonical_request = json!({
+            "request_id": "experiment_waiting",
+            "trace_id": trace_id,
+            "operation": {"kind": "tool", "name": "lookup"}
+        });
+        let claim = reserve_claim(
+            &db,
+            ReserveControlClaimInput {
+                attempt_id: armed.id.clone(),
+                request_id: "experiment_waiting".into(),
+                canonical_request: canonical_request.clone(),
+                expires_at: "2099-07-26T00:00:10.000Z".into(),
+            },
+            MutationActor {
+                kind: ActorKind::System,
+                label: "Control test".into(),
+            },
+        )
+        .unwrap();
+        let occurrence = register_occurrence(
+            &db,
+            RegisterOccurrenceInput {
+                claim_id: claim.id,
+                claim_token: claim.claim_token,
+                attempt_id: armed.id,
+                boundary_rule_id: session.branch.boundary_rules[0].id.clone(),
+                request_id: "experiment_waiting".into(),
+                canonical_request,
+                trace_id,
+                runtime_span_id: "0000000000000010".into(),
+                parent_runtime_span_id: None,
+                sequence_index: 0,
+                current_value: json!({"topic":"recorded"}),
+            },
+            MutationActor {
+                kind: ActorKind::System,
+                label: "Control test".into(),
+            },
+        )
+        .unwrap();
+
+        let view = get_experiment_control(
+            &db,
+            GetExperimentControlInput {
+                session_id: session.id,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(view.occurrence.unwrap().id, occurrence.id);
+        assert!(view.decision.is_none());
     }
 
     #[test]

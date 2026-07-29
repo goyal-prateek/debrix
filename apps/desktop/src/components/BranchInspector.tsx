@@ -9,11 +9,8 @@ import {
   type LineageId,
 } from "../lib/branchLineage";
 import {
-  boundaryLiveLabel,
   boundaryMoment,
   boundaryProvenanceLabel,
-  boundaryRecordedLabel,
-  messageSummary,
 } from "../lib/branchBoundaryUi";
 import type {
   BranchComparison,
@@ -26,6 +23,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
 import { BranchComparisonPanel } from "./BranchComparisonPanel";
+import { BoundaryValueComparison } from "./BoundaryValueComparison";
 
 type Props = {
   detail: {
@@ -52,10 +50,6 @@ function shortId(value: string): string {
   return value.length > 24
     ? `${value.slice(0, 12)}…${value.slice(-6)}`
     : value;
-}
-
-function pretty(value: unknown): string {
-  return JSON.stringify(value, null, 2);
 }
 
 export function BranchInspector({
@@ -360,82 +354,13 @@ export function BranchInspector({
           </StatusBanner>
         ) : null}
 
-        <section>
-          <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Selected boundary values
-          </h3>
-          <div className="mt-2 grid gap-2 lg:grid-cols-2">
-            <div className="min-w-0 rounded border border-border bg-inset p-3">
-              <div className="flex items-center gap-2">
-                <Badge tone="recorded">Recorded</Badge>
-                <span className="text-[10px] text-muted-foreground">
-                  {boundaryRecordedLabel(boundaryKind)}
-                </span>
-                {messageBoundary &&
-                messageSummary(selectedRule?.recordedValue) ? (
-                  <span className="text-[10px] text-muted-foreground">
-                    {messageSummary(selectedRule?.recordedValue)}
-                  </span>
-                ) : null}
-              </div>
-              <pre className="mt-2 max-h-52 overflow-auto font-mono text-[11px] leading-5 text-fg">
-                {pretty(selectedRule?.recordedValue ?? null)}
-              </pre>
-            </div>
-            <div className="min-w-0 rounded border border-border bg-inset p-3">
-              <div className="flex items-center gap-2">
-                <Badge
-                  tone={
-                    decision?.provenance === "edited"
-                      ? "edited"
-                      : decision?.provenance === "recorded"
-                        ? "recorded"
-                        : "neutral"
-                  }
-                >
-                  {decision?.provenance
-                    ? boundaryProvenanceLabel(
-                        boundaryKind,
-                        decision.provenance,
-                      )
-                    : "Unresolved"}
-                </Badge>
-                {decision ? (
-                  <Badge tone="live">
-                    {boundaryLiveLabel(boundaryKind)}
-                  </Badge>
-                ) : null}
-              </div>
-              <pre className="mt-2 max-h-52 overflow-auto font-mono text-[11px] leading-5 text-fg">
-                {decision
-                  ? pretty(decision.payload)
-                  : messageBoundary
-                    ? "No message decision has been recorded."
-                    : modelOutputBoundary
-                      ? "No model-output decision has been recorded."
-                      : inputBoundary
-                        ? "No input decision has been recorded."
-                        : "No selected-boundary decision has been recorded."}
-              </pre>
-              {inputBoundary || messageBoundary ? (
-                <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-                  {messageBoundary ? "Message descriptor" : "Parameter descriptor"} ·{" "}
-                  <span className="font-mono text-fg">
-                    {messageBoundary
-                      ? "role-locked list"
-                      : `${
-                          Array.isArray(selectedRule?.descriptor.parameters)
-                            ? selectedRule.descriptor.parameters.length
-                            : 0
-                        } parameters`}{" "}
-                    · JSON{" "}
-                    {String(selectedRule?.descriptor.jsonKind ?? "object")}
-                  </span>
-                </p>
-              ) : null}
-            </div>
-          </div>
-        </section>
+        {selectedRule ? (
+          <BoundaryValueComparison
+            boundaryKind={boundaryKind}
+            rule={selectedRule}
+            decision={decision}
+          />
+        ) : null}
 
         <section>
           <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">

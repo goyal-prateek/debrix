@@ -15,6 +15,14 @@ export const VERIFICATION_STEPS = [
   "Record verdict and evidence",
 ] as const;
 
+export function parseJsonScalarInput(value: string): unknown {
+  const trimmed = value.trim();
+  const normalized = trimmed
+    .replace(/^[“”]/, '"')
+    .replace(/[“”]$/, '"');
+  return JSON.parse(normalized);
+}
+
 export function isActiveVerification(
   attempt: VerificationAttempt | null,
 ): boolean {
@@ -22,6 +30,18 @@ export function isActiveVerification(
     attempt?.status === "armed" ||
     attempt?.status === "bound" ||
     attempt?.status === "awaiting_result"
+  );
+}
+
+export function isCurrentVerificationLaunch(
+  launch: VerificationLaunch | null,
+  attempt: VerificationAttempt | null,
+): boolean {
+  return Boolean(
+    launch &&
+      attempt &&
+      launch.attempt.id === attempt.id &&
+      isActiveVerification(attempt),
   );
 }
 

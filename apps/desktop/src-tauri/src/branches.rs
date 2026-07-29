@@ -497,6 +497,7 @@ impl DecisionKind {
 #[serde(rename_all = "snake_case")]
 pub enum ControllerResolution {
     Recorded,
+    Live,
     Edited,
     Cancel,
 }
@@ -767,6 +768,7 @@ pub struct BranchControlView {
     pub active_attempt: Option<BranchAttempt>,
     pub occurrence: Option<BreakpointOccurrence>,
     pub decision: Option<BranchDecision>,
+    pub after_divergence: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

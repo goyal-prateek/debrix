@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { GitBranch, RefreshCw } from "lucide-react";
+import {
+  GitBranch,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ORIGINAL_LINEAGE_ID,
@@ -53,8 +58,9 @@ export function FailureBranches({
 }: Props) {
   const failureId = detail.failure.id;
   const [containerRef, width] = useElementWidth<HTMLDivElement>();
-  const compact = width > 0 && width < 780;
+  const compact = width > 0 && width < 1120;
   const [pane, setPane] = useState<"lineage" | "details">("lineage");
+  const [lineageCollapsed, setLineageCollapsed] = useState(false);
   const [view, setView] = useState<BranchControlView | null>(null);
   const [selectedId, setSelectedId] = useState<LineageId>(
     ORIGINAL_LINEAGE_ID,
@@ -190,9 +196,9 @@ export function FailureBranches({
     workspaceLoading,
   ]);
 
-  const select = (id: LineageId) => {
+  const select = (id: LineageId, hasChildren: boolean) => {
     setSelectedId(id);
-    if (compact) setPane("details");
+    if (compact && !hasChildren) setPane("details");
   };
 
   const branchFrom = (
@@ -260,23 +266,40 @@ export function FailureBranches({
               history.
             </p>
           </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={refreshing}
-            onClick={() => void refresh(true)}
-          >
-            <RefreshCw
-              size={14}
-              className={
-                refreshing
-                  ? "animate-spin motion-reduce:animate-none"
-                  : ""
-              }
-              aria-hidden
-            />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!compact && view ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={lineageCollapsed}
+                onClick={() => setLineageCollapsed((value) => !value)}
+              >
+                {lineageCollapsed ? (
+                  <PanelLeftOpen size={14} aria-hidden />
+                ) : (
+                  <PanelLeftClose size={14} aria-hidden />
+                )}
+                {lineageCollapsed ? "Show lineage" : "Hide lineage"}
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={refreshing}
+              onClick={() => void refresh(true)}
+            >
+              <RefreshCw
+                size={14}
+                className={
+                  refreshing
+                    ? "animate-spin motion-reduce:animate-none"
+                    : ""
+                }
+                aria-hidden
+              />
+              Refresh
+            </Button>
+          </div>
         </header>
 
         {error ? (
@@ -332,10 +355,12 @@ export function FailureBranches({
             className={
               compact
                 ? "min-h-[28rem]"
-                : "grid min-h-[34rem] grid-cols-[minmax(26rem,1.15fr)_minmax(22rem,0.85fr)] gap-3"
+                : lineageCollapsed
+                  ? "min-h-[34rem]"
+                  : "grid min-h-[34rem] grid-cols-[minmax(26rem,1.15fr)_minmax(22rem,0.85fr)] gap-3"
             }
           >
-            {!compact || pane === "lineage" ? (
+            {(compact ? pane === "lineage" : !lineageCollapsed) ? (
               <BranchLineageTree
                 graph={view.graph}
                 selectedId={selectedId}

@@ -1,0 +1,313 @@
+---
+import Cta from '@/components/landing/Cta.astro'
+import { guidePath, guides, type GuideSummary } from '@/config/guides'
+import BaseLayout from '@/layouts/BaseLayout.astro'
+import {
+  breadcrumbJsonLd,
+  faqJsonLd,
+  organizationJsonLd,
+  techArticleJsonLd,
+  webPageJsonLd,
+  websiteJsonLd,
+} from '@/lib/seo'
+
+interface SectionLink {
+  id: string
+  label: string
+}
+
+interface FaqItem {
+  question: string
+  answer: string
+}
+
+interface Props {
+  title: string
+  description: string
+  eyebrow: string
+  intro: string
+  pathname: string
+  sections: SectionLink[]
+  faqItems: FaqItem[]
+  currentSlug: GuideSummary['slug']
+}
+
+const {
+  title,
+  description,
+  eyebrow,
+  intro,
+  pathname,
+  sections,
+  faqItems,
+  currentSlug,
+} = Astro.props
+
+const relatedGuides = guides.filter((guide) => guide.slug !== currentSlug)
+const breadcrumbs = [
+  { name: 'Debrix', pathname: '/' },
+  { name: 'AI agent debugging guides', pathname: '/guides' },
+  { name: title, pathname },
+]
+---
+
+<BaseLayout
+  title={title}
+  description={description}
+  type="article"
+  jsonLd={[
+    organizationJsonLd(),
+    websiteJsonLd(),
+    webPageJsonLd({ name: title, description, pathname }),
+    techArticleJsonLd({ headline: title, description, pathname }),
+    breadcrumbJsonLd(breadcrumbs),
+    faqJsonLd(faqItems),
+  ]}
+>
+  <article>
+    <header class="border-b border-border">
+      <div class="mx-auto max-w-6xl px-6 py-16 sm:py-20">
+        <nav aria-label="Breadcrumb">
+          <ol class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <li><a class="transition-colors hover:text-foreground" href="/">Debrix</a></li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <a class="transition-colors hover:text-foreground" href="/guides">Guides</a>
+            </li>
+          </ol>
+        </nav>
+        <p class="mt-10 font-mono text-xs tracking-wide text-verify uppercase">
+          {eyebrow}
+        </p>
+        <h1
+          class="mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.035em] text-balance sm:text-5xl"
+        >
+          {title}
+        </h1>
+        <p class="mt-6 max-w-3xl text-lg leading-relaxed text-muted-foreground text-pretty">
+          {intro}
+        </p>
+      </div>
+    </header>
+
+    <div
+      class="mx-auto grid max-w-6xl gap-12 px-6 py-16 lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-16 lg:py-20"
+    >
+      <aside
+        class="rounded-md border border-border bg-muted/35 p-5 lg:sticky lg:top-24 lg:order-2"
+      >
+        <nav aria-label="On this page">
+          <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+            On this page
+          </p>
+          <ol class="mt-4 space-y-3">
+            {
+              sections.map((section) => (
+                <li>
+                  <a
+                    class="block text-sm leading-snug text-muted-foreground transition-colors hover:text-foreground"
+                    href={`#${section.id}`}
+                  >
+                    {section.label}
+                  </a>
+                </li>
+              ))
+            }
+          </ol>
+        </nav>
+      </aside>
+
+      <div class="guide-content min-w-0 lg:order-1">
+        <slot />
+      </div>
+    </div>
+
+    <section class="border-y border-border bg-muted/25">
+      <div class="mx-auto max-w-6xl px-6 py-16 sm:py-20">
+        <div class="max-w-2xl">
+          <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+            FAQ
+          </p>
+          <h2 class="mt-3 font-display text-3xl font-semibold tracking-tight text-balance">
+            Common questions
+          </h2>
+        </div>
+        <div class="mt-10 max-w-3xl divide-y divide-border border-y border-border">
+          {
+            faqItems.map((item) => (
+              <details class="group py-5">
+                <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 text-base font-medium">
+                  {item.question}
+                  <span
+                    class="text-xl leading-none text-muted-foreground transition-transform group-open:rotate-45"
+                    aria-hidden="true"
+                  >
+                    +
+                  </span>
+                </summary>
+                <p class="max-w-2xl pb-2 pr-10 text-sm leading-relaxed text-muted-foreground">
+                  {item.answer}
+                </p>
+              </details>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+  </article>
+
+  <section class="border-b border-border">
+    <div class="mx-auto max-w-6xl px-6 py-16 sm:py-20">
+      <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+        Continue debugging
+      </p>
+      <div class="mt-6 grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2">
+        {
+          relatedGuides.map((guide) => (
+            <a
+              href={guidePath(guide)}
+              class="group bg-background p-6 transition-colors hover:bg-muted/60"
+            >
+              <p class="font-mono text-xs tracking-wide text-verify uppercase">
+                {guide.eyebrow}
+              </p>
+              <h2 class="mt-3 font-display text-xl font-semibold tracking-tight">
+                {guide.title}
+              </h2>
+              <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+                {guide.description}
+              </p>
+              <span class="mt-5 inline-flex text-sm font-medium underline decoration-border underline-offset-4 group-hover:decoration-verify">
+                Read the guide
+              </span>
+            </a>
+          ))
+        }
+        <a
+          href="/guides"
+          class="group bg-background p-6 transition-colors hover:bg-muted/60"
+        >
+          <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+            Guide index
+          </p>
+          <h2 class="mt-3 font-display text-xl font-semibold tracking-tight">
+            All AI agent debugging guides
+          </h2>
+          <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+            Browse practical guides for tracing failures, testing controlled changes, and verifying fixes.
+          </p>
+          <span class="mt-5 inline-flex text-sm font-medium underline decoration-border underline-offset-4 group-hover:decoration-verify">
+            Browse guides
+          </span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <Cta />
+</BaseLayout>
+
+<style is:global>
+  .guide-content section {
+    scroll-margin-top: 6rem;
+  }
+
+  .guide-content section + section {
+    margin-top: 4rem;
+    padding-top: 4rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .guide-content h2 {
+    font-family: var(--font-display);
+    font-size: clamp(1.75rem, 3vw, 2.25rem);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
+
+  .guide-content h3 {
+    margin-top: 2rem;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .guide-content p,
+  .guide-content li {
+    font-size: 1rem;
+    line-height: 1.75;
+    color: var(--muted-foreground);
+  }
+
+  .guide-content h2 + p,
+  .guide-content h3 + p,
+  .guide-content p + p,
+  .guide-content p + ul,
+  .guide-content p + ol,
+  .guide-content ul + p,
+  .guide-content ol + p {
+    margin-top: 1rem;
+  }
+
+  .guide-content ul,
+  .guide-content ol {
+    margin-top: 1rem;
+    padding-left: 1.25rem;
+  }
+
+  .guide-content ul {
+    list-style: disc;
+  }
+
+  .guide-content ol {
+    list-style: decimal;
+  }
+
+  .guide-content li + li {
+    margin-top: 0.5rem;
+  }
+
+  .guide-content strong {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .guide-content code {
+    border-radius: calc(var(--radius) * 0.6);
+    background: var(--muted);
+    padding: 0.125rem 0.375rem;
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+
+  .guide-content pre {
+    margin-top: 1.25rem;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--muted);
+    padding: 1.25rem;
+  }
+
+  .guide-content pre code {
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+    font-size: 0.8125rem;
+    line-height: 1.75;
+  }
+
+  .guide-content .guide-callout {
+    margin-top: 1.5rem;
+    border-left: 3px solid var(--verify);
+    background: color-mix(in oklab, var(--verify) 8%, transparent);
+    padding: 1rem 1.25rem;
+  }
+
+  .guide-content .guide-callout p {
+    color: var(--foreground);
+  }
+</style>

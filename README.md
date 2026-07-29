@@ -17,7 +17,7 @@ This repo is the private app/examples tree. In the multi-root workspace it sits 
 apps/desktop/          Tauri + React desktop app (OTLP :17418, MCP :17419)
 apps/landing/          Marketing site (Astro + Vue)
 packages/ports.json    Canonical default listen ports (desktop source of truth)
-examples/basic-agent/  Demo agent (path-depends on sibling debrix-sdk)
+examples/real-agent-demo/  Three full Failure → experiment → verified-fix demos
 ```
 
 Product specs live in [Notion](https://app.notion.com/p/Debrix-3a33f7be0f4d808bad14f306c464bf5f) — see `AGENTS.md` for the structure map.
@@ -66,7 +66,10 @@ Details: Notion → Engineering → APIs → IDE MCP Setup (see `AGENTS.md`).
 From the workspace root (sibling SDK checked out):
 
 ```bash
-cd debrix-app/examples/basic-agent && uv sync && uv run python fail_run.py
+cd debrix-app/examples/real-agent-demo
+uv sync --group dev
+# Configure the ignored .env as documented in the example README.
+uv run debrix-real-demo run travel
 ```
 
 In Debrix, open **Traces** (⌘2), promote the run, then reopen it from
@@ -79,6 +82,12 @@ change, create a one-time no-override launch, record the matching outcome,
 generate a durable regression, and rerun it entirely through MCP. Debrix
 returns launch bindings; the user or coding agent still invokes the existing
 project command.
+
+The complete showcase lives in
+[`examples/real-agent-demo`](./examples/real-agent-demo/README.md). It includes
+travel, incident-triage, and support agents with real pinned OpenRouter calls,
+deterministic local tools, nested subagents, single-variable experiments,
+live source patches, no-override verification, and scripted MCP rehearsals.
 
 ### Python SDK
 

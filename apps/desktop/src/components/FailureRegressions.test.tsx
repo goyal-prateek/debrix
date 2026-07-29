@@ -99,4 +99,29 @@ describe("FailureRegressions", () => {
     );
     expect(html).not.toContain("Generate regression recipe");
   });
+
+  it("prefills an optional recipe from the verified flow", () => {
+    const html = renderToStaticMarkup(
+      <FailureRegressions
+        fixedProof={fixedProof}
+        regressions={[]}
+        activeVerification={false}
+        defaults={{
+          name: "duplicate_charge_auto_refund",
+          instructions:
+            "Run the support scenario and require auto_refund.",
+          entrypointRef: "uv run debrix-real-demo run support",
+        }}
+        onChanged={async () => undefined}
+        onStarted={async () => undefined}
+      />,
+    );
+    expect(html).toContain('value="duplicate_charge_auto_refund"');
+    expect(html).toContain(
+      "Run the support scenario and require auto_refund.",
+    );
+    expect(html).toContain(
+      'value="uv run debrix-real-demo run support"',
+    );
+  });
 });

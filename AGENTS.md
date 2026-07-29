@@ -174,7 +174,7 @@ artifacts, third-party agents only need:
 
 ### Do not leak into public repos / skills
 
-- Private paths: `examples/basic-agent/…`, `apps/desktop/…`, Notion Knowledge Base URLs/content
+- Private paths: `examples/real-agent-demo/…`, `apps/desktop/…`, Notion Knowledge Base URLs/content
 - Storage: SQLite / DuckDB / blob dirs / `settings.json` paths / Application Support layouts
 - Wire protocol internals beyond what the **public SDK README** already documents
   (prefer “call `force_flush()`” over gzip/`blob_ref`/`POST /v1/payloads` detail)
@@ -204,6 +204,36 @@ artifacts, third-party agents only need:
 - Demo agents under `examples/` are for local/dev; they are not a public API.
 
 ## Decision log
+
+### 2026-07-28 — Landing SEO uses one category page and a focused guide cluster
+
+**Context:** The homepage is newly indexed for “AI agent debugger,” but the
+site exposed only `/` and `/about`. Creating a second category page would
+compete with the homepage, while narrower tool-call and replay/tracing searches
+need useful, crawlable explanations. A dedicated early-access destination is
+also useful for branded discovery and conversion.
+
+**Decision:** Keep `/` as the only “AI agent debugger” category page. Add a
+static `/guides` hub, separate tool-call and replay/tracing guides, and an
+indexable `/early-access` page. Every route must carry unique metadata,
+canonical and social tags, appropriate JSON-LD, sitemap coverage, and
+server-rendered content; generated SEO contracts run in CI and the tag-only
+release workflow. Keep early access a branded conversion page rather than a
+generic keyword target. Defer LangGraph and OpenAI guide pages until native
+public adapters and documentation ship, then publish separate framework pages
+instead of implying integrations through generic manual instrumentation.
+
+### 2026-07-27 — Traces no longer starts standalone replay
+
+**Context:** Guided Failure experiments now own the debugging workflow and use
+recorded prefix execution internally to reach selected breakpoints. A separate
+Replay action on an arbitrary trace duplicated that workflow and made it
+unclear whether the engineer should create a Failure or start replay.
+
+**Decision:** Remove the standalone Replay launcher from Traces. Preserve the
+replay engine, historical replay provenance, active-session visibility, and
+Failure-owned reproduction/experiment behavior because controlled execution
+still depends on them.
 
 ### 2026-07-26 — FW v2.1 uses guided multi-breakpoint experiment sessions
 

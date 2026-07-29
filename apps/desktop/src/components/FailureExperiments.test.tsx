@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { FailureDetail } from "../lib/types";
-import { FailureExperiments } from "./FailureExperiments";
+import {
+  FailureExperiments,
+  preferredExperimentSession,
+} from "./FailureExperiments";
 
 const detail = {
   failure: {
@@ -60,6 +63,7 @@ function renderExperiments(initialSection: "baseline" | "setup") {
       onReplayStateChanged={async () => undefined}
       onOpenTrace={() => undefined}
       onOpenFailure={() => undefined}
+      onOpenVerification={() => undefined}
       onReload={async () => detail}
     />,
   );
@@ -72,32 +76,52 @@ function buttonTag(html: string, id: string): string {
 }
 
 describe("FailureExperiments", () => {
-  it("marks Re-run unchanged as open when baseline history is active", () => {
+  it("keeps cancelled sessions in history when a saved result exists", () => {
+    const selected = preferredExperimentSession([
+      { status: "cancelled" },
+      { status: "promoted" },
+    ]);
+
+    expect(selected?.status).toBe("promoted");
+  });
+
+  it("keeps an active session ahead of saved history", () => {
+    const selected = preferredExperimentSession([
+      { status: "promoted" },
+      { status: "paused" },
+    ]);
+
+    expect(selected?.status).toBe("paused");
+  });
+
+  it("keeps baseline history secondary while it is open", () => {
     const html = renderExperiments("baseline");
     const baseline = buttonTag(html, "experiment-mode-baseline");
     const change = buttonTag(html, "experiment-mode-change");
 
     expect(baseline).toContain('aria-expanded="true"');
     expect(baseline).toContain('data-state="open"');
-    expect(baseline).toContain("bg-surface-active");
+    expect(html).toContain("Baseline runs");
     expect(change).toContain('aria-expanded="false"');
     expect(change).toContain('data-state="closed"');
-    expect(change).not.toContain("bg-surface-active");
+    expect(html).toContain("New experiment");
     expect(html).toContain('id="unchanged-runs-panel"');
   });
 
-  it("marks Try a change as open only while experiment setup is active", () => {
+  it("opens the compact new-experiment setup", () => {
     const html = renderExperiments("setup");
     const baseline = buttonTag(html, "experiment-mode-baseline");
     const change = buttonTag(html, "experiment-mode-change");
 
     expect(baseline).toContain('aria-expanded="false"');
     expect(baseline).toContain('data-state="closed"');
-    expect(baseline).not.toContain("bg-surface-active");
     expect(change).toContain('aria-expanded="true"');
     expect(change).toContain('data-state="open"');
-    expect(change).toContain("bg-surface-active");
     expect(html).toContain('id="experiment-setup-panel"');
+    expect(html).toContain("What do you expect?");
+    expect(html).toContain("Start experiment");
+    expect(html).not.toContain("Create experiment");
+    expect(html).not.toContain("Arm and run");
   });
 
   it("constrains setup tracks so long breakpoint JSON cannot widen the workspace", () => {

@@ -13,9 +13,15 @@ import {
   joinDebrixApiUrl,
 } from "@/lib/debrix-api";
 
-const props = defineProps<{
-  initialEmail?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    initialEmail?: string;
+    idPrefix?: string;
+  }>(),
+  {
+    idPrefix: "waitlist",
+  },
+);
 
 const emit = defineEmits<{
   success: [];
@@ -43,6 +49,12 @@ const WAITLIST_API_URL = joinDebrixApiUrl(
     DEFAULT_DEBRIX_API_BASE_URL,
   "waitlist",
 );
+const fieldIds = {
+  email: `${props.idPrefix}-email`,
+  building: `${props.idPrefix}-building`,
+  frameworkOther: `${props.idPrefix}-framework-other`,
+  debuggingPain: `${props.idPrefix}-pain`,
+};
 
 type WaitlistApiResponse = {
   ok?: boolean;
@@ -293,9 +305,9 @@ const stepTitle = computed(() => {
 
     <div v-show="step === 1" class="space-y-5">
       <div v-if="needsEmailStep">
-        <label :class="labelClass" for="waitlist-email">Work email</label>
+        <label :class="labelClass" :for="fieldIds.email">Work email</label>
         <input
-          id="waitlist-email"
+          :id="fieldIds.email"
           v-model="email"
           v-bind="emailAttrs"
           type="email"
@@ -315,11 +327,11 @@ const stepTitle = computed(() => {
       </div>
 
       <div>
-        <label :class="labelClass" for="waitlist-building">
+        <label :class="labelClass" :for="fieldIds.building">
           What are you building?
         </label>
         <input
-          id="waitlist-building"
+          :id="fieldIds.building"
           v-model="building"
           v-bind="buildingAttrs"
           type="text"
@@ -363,11 +375,11 @@ const stepTitle = computed(() => {
         </p>
 
         <div v-if="showOther" class="mt-3">
-          <label :class="labelClass" for="waitlist-framework-other">
+          <label :class="labelClass" :for="fieldIds.frameworkOther">
             Other framework
           </label>
           <input
-            id="waitlist-framework-other"
+            :id="fieldIds.frameworkOther"
             v-model="frameworkOther"
             v-bind="frameworkOtherAttrs"
             type="text"
@@ -394,11 +406,11 @@ const stepTitle = computed(() => {
 
     <div v-show="step === 2" class="space-y-5">
       <div>
-        <label :class="labelClass" for="waitlist-pain">
+        <label :class="labelClass" :for="fieldIds.debuggingPain">
           Biggest debugging pain today?
         </label>
         <textarea
-          id="waitlist-pain"
+          :id="fieldIds.debuggingPain"
           v-model="debuggingPain"
           v-bind="debuggingPainAttrs"
           name="debuggingPain"

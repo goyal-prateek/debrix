@@ -1,6 +1,9 @@
 import type {
   BranchBoundaryKind,
+  BranchBoundaryRule,
+  BranchOperationKind,
   BranchProvenance,
+  FailureEvidenceSpan,
 } from "./types";
 
 export function boundaryMoment(kind: BranchBoundaryKind): string {
@@ -54,6 +57,22 @@ export function boundaryProvenanceLabel(
   return label;
 }
 
+export function provenanceBadgeLabel(
+  provenance: BranchProvenance,
+): string {
+  return `${provenance[0].toUpperCase()}${provenance.slice(1)}`;
+}
+
+export function boundarySubjectLabel(kind: BranchBoundaryKind): string {
+  return {
+    input: "Input",
+    result: "Result",
+    error: "Error",
+    messages: "Provider messages",
+    model_output: "Model output",
+  }[kind];
+}
+
 export function boundaryLiveLabel(kind: BranchBoundaryKind): string {
   if (kind === "messages") return "Model output Live";
   return "Downstream Live";
@@ -63,6 +82,85 @@ export type EditableMessage = {
   role: string;
   fields: Record<string, unknown>;
 };
+
+export type ExecutionTimelineStep = {
+  spanId: string;
+  sequenceIndex: number;
+  operationName: string;
+  operationKind: BranchOperationKind;
+  agentScope: string | null;
+  isBreakpoint: boolean;
+  boundaryKind: BranchBoundaryKind | null;
+};
+
+function spanAttribute(
+  span: FailureEvidenceSpan,
+  key: string,
+): string | null {
+  return span.attributes.find((attribute) => attribute.key === key)?.value ?? null;
+}
+
+export function executionTimeline(
+  spans: FailureEvidenceSpan[],
+  rules: BranchBoundaryRule[],
+): ExecutionTimelineStep[] {
+  const spansById = new Map(spans.map((span) => [span.spanId, span]));
+  const agentScope = (span: FailureEvidenceSpan): string | null => {
+    let parentId = span.parentSpanId;
+    while (parentId) {
+      const parent = spansById.get(parentId);
+      if (!parent) return null;
+      if (parent.debrixKind === "agent") {
+        return spanAttribute(parent, "debrix.agent.name") ?? parent.name;
+      }
+      parentId = parent.parentSpanId;
+    }
+    return null;
+  };
+
+  return spans
+    .filter(
+      (span) =>
+        span.debrixKind === "llm" ||
+        span.debrixKind === "tool" ||
+        span.debrixKind === "mcp",
+    )
+    .flatMap((span) => {
+      const rawSequence = spanAttribute(
+        span,
+        "debrix.replay.sequence_index",
+      );
+      const sequenceIndex = rawSequence === null ? NaN : Number(rawSequence);
+      if (!Number.isInteger(sequenceIndex) || sequenceIndex < 0) return [];
+      const operationKind = span.debrixKind as BranchOperationKind;
+      const scope = agentScope(span);
+      const breakpoint =
+        rules.find(
+          (rule) =>
+            rule.role === "selected" &&
+            rule.sequenceIndex === sequenceIndex &&
+            rule.operationKind === operationKind &&
+            rule.operationName === span.name &&
+            rule.agentScope === scope,
+        ) ?? null;
+      return [
+        {
+          spanId: span.spanId,
+          sequenceIndex,
+          operationName: span.name,
+          operationKind,
+          agentScope: scope,
+          isBreakpoint: breakpoint !== null,
+          boundaryKind: breakpoint?.boundaryKind ?? null,
+        },
+      ];
+    })
+    .sort(
+      (left, right) =>
+        left.sequenceIndex - right.sequenceIndex ||
+        left.spanId.localeCompare(right.spanId),
+    );
+}
 
 export function editableMessages(value: unknown): EditableMessage[] | null {
   if (

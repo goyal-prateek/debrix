@@ -20,6 +20,7 @@ pnpm dev:landing
 pnpm build:landing
 pnpm preview:landing
 pnpm lint
+pnpm --filter debrix-landing check:seo
 ```
 
 Or from this directory after a root install:
@@ -29,7 +30,21 @@ pnpm dev
 pnpm build
 pnpm preview
 pnpm lint
+pnpm check:seo
 ```
+
+`check:seo` runs after the static build and verifies the six public routes,
+unique metadata, canonicals, index directives, social tags, JSON-LD, sitemap
+coverage, internal links, heading count, and duplicate IDs.
+
+## Public routes
+
+- `/` — Interactive AI Agent Debugger
+- `/guides` — AI agent debugging guide index
+- `/guides/debug-ai-agent-tool-calls`
+- `/guides/ai-agent-replay-and-tracing`
+- `/early-access` — branded early-access information and inline waitlist
+- `/about`
 
 ## Waitlist
 
@@ -66,4 +81,5 @@ the matching apex path.
 ## Config
 
 Update `astro.config.mjs` (`site`) and `src/config/site.ts` before production.
-Messaging constants live in `src/config/messaging.ts`.
+Messaging constants live in `src/config/messaging.ts`; guide summaries live in
+`src/config/guides.ts`.

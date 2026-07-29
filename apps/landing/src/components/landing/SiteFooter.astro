@@ -1,51 +1,107 @@
 ---
+import { guidePath, guides } from '@/config/guides'
 import { siteConfig } from '@/config/site'
 ---
 
 <footer class="border-t border-border">
   <div
-    class="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-10 sm:flex-row sm:items-center sm:justify-between"
+    class="mx-auto grid max-w-6xl gap-10 px-6 py-12 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr]"
   >
     <div>
       <p class="font-display text-sm font-semibold tracking-tight text-foreground">
         {siteConfig.name}
       </p>
-      <p class="mt-2 text-sm text-muted-foreground">
+      <p class="mt-2 max-w-xs text-sm leading-relaxed text-muted-foreground">
         Interactive debugger for AI agents
       </p>
-    </div>
-    <div class="flex flex-wrap gap-x-6 gap-y-2">
       <a
-        href={siteConfig.links.githubPlugin}
-        class="text-sm text-muted-foreground transition-colors duration-200 hover:text-foreground"
-        rel="noopener noreferrer"
-        target="_blank"
+        href="/early-access"
+        class="mt-4 inline-flex text-sm font-medium underline decoration-border underline-offset-4 transition-colors hover:decoration-verify"
       >
-        Skills
-      </a>
-      <a
-        href={siteConfig.links.githubSdk}
-        class="text-sm text-muted-foreground transition-colors duration-200 hover:text-foreground"
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        SDK
-      </a>
-      <a
-        href={siteConfig.links.twitter}
-        class="text-sm text-muted-foreground transition-colors duration-200 hover:text-foreground"
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        X
-      </a>
-      <a
-        href="/about"
-        class="text-sm text-muted-foreground transition-colors duration-200 hover:text-foreground"
-      >
-        About
+        Join early access
       </a>
     </div>
+    <nav aria-label="Product">
+      <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+        Product
+      </p>
+      <ul class="mt-4 space-y-3">
+        <li>
+          <a class="text-sm text-muted-foreground transition-colors hover:text-foreground" href="/#loop">
+            How it works
+          </a>
+        </li>
+        <li>
+          <a class="text-sm text-muted-foreground transition-colors hover:text-foreground" href="/#builders">
+            For builders
+          </a>
+        </li>
+        <li>
+          <a class="text-sm text-muted-foreground transition-colors hover:text-foreground" href="/#faq">
+            FAQ
+          </a>
+        </li>
+        <li>
+          <a class="text-sm text-muted-foreground transition-colors hover:text-foreground" href="/about">
+            About
+          </a>
+        </li>
+      </ul>
+    </nav>
+    <nav aria-label="Resources">
+      <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+        Resources
+      </p>
+      <ul class="mt-4 space-y-3">
+        <li>
+          <a class="text-sm text-muted-foreground transition-colors hover:text-foreground" href="/guides">
+            Debugging guides
+          </a>
+        </li>
+        {
+          guides.map((guide) => (
+            <li>
+              <a
+                class="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                href={guidePath(guide)}
+              >
+                {guide.eyebrow}
+              </a>
+            </li>
+          ))
+        }
+        <li>
+          <a
+            href={siteConfig.links.githubSdk}
+            class="text-sm text-muted-foreground transition-colors hover:text-foreground"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Python SDK
+          </a>
+        </li>
+        <li>
+          <a
+            href={siteConfig.links.githubPlugin}
+            class="text-sm text-muted-foreground transition-colors hover:text-foreground"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            IDE skills and MCP
+          </a>
+        </li>
+        <li>
+          <a
+            href={siteConfig.links.twitter}
+            class="text-sm text-muted-foreground transition-colors hover:text-foreground"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            X
+          </a>
+        </li>
+      </ul>
+    </nav>
   </div>
   <div class="border-t border-border">
     <p class="mx-auto max-w-6xl px-6 py-4 text-xs text-muted-foreground">

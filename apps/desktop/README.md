@@ -20,7 +20,8 @@ that invocation. Traces remains the standalone run inbox and promotion source.
 Tool Mocks, Connections, Appearance, and Data & Capture remain independent
 workspaces.
 
-See Notion → Engineering → APIs → OTLP Contract (root `AGENTS.md`) and [examples/basic-agent](../../examples/basic-agent/).
+See Notion → Engineering → APIs → OTLP Contract (root `AGENTS.md`) and
+[examples/real-agent-demo](../../examples/real-agent-demo/).
 
 ## Prerequisites
 

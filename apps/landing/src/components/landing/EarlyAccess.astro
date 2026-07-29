@@ -13,14 +13,20 @@ import { messaging } from '@/config/messaging'
         {messaging.offer}
       </p>
       <p class="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">
-        There’s no public desktop download yet. Join the waitlist and we’ll
-        reach out as we open the next onboarding batch.
+        Learn who early access is for, what is available today, and how the
+        invite-only macOS app works with the public Python SDK and IDE skills.
       </p>
       <p class="mt-4 font-mono text-xs tracking-wide text-verify uppercase">
         {messaging.offerShort}
       </p>
-      <div class="mt-8">
+      <div class="mt-8 flex flex-wrap items-center gap-4">
         <WaitlistOpenButton client:visible label={messaging.ctaLabel} />
+        <a
+          href="/early-access"
+          class="inline-flex min-h-11 items-center text-sm font-medium underline decoration-border underline-offset-4 transition-colors hover:decoration-verify"
+        >
+          Explore early access
+        </a>
       </div>
     </div>
   </div>

@@ -32,6 +32,7 @@ type Props = {
   fixedProof: FixedProof | null;
   regressions: FailureRegressionDetail[];
   activeVerification: boolean;
+  defaults?: Partial<Draft>;
   disabled?: boolean;
   onChanged: () => Promise<void>;
   onStarted: (launch: RegressionLaunch) => Promise<void>;
@@ -70,12 +71,12 @@ function formatDate(value: string): string {
   return Number.isNaN(date.valueOf()) ? value : date.toLocaleString();
 }
 
-function emptyDraft(): Draft {
+function emptyDraft(defaults: Partial<Draft> = {}): Draft {
   return {
-    name: "",
-    instructions: "",
-    entrypointRef: "",
-    executionOwner: "coding_agent",
+    name: defaults.name ?? "",
+    instructions: defaults.instructions ?? "",
+    entrypointRef: defaults.entrypointRef ?? "",
+    executionOwner: defaults.executionOwner ?? "coding_agent",
   };
 }
 
@@ -141,11 +142,14 @@ export function FailureRegressions({
   fixedProof,
   regressions,
   activeVerification,
+  defaults,
   disabled = false,
   onChanged,
   onStarted,
 }: Props) {
-  const [createDraft, setCreateDraft] = useState<Draft>(emptyDraft);
+  const [createDraft, setCreateDraft] = useState<Draft>(() =>
+    emptyDraft(defaults),
+  );
   const [editingId, setEditingId] = useState<RegressionId | null>(null);
   const [editDraft, setEditDraft] = useState<Draft>(emptyDraft);
   const [archiveConfirmId, setArchiveConfirmId] = useState<RegressionId | null>(
@@ -167,12 +171,18 @@ export function FailureRegressions({
   );
 
   useEffect(() => {
-    setCreateDraft(emptyDraft());
+    setCreateDraft(emptyDraft(defaults));
     setEditingId(null);
     setEditDraft(emptyDraft());
     setArchiveConfirmId(null);
     setMessage("");
-  }, [fixedProof?.id]);
+  }, [
+    defaults?.entrypointRef,
+    defaults?.executionOwner,
+    defaults?.instructions,
+    defaults?.name,
+    fixedProof?.id,
+  ]);
 
   const run = async (key: string, operation: () => Promise<void>) => {
     setBusyKey(key);
@@ -337,12 +347,13 @@ export function FailureRegressions({
                 maxLength={500}
                 disabled={disabled || Boolean(busyKey)}
                 placeholder="Destination list remains populated"
-                onChange={(event) =>
+                onChange={(event) => {
+                  const { value } = event.currentTarget;
                   setCreateDraft((current) => ({
                     ...current,
-                    name: event.currentTarget.value,
+                    name: value,
                   }))
-                }
+                }}
               />
             </label>
             <label className="sm:col-span-2">
@@ -355,12 +366,13 @@ export function FailureRegressions({
                 maxLength={50_000}
                 disabled={disabled || Boolean(busyKey)}
                 placeholder="Describe how the user or coding agent invokes the scenario and observes its outcome."
-                onChange={(event) =>
+                onChange={(event) => {
+                  const { value } = event.currentTarget;
                   setCreateDraft((current) => ({
                     ...current,
-                    instructions: event.currentTarget.value,
+                    instructions: value,
                   }))
-                }
+                }}
               />
             </label>
             <label>
@@ -376,12 +388,13 @@ export function FailureRegressions({
                 maxLength={2_000}
                 disabled={disabled || Boolean(busyKey)}
                 placeholder="tests/regression/destinations"
-                onChange={(event) =>
+                onChange={(event) => {
+                  const { value } = event.currentTarget;
                   setCreateDraft((current) => ({
                     ...current,
-                    entrypointRef: event.currentTarget.value,
+                    entrypointRef: value,
                   }))
-                }
+                }}
               />
             </label>
             <label>
@@ -392,13 +405,14 @@ export function FailureRegressions({
                 className={inputClass}
                 value={createDraft.executionOwner}
                 disabled={disabled || Boolean(busyKey)}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const executionOwner = event.currentTarget
+                    .value as ExternalExecutionOwner;
                   setCreateDraft((current) => ({
                     ...current,
-                    executionOwner: event.currentTarget
-                      .value as ExternalExecutionOwner,
+                    executionOwner,
                   }))
-                }
+                }}
               >
                 <option value="coding_agent">Coding agent</option>
                 <option value="user">User</option>
@@ -537,12 +551,13 @@ export function FailureRegressions({
                           value={editDraft.name}
                           maxLength={500}
                           disabled={disabled || Boolean(busyKey)}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            const { value } = event.currentTarget;
                             setEditDraft((current) => ({
                               ...current,
-                              name: event.currentTarget.value,
+                              name: value,
                             }))
-                          }
+                          }}
                         />
                       </label>
                       <label className="sm:col-span-2">
@@ -554,12 +569,13 @@ export function FailureRegressions({
                           value={editDraft.instructions}
                           maxLength={50_000}
                           disabled={disabled || Boolean(busyKey)}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            const { value } = event.currentTarget;
                             setEditDraft((current) => ({
                               ...current,
-                              instructions: event.currentTarget.value,
+                              instructions: value,
                             }))
-                          }
+                          }}
                         />
                       </label>
                       <label>
@@ -574,12 +590,13 @@ export function FailureRegressions({
                           value={editDraft.entrypointRef}
                           maxLength={2_000}
                           disabled={disabled || Boolean(busyKey)}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            const { value } = event.currentTarget;
                             setEditDraft((current) => ({
                               ...current,
-                              entrypointRef: event.currentTarget.value,
+                              entrypointRef: value,
                             }))
-                          }
+                          }}
                         />
                       </label>
                       <label>
@@ -590,13 +607,14 @@ export function FailureRegressions({
                           className={inputClass}
                           value={editDraft.executionOwner}
                           disabled={disabled || Boolean(busyKey)}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            const executionOwner = event.currentTarget
+                              .value as ExternalExecutionOwner;
                             setEditDraft((current) => ({
                               ...current,
-                              executionOwner: event.currentTarget
-                                .value as ExternalExecutionOwner,
+                              executionOwner,
                             }))
-                          }
+                          }}
                         >
                           <option value="coding_agent">Coding agent</option>
                           <option value="user">User</option>

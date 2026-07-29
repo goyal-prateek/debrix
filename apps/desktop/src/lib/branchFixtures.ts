@@ -257,6 +257,7 @@ export const BRANCH_GRAPH_FIXTURE: BranchGraph = {
 
 export const BRANCH_WAITING_FIXTURE: BranchControlView = {
   graph: BRANCH_GRAPH_FIXTURE,
+  afterDivergence: false,
   activeAttempt: {
     id: "branch_attempt_01arz3ndektsv4rrffq69g5fac",
     branchId: BRANCH_LLM_FIXTURE.id,

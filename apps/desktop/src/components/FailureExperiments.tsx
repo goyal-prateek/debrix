@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-  CheckCircle2,
   ChevronDown,
+  ExternalLink,
   FlaskConical,
   GitBranch,
   Play,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FailureExperimentSection } from "../app/router";
+import { executionTimeline } from "../lib/branchBoundaryUi";
 import {
   coerceFailureServiceError,
   presentFailureError,
@@ -34,10 +35,11 @@ import type {
 } from "../lib/types";
 import { BreakpointWorkspace } from "./BreakpointWorkspace";
 import { FailureBranches } from "./FailureBranches";
+import { ExperimentBreakpointSummary } from "./ExperimentBreakpointSummary";
+import { ExperimentConclusion } from "./ExperimentConclusion";
 import { FailureReproductions } from "./FailureReproductions";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { cn } from "./ui/cn";
 import { StatusBanner } from "./ui/StatusBanner";
 
 type Props = {
@@ -49,6 +51,7 @@ type Props = {
   onReplayStateChanged: () => Promise<void>;
   onOpenTrace: (traceId: string, startedAtNs: number | null) => void;
   onOpenFailure: (failureId: FailureId) => void;
+  onOpenVerification: () => void;
   onReload: () => Promise<FailureDetail>;
 };
 
@@ -56,15 +59,6 @@ type Panel = "setup" | "baseline" | "branches" | null;
 
 const controlClass =
   "w-full rounded-md border border-input bg-control px-3 py-2 text-sm text-fg outline-none transition-colors focus:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
-
-function modeCardClass(active: boolean): string {
-  return cn(
-    "group min-h-28 cursor-pointer rounded-lg border p-4 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50",
-    active
-      ? "border-border-strong bg-surface-active"
-      : "border-border bg-bg hover:border-border-strong hover:bg-surface-hover",
-  );
-}
 
 function safeError(value: unknown): FailureErrorPresentation {
   const structured = coerceFailureServiceError(value);
@@ -119,6 +113,25 @@ function isRunning(session: ExperimentSession): boolean {
   );
 }
 
+export function preferredExperimentSession<
+  T extends Pick<ExperimentSession, "status">,
+>(sessions: T[]): T | null {
+  const visible = sessions.filter((session) => session.status !== "discarded");
+  return (
+    visible.find((session) =>
+      ["armed", "replaying", "paused", "running_live"].includes(
+        session.status,
+      ),
+    ) ??
+    visible.find((session) =>
+      ["draft", "completed", "failed"].includes(session.status),
+    ) ??
+    visible.find((session) => session.status !== "cancelled") ??
+    visible[0] ??
+    null
+  );
+}
+
 function breakpointLabel(candidate: BranchBoundaryCandidate): string {
   const kind = {
     input: "Input",
@@ -142,6 +155,7 @@ export function FailureExperiments({
   onReplayStateChanged,
   onOpenTrace,
   onOpenFailure,
+  onOpenVerification,
   onReload,
 }: Props) {
   const failureId = detail.failure.id;
@@ -171,17 +185,42 @@ export function FailureExperiments({
   const [customTitle, setCustomTitle] = useState("");
   const [constantsJson, setConstantsJson] = useState("{}");
   const [busy, setBusy] = useState(false);
+  const [armingSessionId, setArmingSessionId] = useState<string | null>(null);
+  const [promotingSessionId, setPromotingSessionId] = useState<string | null>(
+    null,
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<FailureErrorPresentation | null>(null);
+  const [sessionActionError, setSessionActionError] = useState<{
+    sessionId: string;
+    error: FailureErrorPresentation;
+    verificationActive: boolean;
+  } | null>(null);
+  const autoPromotionAttempted = useRef(new Set<string>());
   const setupHeadingRef = useRef<HTMLHeadingElement>(null);
   const baselineActive = panel === "baseline";
   const setupActive = panel === "setup";
 
+  const visibleSessions = sessions.filter(
+    (session) => session.status !== "discarded",
+  );
   const selectedSession =
-    sessions.find((session) => session.id === selectedSessionId) ??
-    sessions.find((session) => !["promoted", "discarded"].includes(session.status)) ??
-    sessions[0] ??
-    null;
+    visibleSessions.find((session) => session.id === selectedSessionId) ??
+    preferredExperimentSession(visibleSessions);
+  const previousSessions = selectedSession
+    ? visibleSessions.filter((session) => session.id !== selectedSession.id)
+    : [];
+  const activeSession = sessions.find(isRunning) ?? null;
+  const activeTimeline = useMemo(
+    () =>
+      activeSession
+        ? executionTimeline(
+            detail.snapshot.spans,
+            activeSession.branch.boundaryRules,
+          )
+        : [],
+    [activeSession, detail.snapshot.spans],
+  );
 
   const refreshControl = useCallback(
     async (session: ExperimentSession | null) => {
@@ -217,9 +256,7 @@ export function FailureExperiments({
           current &&
           sessionList.sessions.some((session) => session.id === current)
             ? current
-            : (sessionList.sessions.find(
-                (session) => !["promoted", "discarded"].includes(session.status),
-              )?.id ?? sessionList.sessions[0]?.id ?? null),
+            : preferredExperimentSession(sessionList.sessions)?.id ?? null,
         );
         const active = sessionList.sessions.find(isRunning) ?? null;
         await refreshControl(active);
@@ -341,7 +378,38 @@ export function FailureExperiments({
     setError(null);
   };
 
-  const createSession = async () => {
+  const arm = async (session: ExperimentSession) => {
+    if (armingSessionId) return null;
+    setArmingSessionId(session.id);
+    setError(null);
+    setSessionActionError(null);
+    try {
+      const next = await invoke<ExperimentSession>("arm_experiment_session", {
+        input: { sessionId: session.id },
+      });
+      setSessions((current) =>
+        current.map((value) => (value.id === next.id ? next : value)),
+      );
+      setSelectedSessionId(next.id);
+      await refreshControl(next);
+      return next;
+    } catch (value) {
+      const structured = coerceFailureServiceError(value);
+      setSessionActionError({
+        sessionId: session.id,
+        error: safeError(value),
+        verificationActive:
+          structured?.code === "VERIFICATION_CONFLICT" &&
+          structured.details?.reason === "verification_active",
+      });
+      await refresh();
+      return null;
+    } finally {
+      setArmingSessionId(null);
+    }
+  };
+
+  const startExperiment = async () => {
     if (!expectedEffect.trim() || selectedCandidates.length === 0) return;
     let constants: unknown;
     try {
@@ -391,36 +459,18 @@ export function FailureExperiments({
       setExpectedEffect("");
       setCustomTitle("");
       setConstantsJson("{}");
+      await arm(session);
     } catch (value) {
       setError(safeError(value));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const arm = async (session: ExperimentSession) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await invoke<ExperimentSession>("arm_experiment_session", {
-        input: { sessionId: session.id },
-      });
-      setSessions((current) =>
-        current.map((value) => (value.id === next.id ? next : value)),
-      );
-      setSelectedSessionId(next.id);
-      await refreshControl(next);
-    } catch (value) {
-      setError(safeError(value));
-      await refresh();
     } finally {
       setBusy(false);
     }
   };
 
   const promote = async (session: ExperimentSession) => {
-    setBusy(true);
+    setPromotingSessionId(session.id);
     setError(null);
+    setSessionActionError(null);
     try {
       const result = await invoke<PromoteExperimentSessionResult>(
         "promote_experiment_session",
@@ -438,12 +488,31 @@ export function FailureExperiments({
       );
       await refresh();
     } catch (value) {
-      setError(safeError(value));
+      setSessionActionError({
+        sessionId: session.id,
+        error: {
+          ...safeError(value),
+          title: "Result could not be saved automatically",
+        },
+        verificationActive: false,
+      });
       await refresh();
     } finally {
-      setBusy(false);
+      setPromotingSessionId(null);
     }
   };
+
+  useEffect(() => {
+    const completed = sessions.find(
+      (session) =>
+        session.status === "completed" &&
+        session.editedBreakpointCount > 0 &&
+        !autoPromotionAttempted.current.has(session.id),
+    );
+    if (!completed || promotingSessionId) return;
+    autoPromotionAttempted.current.add(completed.id);
+    void promote(completed);
+  }, [promotingSessionId, sessions]);
 
   const discard = async (session: ExperimentSession) => {
     setBusy(true);
@@ -469,8 +538,13 @@ export function FailureExperiments({
     }
   };
 
+  const openSessionResult = (session: ExperimentSession) => {
+    const traceId = session.latestAttempt?.resultTraceId;
+    if (traceId) onOpenTrace(traceId, null);
+  };
+
   const breakpointView: BranchControlView | null =
-    selectedSession && control?.session.id === selectedSession.id
+    activeSession && control?.session.id === activeSession.id
       ? {
           graph: {
             failureId,
@@ -481,23 +555,30 @@ export function FailureExperiments({
           activeAttempt: control.session.latestAttempt,
           occurrence: control.occurrence,
           decision: control.decision,
+          afterDivergence: control.session.interventions.some(
+            (intervention) => intervention.provenance === "edited",
+          ),
         }
       : null;
 
-  return (
-    <div className="mx-auto w-full min-w-0 max-w-[96rem] space-y-4 p-4 sm:p-5">
-      <section
-        className="rounded-lg border border-border bg-panel p-4 shadow-low"
-        aria-labelledby="experiments-heading"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
+  if (activeSession) {
+    return (
+      <div className="mx-auto w-full min-w-0 max-w-[96rem] space-y-3 p-4 sm:p-5">
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
           <div>
-            <h2 id="experiments-heading" className="text-base font-semibold text-fg">
-              What do you want to test?
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={statusTone(activeSession.status)}>
+                {statusLabel(activeSession.status)}
+              </Badge>
+              <span className="text-xs text-muted-foreground">
+                Attempt {activeSession.latestAttempt?.attemptNumber ?? 1}
+              </span>
+            </div>
+            <h2 className="mt-2 text-base font-semibold text-fg">
+              Live experiment
             </h2>
-            <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
-              Re-run the failure unchanged, or select one or more captured
-              boundaries and make decisions while the agent runs.
+            <p className="mt-1 text-xs text-muted-foreground">
+              {activeSession.expectedEffect}
             </p>
           </div>
           <Button
@@ -513,88 +594,89 @@ export function FailureExperiments({
             />
             Refresh
           </Button>
-        </div>
-        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-3">
-          <button
-            id="experiment-mode-baseline"
-            type="button"
-            disabled={busy}
-            onClick={toggleBaseline}
-            className={modeCardClass(baselineActive)}
-            aria-expanded={baselineActive}
-            aria-controls="unchanged-runs-panel"
-            data-state={baselineActive ? "open" : "closed"}
-          >
-            <span className="flex items-start justify-between gap-3">
-              <span className="flex items-center gap-2 text-sm font-semibold text-fg">
-                <RotateCcw
-                  size={16}
-                  className={baselineActive ? "text-verify" : undefined}
-                  aria-hidden
-                />
-                Re-run unchanged
-              </span>
-              <span className="flex min-h-5 items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
-                {baselineActive ? (
-                  <>
-                    <CheckCircle2 size={13} className="text-verify" aria-hidden />
-                    Open
-                  </>
-                ) : null}
-                <ChevronDown
-                  size={14}
-                  className={cn(
-                    "transition-transform motion-reduce:transition-none",
-                    baselineActive && "rotate-180",
-                  )}
-                  aria-hidden
-                />
-              </span>
-            </span>
-            <span className="mt-1 block text-xs text-muted-foreground">
-              Confirm the original behavior with no Debrix override.
-            </span>
-          </button>
-          <button
-            id="experiment-mode-change"
-            type="button"
-            disabled={busy}
-            onClick={toggleSetup}
-            className={modeCardClass(setupActive)}
-            aria-expanded={setupActive}
-            aria-controls="experiment-setup-panel"
-            data-state={setupActive ? "open" : "closed"}
-          >
-            <span className="flex items-start justify-between gap-3">
-              <span className="flex items-center gap-2 text-sm font-semibold text-fg">
-                <FlaskConical
-                  size={16}
-                  className={setupActive ? "text-verify" : undefined}
-                  aria-hidden
-                />
-                Try a change
-              </span>
-              <span className="flex min-h-5 items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
-                {setupActive ? (
-                  <>
-                    <CheckCircle2 size={13} className="text-verify" aria-hidden />
-                    Open
-                  </>
-                ) : null}
-                <ChevronDown
-                  size={14}
-                  className={cn(
-                    "transition-transform motion-reduce:transition-none",
-                    setupActive && "rotate-180",
-                  )}
-                  aria-hidden
-                />
-              </span>
-            </span>
-            <span className="mt-1 block text-xs text-muted-foreground">
-              Pause once or many times, edit what matters, then save the result.
-            </span>
-          </button>
+        </header>
+
+        {error ? (
+          <StatusBanner tone={error.retryable ? "warning" : "failure"}>
+            <p className="font-medium">{error.title}</p>
+            <p className="mt-1 text-xs">{error.message}</p>
+          </StatusBanner>
+        ) : null}
+
+        {breakpointView ? (
+          <BreakpointWorkspace
+            view={breakpointView}
+            branchOverride={activeSession.branch}
+            experimentSessionId={activeSession.id}
+            timelineSteps={activeTimeline}
+            onChanged={async () => {
+              await refresh();
+            }}
+          />
+        ) : (
+          <StatusBanner tone="info">
+            <p className="font-medium">Connecting to the agent run</p>
+            <p className="mt-1 text-xs">
+              Keep the agent command running. The execution timeline and value
+              editor will appear here when Debrix receives the active attempt.
+            </p>
+          </StatusBanner>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto w-full min-w-0 max-w-[96rem] space-y-4 p-4 sm:p-5">
+      <section
+        className="rounded-lg border border-border bg-panel p-4 shadow-low"
+        aria-labelledby="experiments-heading"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="experiments-heading" className="text-base font-semibold text-fg">
+              Experiments
+            </h2>
+            <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
+              Pause a real run at captured boundaries and test a focused
+              change.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              id="experiment-mode-baseline"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={toggleBaseline}
+              aria-expanded={baselineActive}
+              aria-controls="unchanged-runs-panel"
+              data-state={baselineActive ? "open" : "closed"}
+            >
+              <RotateCcw size={14} aria-hidden />
+              Baseline runs
+              <ChevronDown
+                size={13}
+                className={`transition-transform ${
+                  baselineActive ? "rotate-180" : ""
+                }`}
+                aria-hidden
+              />
+            </Button>
+            <Button
+              id="experiment-mode-change"
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onClick={toggleSetup}
+              aria-expanded={setupActive}
+              aria-controls="experiment-setup-panel"
+              data-state={setupActive ? "open" : "closed"}
+            >
+              <FlaskConical size={14} aria-hidden />
+              {setupActive ? "Close setup" : "New experiment"}
+            </Button>
+          </div>
         </div>
       </section>
 
@@ -617,7 +699,7 @@ export function FailureExperiments({
             tabIndex={-1}
             className="w-fit rounded-sm text-sm font-semibold text-fg outline-none focus:ring-2 focus:ring-ring"
           >
-            Set up the experiment
+            New experiment
           </h2>
           <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
             <div className="min-w-0 space-y-4">
@@ -626,7 +708,7 @@ export function FailureExperiments({
                   htmlFor="experiment-expected-effect"
                   className="text-xs font-medium text-fg"
                 >
-                  Expected effect
+                  What do you expect?
                 </label>
                 <textarea
                   id="experiment-expected-effect"
@@ -637,53 +719,52 @@ export function FailureExperiments({
                   placeholder="If this value is corrected, the agent should…"
                 />
               </div>
-              <div>
-                <label
-                  htmlFor="experiment-parent"
-                  className="text-xs font-medium text-fg"
-                >
-                  Start from
-                </label>
-                <select
-                  id="experiment-parent"
-                  value={parentBranchId ?? ""}
-                  onChange={(event) =>
-                    {
-                      const nextParent = event.currentTarget.value
-                        ? (event.currentTarget.value as BranchId)
-                        : null;
-                      setParentBranchId(nextParent);
-                      const parent = graph?.nodes.find(
-                        (node) => node.branch.id === nextParent,
-                      )?.branch;
-                      setExpectedEffect(
-                        parent
-                          ? `Continue testing: ${parent.hypothesis}`
-                          : "",
-                      );
-                    }
-                  }
-                  className={`${controlClass} mt-1`}
-                >
-                  <option value="">Original evidence</option>
-                  {graph?.nodes
-                    .filter((node) => node.latestAttempt?.status === "completed")
-                    .map((node) => (
-                      <option key={node.branch.id} value={node.branch.id}>
-                        {node.branch.title}
-                      </option>
-                    ))}
-                </select>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Choosing a completed branch creates an intuitive nested
-                  experiment without changing that branch.
-                </p>
-              </div>
               <details className="rounded-md border border-border bg-bg">
                 <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-fg">
                   Advanced
                 </summary>
                 <div className="space-y-3 border-t border-border p-3">
+                  <div>
+                    <label
+                      htmlFor="experiment-parent"
+                      className="text-xs text-fg"
+                    >
+                      Start from
+                    </label>
+                    <select
+                      id="experiment-parent"
+                      value={parentBranchId ?? ""}
+                      onChange={(event) => {
+                        const nextParent = event.currentTarget.value
+                          ? (event.currentTarget.value as BranchId)
+                          : null;
+                        setParentBranchId(nextParent);
+                        const parent = graph?.nodes.find(
+                          (node) => node.branch.id === nextParent,
+                        )?.branch;
+                        setExpectedEffect(
+                          parent
+                            ? `Continue testing: ${parent.hypothesis}`
+                            : "",
+                        );
+                      }}
+                      className={`${controlClass} mt-1`}
+                    >
+                      <option value="">Original evidence</option>
+                      {graph?.nodes
+                        .filter(
+                          (node) => node.latestAttempt?.status === "completed",
+                        )
+                        .map((node) => (
+                          <option key={node.branch.id} value={node.branch.id}>
+                            {node.branch.title}
+                          </option>
+                        ))}
+                    </select>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      Start a nested experiment from a completed branch.
+                    </p>
+                  </div>
                   <div>
                     <label htmlFor="experiment-title" className="text-xs text-fg">
                       Custom name
@@ -808,9 +889,9 @@ export function FailureExperiments({
                   !expectedEffect.trim() ||
                   selectedCandidates.length === 0
                 }
-                onClick={() => void createSession()}
+                onClick={() => void startExperiment()}
               >
-                {busy ? "Creating experiment…" : "Create experiment"}
+                {busy ? "Starting experiment…" : "Start experiment"}
               </Button>
             </div>
           </div>
@@ -847,18 +928,7 @@ export function FailureExperiments({
         </section>
       ) : null}
 
-      {breakpointView && selectedSession ? (
-        <BreakpointWorkspace
-          view={breakpointView}
-          branchOverride={selectedSession.branch}
-          experimentSessionId={selectedSession.id}
-          onChanged={async () => {
-            await refresh();
-          }}
-        />
-      ) : null}
-
-      {sessions.filter((session) => session.status !== "discarded").length ? (
+      {visibleSessions.length ? (
         <section
           className="rounded-lg border border-border bg-panel shadow-low"
           aria-labelledby="experiment-sessions-heading"
@@ -866,47 +936,15 @@ export function FailureExperiments({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
               <h2 id="experiment-sessions-heading" className="text-sm font-semibold text-fg">
-                Experiment sessions
+                Current experiment
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Completed drafts survive restart until you create a branch or
-                discard them.
+                The latest result stays in focus. Earlier sessions are
+                available below.
               </p>
             </div>
           </div>
-          <div className="grid min-h-0 md:grid-cols-[18rem_minmax(0,1fr)]">
-            <div className="border-b border-border p-2 md:border-b-0 md:border-r">
-              {sessions
-                .filter((session) => session.status !== "discarded")
-                .map((session) => (
-                  <button
-                    key={session.id}
-                    type="button"
-                    onClick={() => setSelectedSessionId(session.id)}
-                    className={`mb-1 w-full rounded-md border p-3 text-left ${
-                      selectedSession?.id === session.id
-                        ? "border-border-strong bg-surface-active"
-                        : "border-transparent hover:bg-surface-hover"
-                    }`}
-                    aria-current={
-                      selectedSession?.id === session.id ? "true" : undefined
-                    }
-                  >
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-medium text-fg">
-                        {session.branch.title}
-                      </span>
-                      <Badge tone={statusTone(session.status)}>
-                        {statusLabel(session.status)}
-                      </Badge>
-                    </span>
-                    <span className="mt-1 block text-[10px] text-muted-foreground">
-                      {session.selectedBreakpointCount} selected ·{" "}
-                      {session.editedBreakpointCount} edited
-                    </span>
-                  </button>
-                ))}
-            </div>
+          <div className="min-h-0">
             {selectedSession ? (
               <div className="min-w-0 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -930,27 +968,40 @@ export function FailureExperiments({
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    {selectedSession.latestAttempt?.resultTraceId ? (
+                      <Button
+                        onClick={() => openSessionResult(selectedSession)}
+                      >
+                        <ExternalLink size={14} aria-hidden />
+                        View result trace
+                      </Button>
+                    ) : null}
                     {["draft", "cancelled", "failed"].includes(
                       selectedSession.status,
                     ) ? (
                       <Button
                         variant="primary"
-                        disabled={busy}
+                        disabled={armingSessionId !== null}
+                        aria-busy={armingSessionId === selectedSession.id}
                         onClick={() => void arm(selectedSession)}
                       >
                         <Play size={14} aria-hidden />
-                        {busy ? "Arming…" : "Arm and run"}
+                        {armingSessionId === selectedSession.id
+                          ? "Arming…"
+                          : "Retry start"}
                       </Button>
                     ) : null}
                     {selectedSession.status === "completed" &&
                     selectedSession.editedBreakpointCount > 0 ? (
                       <Button
                         variant="primary"
-                        disabled={busy}
+                        disabled={promotingSessionId !== null}
                         onClick={() => void promote(selectedSession)}
                       >
                         <GitBranch size={14} aria-hidden />
-                        {busy ? "Creating branch…" : "Create branch"}
+                        {promotingSessionId === selectedSession.id
+                          ? "Saving result…"
+                          : "Save result"}
                       </Button>
                     ) : null}
                     {selectedSession.status === "promoted" ? (
@@ -965,7 +1016,7 @@ export function FailureExperiments({
                     selectedSession.status !== "promoted" ? (
                       <Button
                         variant="ghost"
-                        disabled={busy}
+                        disabled={busy || armingSessionId !== null}
                         onClick={() => void discard(selectedSession)}
                       >
                         <Trash2 size={14} aria-hidden />
@@ -974,6 +1025,31 @@ export function FailureExperiments({
                     ) : null}
                   </div>
                 </div>
+
+                {sessionActionError?.sessionId === selectedSession.id ? (
+                  <StatusBanner
+                    tone={
+                      sessionActionError.error.retryable ? "warning" : "failure"
+                    }
+                    className="mt-4"
+                  >
+                    <p className="font-medium">
+                      {sessionActionError.error.title}
+                    </p>
+                    <p className="mt-1 text-xs">
+                      {sessionActionError.error.message}
+                    </p>
+                    {sessionActionError.verificationActive ? (
+                      <Button
+                        size="sm"
+                        className="mt-3"
+                        onClick={onOpenVerification}
+                      >
+                        Open Verify fix
+                      </Button>
+                    ) : null}
+                  </StatusBanner>
+                ) : null}
 
                 {selectedSession.status === "armed" ? (
                   <StatusBanner tone="info" className="mt-4">
@@ -1006,57 +1082,9 @@ export function FailureExperiments({
                         {selectedSession.latestAttempt?.status === "completed"
                           ? "Completed"
                           : statusLabel(selectedSession.status)}
-                        {selectedSession.latestAttempt?.resultTraceId
-                          ? ` · result trace ${selectedSession.latestAttempt.resultTraceId}`
-                          : ""}
                       </p>
                     </div>
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Breakpoint summary
-                    </h4>
-                    <ol className="mt-2 space-y-2">
-                      {selectedSession.branch.boundaryRules
-                        .filter((rule) => rule.role === "selected")
-                        .map((rule) => {
-                          const intervention =
-                            selectedSession.interventions.find(
-                              (value) => value.boundaryRuleId === rule.id,
-                            );
-                          const skipped =
-                            selectedSession.skippedBoundaryRuleIds.includes(rule.id);
-                          const state = skipped
-                            ? "Skipped"
-                            : intervention?.changed
-                              ? "Edited"
-                              : "Unchanged";
-                          return (
-                            <li
-                              key={rule.id}
-                              className="flex items-start justify-between gap-3 rounded-md border border-border bg-bg p-3"
-                            >
-                              <div>
-                                <p className="text-xs font-medium text-fg">
-                                  {rule.operationName} · {rule.boundaryKind}
-                                </p>
-                                <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                                  sequence {rule.sequenceIndex}
-                                </p>
-                              </div>
-                              <Badge
-                                tone={
-                                  state === "Edited"
-                                    ? "edited"
-                                    : state === "Skipped"
-                                      ? "neutral"
-                                      : "recorded"
-                                }
-                              >
-                                {state}
-                              </Badge>
-                            </li>
-                          );
-                        })}
-                    </ol>
+                    <ExperimentBreakpointSummary session={selectedSession} />
                     {selectedSession.status === "promoted" ? (
                       <p className="mt-3 text-xs text-muted-foreground">
                         {selectedSession.editedBreakpointCount === 1
@@ -1064,9 +1092,45 @@ export function FailureExperiments({
                           : `Compound branch · ${selectedSession.editedBreakpointCount} interventions. The result reflects the combined edits; no single-variable causal claim is made.`}
                       </p>
                     ) : null}
+                    {selectedSession.status === "promoted" ? (
+                      <ExperimentConclusion
+                        failureId={failureId}
+                        session={selectedSession}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
               </div>
+            ) : null}
+            {previousSessions.length ? (
+              <details className="border-t border-border">
+                <summary className="cursor-pointer px-4 py-3 text-xs font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                  Previous experiments ({previousSessions.length})
+                </summary>
+                <div className="grid gap-2 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {previousSessions.map((session) => (
+                    <button
+                      key={session.id}
+                      type="button"
+                      onClick={() => setSelectedSessionId(session.id)}
+                      className="rounded-md border border-border bg-bg p-3 text-left hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-fg">
+                          {session.branch.title}
+                        </span>
+                        <Badge tone={statusTone(session.status)}>
+                          {statusLabel(session.status)}
+                        </Badge>
+                      </span>
+                      <span className="mt-1 block text-[10px] text-muted-foreground">
+                        {session.selectedBreakpointCount} selected ·{" "}
+                        {session.editedBreakpointCount} edited
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </details>
             ) : null}
           </div>
         </section>

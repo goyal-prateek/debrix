@@ -8,6 +8,8 @@ import {
   compatibilityCopy,
   composeVerificationCommand,
   isActiveVerification,
+  isCurrentVerificationLaunch,
+  parseJsonScalarInput,
   regressionRecurrenceCopy,
   selectAttemptOutcomeContract,
   selectLatestVerificationAttempt,
@@ -59,6 +61,12 @@ const setup = (contract: boolean, change: boolean): FailureVerificationSetup =>
   }) as FailureVerificationSetup;
 
 describe("Failure verification presentation", () => {
+  it("accepts JSON strings whose outer quotes were smartened by macOS", () => {
+    expect(parseJsonScalarInput('"auto_refund"')).toBe("auto_refund");
+    expect(parseJsonScalarInput("“auto_refund”")).toBe("auto_refund");
+    expect(parseJsonScalarInput('“auto_refund"')).toBe("auto_refund");
+  });
+
   it("derives the four progressive workflow steps", () => {
     expect(verificationStep(setup(false, false), null, false)).toBe(1);
     expect(verificationStep(setup(true, false), null, false)).toBe(2);
@@ -80,6 +88,32 @@ describe("Failure verification presentation", () => {
     expect(selectLatestVerificationAttempt([older, newer])).toBe(newer);
     expect(isActiveVerification(newer)).toBe(true);
     expect(isActiveVerification(older)).toBe(false);
+  });
+
+  it("keeps one-time launch controls only for the matching active attempt", () => {
+    const armed = attempt("armed");
+    const launch = {
+      attempt: armed,
+      runToken: "a".repeat(43),
+      environment: {
+        DEBRIX_VERIFICATION_ATTEMPT_ID: armed.id,
+        DEBRIX_VERIFICATION_TOKEN: "a".repeat(43),
+      },
+    } as VerificationLaunch;
+
+    expect(isCurrentVerificationLaunch(launch, armed)).toBe(true);
+    expect(
+      isCurrentVerificationLaunch(launch, {
+        ...armed,
+        status: "passed",
+      }),
+    ).toBe(false);
+    expect(
+      isCurrentVerificationLaunch(launch, {
+        ...armed,
+        id: "verification_01arz3ndektsv4rrffq69g5faw",
+      }),
+    ).toBe(false);
   });
 
   it("resolves outcome input from the attempt-pinned revision", () => {

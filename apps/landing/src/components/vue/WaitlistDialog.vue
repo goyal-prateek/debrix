@@ -123,7 +123,11 @@ onUnmounted(() => {
           </button>
         </div>
         <div class="overflow-y-auto px-5 py-5 sm:px-6">
-          <WaitlistForm :key="formKey" :initial-email="initialEmail" />
+          <WaitlistForm
+            :key="formKey"
+            :initial-email="initialEmail"
+            id-prefix="waitlist-dialog"
+          />
         </div>
       </div>
     </div>

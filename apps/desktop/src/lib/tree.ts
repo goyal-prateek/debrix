@@ -38,13 +38,18 @@ export function buildWaterfallTree(spans: SpanRow[]): WaterfallNode[] {
   return roots;
 }
 
-/** Depth-first flatten for rendering. */
-export function flattenWaterfall(roots: WaterfallNode[]): WaterfallNode[] {
+/** Depth-first flatten for rendering, omitting descendants of collapsed nodes. */
+export function flattenWaterfall(
+  roots: WaterfallNode[],
+  collapsedSpanIds: ReadonlySet<string> = new Set(),
+): WaterfallNode[] {
   const out: WaterfallNode[] = [];
   const walk = (nodes: WaterfallNode[]) => {
     for (const n of nodes) {
       out.push(n);
-      walk(n.children);
+      if (!collapsedSpanIds.has(n.span.spanId)) {
+        walk(n.children);
+      }
     }
   };
   walk(roots);

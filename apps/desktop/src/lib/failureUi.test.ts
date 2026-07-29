@@ -153,7 +153,7 @@ describe("Failure error presentation", () => {
     ["TRACE_NOT_FOUND", "source trace no longer exists", true],
     ["TRACE_NOT_FAILED", "failure signal", true],
     ["TRACE_IN_FLIGHT", "root span", true],
-    ["EVIDENCE_CORRUPT", "No Failure was created", false],
+    ["EVIDENCE_CORRUPT", "Capture a new trace", false],
     ["FAILURE_NOT_FOUND", "could not be found", false],
     ["VERSION_CONFLICT", "changed since", true],
     ["INVALID_TRANSITION", "status change", false],
@@ -190,6 +190,30 @@ describe("Failure error presentation", () => {
         details: { retryable: false },
       }).retryable,
     ).toBe(false);
+  });
+
+  it("surfaces a bounded evidence-corruption reason", () => {
+    expect(
+      presentFailureError({
+        code: "EVIDENCE_CORRUPT",
+        message: "backend",
+        details: {
+          component: "snapshot",
+          identifier: "replay_sequence",
+          reason: "multiple controlled spans share one replay sequence",
+        },
+      }).message,
+    ).toBe(
+      "The saved evidence cannot be used safely: multiple controlled spans share one replay sequence.",
+    );
+
+    expect(
+      presentFailureError({
+        code: "EVIDENCE_CORRUPT",
+        message: "backend",
+        details: { reason: "x".repeat(241) },
+      }).message,
+    ).toContain("Capture a new trace");
   });
 
   it("coerces structured Tauri errors and rejects untrusted shapes", () => {

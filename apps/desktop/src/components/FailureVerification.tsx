@@ -5,12 +5,12 @@ import {
   compatibilityCopy,
   composeVerificationCommand,
   isActiveVerification,
+  isCurrentVerificationLaunch,
+  parseJsonScalarInput,
   selectLatestVerificationAttempt,
   selectAttemptOutcomeContract,
-  VERIFICATION_STEPS,
   verificationStartActionLabel,
   verificationStatusCopy,
-  verificationStep,
 } from "../lib/failureVerification";
 import { buildFailureNarrative } from "../lib/failureNarrative";
 import {
@@ -18,6 +18,7 @@ import {
   presentFailureError,
   presentUnknownFailureError,
 } from "../lib/failureUi";
+import { scrollWithinPane } from "../lib/paneScroll";
 import type {
   ActualChangeType,
   BranchControlView,
@@ -39,6 +40,10 @@ import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
 import { FailureRegressions } from "./FailureRegressions";
 import { FailureNarrative } from "./FailureNarrative";
+import {
+  ActualChangeDialog,
+  type ActualChangeDraft,
+} from "./ActualChangeDialog";
 
 type Action =
   | "idle"
@@ -117,6 +122,28 @@ function displayEvidenceValue(value: unknown): string {
   return "Not recorded";
 }
 
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function predicateBehavior(
+  attribute: string,
+  operator: string,
+  expected: unknown,
+): string {
+  const suffix =
+    expected === undefined ? "" : ` ${JSON.stringify(expected)}`;
+  return `${attribute.trim()} ${operator}${suffix}`;
+}
+
+function regressionName(title: string): string {
+  const value = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return `${value || "failure"}_regression`;
+}
+
 export function FailureVerification({
   detail,
   onReload,
@@ -144,11 +171,13 @@ export function FailureVerification({
   const [messageTone, setMessageTone] = useState<"status" | "error">("status");
   const [existingCommand, setExistingCommand] = useState("");
   const [copied, setCopied] = useState(false);
+  const [changeDialogOpen, setChangeDialogOpen] = useState(false);
   const copyFeedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoEvaluatedAttempts = useRef(new Set<string>());
 
   const [intendedBehavior, setIntendedBehavior] = useState("");
   const [contractType, setContractType] =
-    useState<OutcomeContractType>("human_verdict");
+    useState<OutcomeContractType>("trace_predicate");
   const [instructions, setInstructions] = useState("");
   const [testRef, setTestRef] = useState("");
   const [traceAttribute, setTraceAttribute] = useState("");
@@ -184,24 +213,22 @@ export function FailureVerification({
     () => selectLatestVerificationAttempt(attempts),
     [attempts],
   );
-  const currentStep = verificationStep(
-    setup,
-    latestAttempt,
-    completion !== null,
-  );
   const contractRevision = currentContract(setup);
   const resultContractRevision =
     selectAttemptOutcomeContract(setup, latestAttempt) ?? contractRevision;
   const actualChangeRevision = currentChange(setup);
   const busy = action !== "idle" || !verificationLoaded;
   const fixed = failure.status === "fixed";
+  const activeLaunch = isCurrentVerificationLaunch(launch, latestAttempt)
+    ? launch
+    : null;
   const proofValidator = completion?.outcomeResult.validator ?? {};
   const proofEvidence = completion?.outcomeResult.evidence ?? {};
   const proofProvenance = recordValue(proofEvidence.provenance);
 
   const resetForms = useCallback((next: FailureVerificationSetup) => {
     const contract = currentContract(next);
-    setContractType(contract?.contractType ?? "human_verdict");
+    setContractType(contract?.contractType ?? "trace_predicate");
     setIntendedBehavior(contract?.intendedBehavior ?? "");
     setInstructions(
       contract?.contractType === "human_verdict" ||
@@ -387,6 +414,12 @@ export function FailureVerification({
   );
 
   useEffect(() => {
+    if (!launch || isCurrentVerificationLaunch(launch, latestAttempt)) return;
+    setLaunch(null);
+    setCopied(false);
+  }, [launch, latestAttempt]);
+
+  useEffect(() => {
     if (
       !latestAttempt ||
       (latestAttempt.status !== "armed" && latestAttempt.status !== "bound")
@@ -401,188 +434,243 @@ export function FailureVerification({
     return () => clearInterval(timer);
   }, [latestAttempt?.id, latestAttempt?.status, readData]);
 
-  const run = async (nextAction: Action, operation: () => Promise<void>) => {
+  const run = async (
+    nextAction: Action,
+    operation: () => Promise<void>,
+  ): Promise<boolean> => {
     setAction(nextAction);
     setMessage("");
     setMessageTone("status");
     try {
       await operation();
+      return true;
     } catch (value) {
       setMessage(safeMessage(value));
       setMessageTone("error");
+      return false;
     } finally {
       setAction("idle");
     }
   };
 
-  const saveContract = () =>
-    run("saving_contract", async () => {
-      if (!intendedBehavior.trim()) {
-        throw new LocalValidationError("Define the intended behavior.");
+  const contractDraft = () => {
+    let definition: Record<string, unknown>;
+    let generatedBehavior = intendedBehavior.trim();
+    switch (contractType) {
+      case "human_verdict":
+        if (!instructions.trim()) {
+          throw new LocalValidationError(
+            "Add explicit engineer-verdict instructions.",
+          );
+        }
+        definition = { instructions };
+        break;
+      case "deterministic_test":
+        if (!testRef.trim()) {
+          throw new LocalValidationError(
+            "Add the project-owned deterministic test reference.",
+          );
+        }
+        definition = {
+          testRef,
+          instructions: instructions.trim() || null,
+        };
+        break;
+      case "state_predicate":
+        if (!stateRef.trim() || !stateExpression.trim()) {
+          throw new LocalValidationError(
+            "Add both the project-owned state reference and expression.",
+          );
+        }
+        definition = {
+          stateRef,
+          expression: stateExpression,
+          instructions: instructions.trim() || null,
+        };
+        break;
+      case "probabilistic_judge": {
+        const threshold = Number(judgeThreshold);
+        const samples = Number(judgeSamples);
+        if (
+          !judgeModel.trim() ||
+          !judgeRubric.trim() ||
+          !Number.isFinite(threshold) ||
+          threshold < 0 ||
+          threshold > 1 ||
+          !Number.isInteger(samples) ||
+          samples < 1 ||
+          samples > 100
+        ) {
+          throw new LocalValidationError(
+            "Add a model and rubric, a threshold from 0 to 1, and 1–100 samples.",
+          );
+        }
+        definition = {
+          model: judgeModel,
+          rubric: judgeRubric,
+          threshold,
+          samples,
+        };
+        break;
       }
-      let definition: Record<string, unknown>;
-      switch (contractType) {
-        case "human_verdict":
-          if (!instructions.trim()) {
+      case "trace_predicate": {
+        if (!traceAttribute.trim()) {
+          throw new LocalValidationError(
+            "Add the exact case-sensitive trace attribute key.",
+          );
+        }
+        const existenceOperator =
+          traceOperator === "exists" || traceOperator === "not_exists";
+        let expected: unknown;
+        if (!existenceOperator) {
+          try {
+            expected = parseJsonScalarInput(traceExpected);
+          } catch {
             throw new LocalValidationError(
-              "Add explicit engineer-verdict instructions.",
+              "Expected must be a JSON string, boolean, or number.",
             );
           }
-          definition = { instructions };
-          break;
-        case "deterministic_test":
-          if (!testRef.trim()) {
-            throw new LocalValidationError(
-              "Add the project-owned deterministic test reference.",
-            );
-          }
-          definition = {
-            testRef,
-            instructions: instructions.trim() || null,
-          };
-          break;
-        case "state_predicate":
-          if (!stateRef.trim() || !stateExpression.trim()) {
-            throw new LocalValidationError(
-              "Add both the project-owned state reference and expression.",
-            );
-          }
-          definition = {
-            stateRef,
-            expression: stateExpression,
-            instructions: instructions.trim() || null,
-          };
-          break;
-        case "probabilistic_judge": {
-          const threshold = Number(judgeThreshold);
-          const samples = Number(judgeSamples);
           if (
-            !judgeModel.trim() ||
-            !judgeRubric.trim() ||
-            !Number.isFinite(threshold) ||
-            threshold < 0 ||
-            threshold > 1 ||
-            !Number.isInteger(samples) ||
-            samples < 1 ||
-            samples > 100
+            expected === null ||
+            (typeof expected !== "string" &&
+              typeof expected !== "boolean" &&
+              typeof expected !== "number")
           ) {
             throw new LocalValidationError(
-              "Add a model and rubric, a threshold from 0 to 1, and 1–100 samples.",
+              "Expected must be a non-null JSON string, boolean, or number.",
             );
           }
-          definition = {
-            model: judgeModel,
-            rubric: judgeRubric,
-            threshold,
-            samples,
-          };
-          break;
-        }
-        case "trace_predicate": {
-          if (!traceAttribute.trim()) {
+          if (
+            traceOperator === "contains" &&
+            (typeof expected !== "string" || expected.length === 0)
+          ) {
             throw new LocalValidationError(
-              "Add the exact case-sensitive trace attribute key.",
+              "Contains requires a non-empty JSON string.",
             );
           }
-          const existenceOperator =
-            traceOperator === "exists" || traceOperator === "not_exists";
-          let expected: unknown;
-          if (!existenceOperator) {
-            try {
-              expected = JSON.parse(traceExpected);
-            } catch {
-              throw new LocalValidationError(
-                "Expected must be a JSON string, boolean, or number.",
-              );
-            }
-            if (
-              expected === null ||
-              (typeof expected !== "string" &&
-                typeof expected !== "boolean" &&
-                typeof expected !== "number")
-            ) {
-              throw new LocalValidationError(
-                "Expected must be a non-null JSON string, boolean, or number.",
-              );
-            }
-            if (
-              traceOperator === "contains" &&
-              (typeof expected !== "string" || expected.length === 0)
-            ) {
-              throw new LocalValidationError(
-                "Contains requires a non-empty JSON string.",
-              );
-            }
-            if (
-              ["gte", "gt", "lte", "lt"].includes(traceOperator) &&
-              (typeof expected !== "number" || !Number.isFinite(expected))
-            ) {
-              throw new LocalValidationError(
-                "Numeric comparison requires a finite JSON number.",
-              );
-            }
+          if (
+            ["gte", "gt", "lte", "lt"].includes(traceOperator) &&
+            (typeof expected !== "number" || !Number.isFinite(expected))
+          ) {
+            throw new LocalValidationError(
+              "Numeric comparison requires a finite JSON number.",
+            );
           }
-          definition = {
-            subject: "trace",
-            selector: { attribute: traceAttribute },
-            operator: traceOperator,
-            ...(existenceOperator ? {} : { expected }),
-          };
-          break;
         }
+        definition = {
+          subject: "trace",
+          selector: { attribute: traceAttribute.trim() },
+          operator: traceOperator,
+          ...(existenceOperator ? {} : { expected }),
+        };
+        generatedBehavior =
+          generatedBehavior ||
+          predicateBehavior(traceAttribute, traceOperator, expected);
+        break;
       }
-      await invoke("put_failure_outcome_contract", {
-        input: {
-          failureId: failure.id,
-          expectedVersion: setup?.outcomeContract?.version ?? null,
-          intendedBehavior,
-          contractType,
-          definitionVersion: 1,
-          definition,
-          provenance: { source: "desktop" },
-        },
-      });
+    }
+    if (!generatedBehavior) {
+      throw new LocalValidationError("Define the intended behavior.");
+    }
+    return {
+      intendedBehavior: generatedBehavior,
+      contractType,
+      definition,
+    };
+  };
+
+  const changeDraft = () => {
+    if (!changeSummary.trim() || !changeReference.trim()) {
+      throw new LocalValidationError(
+        "Record both a change summary and project-owned reference.",
+      );
+    }
+    return {
+      changeType,
+      summary: changeSummary.trim(),
+      details: changeDetails.trim() || null,
+      reference: changeReference.trim(),
+      revisionRef: changeRevision.trim() || null,
+      digestSha256: changeDigest.trim() || null,
+    };
+  };
+
+  const persistContract = async () => {
+    const draft = contractDraft();
+    const current = currentContract(setup);
+    if (
+      current &&
+      current.contractType === draft.contractType &&
+      current.intendedBehavior === draft.intendedBehavior &&
+      sameJson(current.definition, draft.definition)
+    ) {
+      return false;
+    }
+    await invoke("put_failure_outcome_contract", {
+      input: {
+        failureId: failure.id,
+        expectedVersion: setup?.outcomeContract?.version ?? null,
+        ...draft,
+        definitionVersion: 1,
+        provenance: { source: "desktop" },
+      },
+    });
+    return true;
+  };
+
+  const persistChange = async () => {
+    const draft = changeDraft();
+    const current = currentChange(setup);
+    if (
+      current &&
+      current.changeType === draft.changeType &&
+      current.summary === draft.summary &&
+      current.details === draft.details &&
+      current.reference === draft.reference &&
+      current.revisionRef === draft.revisionRef &&
+      current.digestSha256 === draft.digestSha256
+    ) {
+      return false;
+    }
+    await invoke("put_failure_actual_change", {
+      input: {
+        failureId: failure.id,
+        expectedVersion: setup?.actualChange?.version ?? null,
+        ...draft,
+        provenance: { source: "desktop" },
+      },
+    });
+    return true;
+  };
+
+  const saveContract = () =>
+    run("saving_contract", async () => {
+      await persistContract();
       await readData(true, true);
       setMessage(
         `${label(contractType)} outcome saved as an immutable revision.`,
       );
     });
 
-  const saveChange = () =>
-    run("saving_change", async () => {
-      if (!changeSummary.trim() || !changeReference.trim()) {
-        throw new LocalValidationError(
-          "Record both a change summary and project-owned reference.",
-        );
-      }
-      await invoke("put_failure_actual_change", {
-        input: {
-          failureId: failure.id,
-          expectedVersion: setup?.actualChange?.version ?? null,
-          changeType,
-          summary: changeSummary,
-          details: changeDetails || null,
-          reference: changeReference,
-          revisionRef: changeRevision || null,
-          digestSha256: changeDigest || null,
-          provenance: { source: "desktop" },
-        },
-      });
+  const saveChange = async () => {
+    const saved = await run("saving_change", async () => {
+      await persistChange();
       await readData(true, true);
       setMessage("Actual change saved as an immutable revision.");
     });
+    if (saved) setChangeDialogOpen(false);
+  };
 
-  const arm = () =>
-    run("arming", async () => {
-      const next = await invoke<VerificationLaunch>(
-        "arm_failure_verification",
-        {
-          input: {
-            failureId: failure.id,
-            expectedFailureVersion: failure.version,
-          },
+  const armLaunch = async () => {
+    const next = await invoke<VerificationLaunch>(
+      "arm_failure_verification",
+      {
+        input: {
+          failureId: failure.id,
+          expectedFailureVersion: failure.version,
         },
-      );
+      },
+    );
       setLaunch(next);
       setCopied(false);
       setAttempts((current) => [next.attempt, ...current]);
@@ -595,6 +683,12 @@ export function FailureVerification({
       setExitCode("");
       setScores("");
       setInconclusiveReason("");
+    return next;
+  };
+
+  const arm = () =>
+    run("arming", async () => {
+      await armLaunch();
       setMessage(
         "Launch context created. Invoke your existing scenario outside Debrix.",
       );
@@ -618,6 +712,7 @@ export function FailureVerification({
         },
       });
       setLaunch(null);
+      setCopied(false);
       await readData(false, true);
       setMessage("Verification attempt cancelled.");
     });
@@ -647,6 +742,7 @@ export function FailureVerification({
         ),
       );
       setLaunch(null);
+      setCopied(false);
       await onReload();
       await readData(false, true);
       setMessage(
@@ -780,6 +876,8 @@ export function FailureVerification({
           item.id === next.attempt.id ? next.attempt : item,
         ),
       );
+      setLaunch(null);
+      setCopied(false);
       await onReload();
       await readData(false, true);
       setMessage(
@@ -796,15 +894,13 @@ export function FailureVerification({
     });
   };
 
-  const evaluateTracePredicate = () => {
-    if (!latestAttempt) return;
-    void run("evaluating", async () => {
+  const completeTracePredicate = async (attempt: VerificationAttempt) => {
       const next = await invoke<VerificationCompletion>(
         "evaluate_failure_trace_predicate",
         {
           input: {
-            attemptId: latestAttempt.id,
-            expectedAttemptVersion: latestAttempt.version,
+            attemptId: attempt.id,
+            expectedAttemptVersion: attempt.version,
           },
         },
       );
@@ -817,6 +913,8 @@ export function FailureVerification({
           item.id === next.attempt.id ? next.attempt : item,
         ),
       );
+      setLaunch(null);
+      setCopied(false);
       await onReload();
       await readData(false, true);
       setMessage(
@@ -828,8 +926,39 @@ export function FailureVerification({
             ? "The frozen trace predicate passed and marked this Failure Fixed."
             : `Trace predicate recorded ${next.outcomeResult.result}.`,
       );
+  };
+
+  const evaluateTracePredicate = () => {
+    if (!latestAttempt) return;
+    void run("evaluating", async () => {
+      await completeTracePredicate(latestAttempt);
     });
   };
+
+  useEffect(() => {
+    if (
+      !latestAttempt ||
+      latestAttempt.status !== "awaiting_result" ||
+      resultContractRevision?.contractType !== "trace_predicate" ||
+      autoEvaluatedAttempts.current.has(latestAttempt.id) ||
+      action !== "idle"
+    ) {
+      return;
+    }
+    autoEvaluatedAttempts.current.add(latestAttempt.id);
+    void run("evaluating", async () => {
+      await completeTracePredicate(latestAttempt);
+    }).then((succeeded) => {
+      if (!succeeded) {
+        autoEvaluatedAttempts.current.delete(latestAttempt.id);
+      }
+    });
+  }, [
+    action,
+    latestAttempt?.id,
+    latestAttempt?.status,
+    resultContractRevision?.contractType,
+  ]);
 
   const reopen = () =>
     run("reopening", async () => {
@@ -854,7 +983,10 @@ export function FailureVerification({
   };
 
   const acceptRegressionLaunch = async (next: RegressionLaunch) => {
+    const regressionCommand =
+      next.recipe.entrypointRef?.trim() || existingCommand.trim();
     setLaunch(next.launch);
+    setExistingCommand(regressionCommand);
     setCopied(false);
     setAttempts((current) => [
       next.launch.attempt,
@@ -871,18 +1003,35 @@ export function FailureVerification({
     setInconclusiveReason("");
     await readData(false, true);
     await onReload();
-    setMessage(
-      `Regression recipe r${next.recipe.revision} is armed. Invoke it outside Debrix with the one-time bindings below.`,
-    );
+    if (regressionCommand) {
+      try {
+        await navigator.clipboard.writeText(
+          composeVerificationCommand(regressionCommand, next.launch),
+        );
+        setCopied(true);
+        setMessage(
+          `Regression recipe r${next.recipe.revision} is armed and its one-time command was copied.`,
+        );
+      } catch {
+        setMessageTone("error");
+        setMessage(
+          `Regression recipe r${next.recipe.revision} is armed. Clipboard access failed; use Copy command above.`,
+        );
+      }
+    } else {
+      setMessage(
+        `Regression recipe r${next.recipe.revision} is armed. Add its command above, then copy it.`,
+      );
+    }
   };
 
-  const copyEnvironment = async () => {
-    if (!launch) return;
-    const command = composeVerificationCommand(existingCommand, launch);
+  const copyLaunchCommand = async (nextLaunch: VerificationLaunch) => {
+    const command = composeVerificationCommand(existingCommand, nextLaunch);
     if (!command) return;
     try {
       await navigator.clipboard.writeText(command);
       setCopied(true);
+      setMessageTone("status");
       setMessage("Verification command copied.");
       if (copyFeedbackTimer.current) {
         clearTimeout(copyFeedbackTimer.current);
@@ -899,13 +1048,30 @@ export function FailureVerification({
     }
   };
 
-  const composedCommand = launch
-    ? composeVerificationCommand(existingCommand, launch)
+  const copyEnvironment = async () => {
+    if (!activeLaunch) return;
+    await copyLaunchCommand(activeLaunch);
+  };
+
+  const prepareAndCopy = () =>
+    run("arming", async () => {
+      if (!existingCommand.trim()) {
+        throw new LocalValidationError("Add the command that runs this agent.");
+      }
+      await persistContract();
+      await persistChange();
+      const next = await armLaunch();
+      await copyLaunchCommand(next);
+      await readData(false, true);
+    });
+
+  const composedCommand = activeLaunch
+    ? composeVerificationCommand(existingCommand, activeLaunch)
     : "";
   const visibleCommand =
-    launch && composedCommand
+    activeLaunch && composedCommand
       ? composedCommand.replace(
-          launch.environment.DEBRIX_VERIFICATION_TOKEN,
+          activeLaunch.environment.DEBRIX_VERIFICATION_TOKEN,
           "•••••••••••••••••••••••••••••••••••••••••••",
         )
       : "";
@@ -930,6 +1096,23 @@ export function FailureVerification({
       setup,
     ],
   );
+  const regressionDefaults = useMemo(
+    () => ({
+      name: regressionName(failure.title),
+      instructions: `Run ${
+        existingCommand.trim() || "the original agent scenario"
+      } and require ${
+        contractRevision?.intendedBehavior || "the pinned outcome contract"
+      }.`,
+      entrypointRef: existingCommand.trim(),
+      executionOwner: "coding_agent" as const,
+    }),
+    [
+      contractRevision?.intendedBehavior,
+      existingCommand,
+      failure.title,
+    ],
+  );
   const jumpTo = useCallback(
     (
       id:
@@ -940,18 +1123,66 @@ export function FailureVerification({
         | "proof-heading"
         | "regressions-heading",
     ) => {
+      if (id === "change-heading") {
+        setMessage("");
+        setMessageTone("status");
+        setChangeDialogOpen(true);
+        return;
+      }
       const element = document.getElementById(id);
-      element?.scrollIntoView({
-        block: "start",
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-      });
-      element?.focus({ preventScroll: true });
+      if (!element) return;
+      const behavior = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches
+        ? "auto"
+        : "smooth";
+      const pane = element.closest<HTMLElement>(
+        "[data-verification-scroll-container]",
+      );
+      if (pane) {
+        scrollWithinPane(element, pane, behavior);
+        return;
+      }
+      element.scrollIntoView({ block: "start", behavior });
+      element.focus({ preventScroll: true });
     },
     [],
   );
   const startLabel = verificationStartActionLabel(latestAttempt);
+  const progressIndex = completion
+    ? 3
+    : latestAttempt?.status === "awaiting_result"
+      ? 2
+      : latestAttempt?.status === "bound"
+        ? 1
+        : latestAttempt?.status === "armed"
+          ? 0
+          : -1;
+  const progressLabels = [
+    "Prepared",
+    "Agent running",
+    "Evidence frozen",
+    "Result",
+  ];
+  const openOptionalRegression = () => {
+    const section = document.getElementById("optional-regression");
+    if (!section) return;
+    if (section instanceof HTMLDetailsElement) section.open = true;
+    const behavior = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches
+      ? "auto"
+      : "smooth";
+    const pane = section.closest<HTMLElement>(
+      "[data-verification-scroll-container]",
+    );
+    if (pane) {
+      scrollWithinPane(section, pane, behavior);
+    } else {
+      section.scrollIntoView({ block: "start", behavior });
+    }
+    section.focus({ preventScroll: true });
+  };
 
   return (
     <section aria-labelledby="verification-heading">
@@ -978,38 +1209,32 @@ export function FailureVerification({
         )}
       </div>
 
-      <FailureNarrative
-        model={narrative}
-        loading={!verificationLoaded && action === "loading"}
-        verificationError={verificationError}
-        branchLoading={branchLoading}
-        branchError={branchError}
-        onRetryVerification={() => void readData(true)}
-        onRetryBranches={() => void readBranches()}
-        onOpenBranches={onOpenBranches}
-        onJumpTo={jumpTo}
-      />
-
       <ol
-        className="mt-3 grid gap-px border border-border bg-border sm:grid-cols-4"
-        aria-label={`Verification progress, step ${currentStep} of 4`}
+        className="grid gap-px border border-border bg-border sm:grid-cols-4"
+        aria-label="Verification progress"
       >
-        {VERIFICATION_STEPS.map((step, index) => {
-          const number = (index + 1) as 1 | 2 | 3 | 4;
-          const complete = number < currentStep;
-          const current = number === currentStep;
+        {progressLabels.map((step, index) => {
+          const complete = progressIndex > index;
+          const current = progressIndex === index;
           return (
             <li
               key={step}
               aria-current={current ? "step" : undefined}
-              className={`bg-panel px-2.5 py-2 text-[11px] ${
+              className={`flex items-center gap-2 bg-panel px-3 py-2 text-[11px] ${
                 current ? "font-semibold text-fg" : "text-muted-foreground"
               }`}
             >
-              <span className="font-mono">
-                {complete ? "Done" : `Step ${number}`}
-              </span>
-              <span className="mt-0.5 block">{step}</span>
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  complete
+                    ? "bg-verify"
+                    : current
+                      ? "bg-primary"
+                      : "bg-border-strong"
+                }`}
+                aria-hidden
+              />
+              {step}
             </li>
           );
         })}
@@ -1026,7 +1251,547 @@ export function FailureVerification({
         {action === "idle" ? message : label(action)}
       </p>
 
-      <div className="mt-3 space-y-3">
+      <article
+        className="mt-3 border border-border bg-panel p-4"
+        aria-labelledby="compact-verification-heading"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3
+              id="compact-verification-heading"
+              className="text-sm font-semibold text-fg"
+            >
+              Prepare verification
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Define success, identify the real change, and copy one
+              no-override command.
+            </p>
+          </div>
+          {contractRevision && actualChangeRevision ? (
+            <Badge tone="recorded">Audit setup recorded</Badge>
+          ) : null}
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <fieldset className="min-w-0 space-y-3">
+            <legend className="text-xs font-semibold text-fg">
+              Success predicate
+            </legend>
+            {contractType === "trace_predicate" ? (
+              <>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Trace attribute
+                  </span>
+                  <input
+                    className={`${inputClass} font-mono`}
+                    value={traceAttribute}
+                    maxLength={500}
+                    disabled={fixed || busy}
+                    placeholder="demo.support.resolution"
+                    onChange={(event) =>
+                      setTraceAttribute(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label>
+                    <span className="mb-1 block text-xs font-medium text-fg">
+                      Operator
+                    </span>
+                    <select
+                      className={inputClass}
+                      value={traceOperator}
+                      disabled={fixed || busy}
+                      onChange={(event) =>
+                        setTraceOperator(event.currentTarget.value)
+                      }
+                    >
+                      {[
+                        "exists",
+                        "not_exists",
+                        "eq",
+                        "ne",
+                        "contains",
+                        "gte",
+                        "gt",
+                        "lte",
+                        "lt",
+                      ].map((operator) => (
+                        <option key={operator} value={operator}>
+                          {label(operator)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!["exists", "not_exists"].includes(traceOperator) ? (
+                    <label>
+                      <span className="mb-1 block text-xs font-medium text-fg">
+                        Expected value
+                      </span>
+                      <input
+                        className={`${inputClass} font-mono`}
+                        value={traceExpected}
+                        disabled={fixed || busy}
+                        placeholder={'"auto_refund"'}
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        onChange={(event) =>
+                          setTraceExpected(event.currentTarget.value)
+                        }
+                      />
+                    </label>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <StatusBanner tone="info">
+                {label(contractType)} is selected. Its evidence fields are in
+                Advanced options below.
+              </StatusBanner>
+            )}
+          </fieldset>
+
+          <fieldset className="min-w-0 space-y-3">
+            <legend className="text-xs font-semibold text-fg">
+              Actual change
+            </legend>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-fg">
+                Change summary
+              </span>
+              <input
+                className={inputClass}
+                value={changeSummary}
+                maxLength={500}
+                disabled={fixed || busy}
+                placeholder="Convert billing minor units before building LLM context"
+                onChange={(event) =>
+                  setChangeSummary(event.currentTarget.value)
+                }
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-fg">
+                Project-owned reference
+              </span>
+              <input
+                className={`${inputClass} font-mono`}
+                value={changeReference}
+                maxLength={2_000}
+                disabled={fixed || busy}
+                placeholder="src/agent.py:format_amount"
+                onChange={(event) =>
+                  setChangeReference(event.currentTarget.value)
+                }
+              />
+            </label>
+          </fieldset>
+        </div>
+
+        <label className="mt-4 block">
+          <span className="mb-1 block text-xs font-semibold text-fg">
+            Agent command
+          </span>
+          <input
+            className={`${inputClass} font-mono`}
+            value={existingCommand}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={fixed || busy}
+            placeholder="uv run debrix-real-demo run support"
+            onChange={(event) => {
+              setExistingCommand(event.currentTarget.value);
+              setCopied(false);
+            }}
+          />
+          <span className="mt-1 block text-[11px] text-muted-foreground">
+            Volatile: Debrix copies this command with one-time bindings but
+            never stores or executes it.
+          </span>
+        </label>
+
+        <details className="mt-4 rounded border border-border bg-bg">
+          <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            Advanced options
+          </summary>
+          <div className="grid gap-3 border-t border-border p-3 sm:grid-cols-2">
+            <label className="sm:col-span-2">
+              <span className="mb-1 block text-xs font-medium text-fg">
+                Validator type
+              </span>
+              <select
+                className={inputClass}
+                value={contractType}
+                disabled={fixed || busy}
+                onChange={(event) =>
+                  setContractType(
+                    event.currentTarget.value as OutcomeContractType,
+                  )
+                }
+              >
+                <option value="trace_predicate">Trace predicate</option>
+                <option value="human_verdict">Human verdict</option>
+                <option value="deterministic_test">Deterministic test</option>
+                <option value="state_predicate">State predicate</option>
+                <option value="probabilistic_judge">
+                  Probabilistic judge
+                </option>
+              </select>
+            </label>
+            <label className="sm:col-span-2">
+              <span className="mb-1 block text-xs font-medium text-fg">
+                Intended behavior{" "}
+                <span className="font-normal text-muted-foreground">
+                  (generated for trace predicates)
+                </span>
+              </span>
+              <textarea
+                className={textareaClass}
+                value={intendedBehavior}
+                maxLength={50_000}
+                disabled={fixed || busy}
+                placeholder="Leave blank to describe the trace predicate automatically."
+                onChange={(event) =>
+                  setIntendedBehavior(event.currentTarget.value)
+                }
+              />
+            </label>
+            {contractType === "human_verdict" ? (
+              <label className="sm:col-span-2">
+                <span className="mb-1 block text-xs font-medium text-fg">
+                  Engineer verdict instructions
+                </span>
+                <textarea
+                  className={textareaClass}
+                  value={instructions}
+                  disabled={fixed || busy}
+                  onChange={(event) =>
+                    setInstructions(event.currentTarget.value)
+                  }
+                />
+              </label>
+            ) : null}
+            {contractType === "deterministic_test" ? (
+              <>
+                <label className="sm:col-span-2">
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Project test reference
+                  </span>
+                  <input
+                    className={inputClass}
+                    value={testRef}
+                    disabled={fixed || busy}
+                    onChange={(event) =>
+                      setTestRef(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <label className="sm:col-span-2">
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Workflow instructions
+                  </span>
+                  <textarea
+                    className={textareaClass}
+                    value={instructions}
+                    disabled={fixed || busy}
+                    onChange={(event) =>
+                      setInstructions(event.currentTarget.value)
+                    }
+                  />
+                </label>
+              </>
+            ) : null}
+            {contractType === "state_predicate" ? (
+              <>
+                <label>
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Project state reference
+                  </span>
+                  <input
+                    className={inputClass}
+                    value={stateRef}
+                    disabled={fixed || busy}
+                    onChange={(event) =>
+                      setStateRef(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <label>
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Expression
+                  </span>
+                  <input
+                    className={`${inputClass} font-mono`}
+                    value={stateExpression}
+                    disabled={fixed || busy}
+                    onChange={(event) =>
+                      setStateExpression(event.currentTarget.value)
+                    }
+                  />
+                </label>
+              </>
+            ) : null}
+            {contractType === "probabilistic_judge" ? (
+              <>
+                <label className="sm:col-span-2">
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Judge model
+                  </span>
+                  <input
+                    className={inputClass}
+                    value={judgeModel}
+                    disabled={fixed || busy}
+                    onChange={(event) =>
+                      setJudgeModel(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <label>
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Mean threshold
+                  </span>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={judgeThreshold}
+                    disabled={fixed || busy}
+                    onChange={(event) =>
+                      setJudgeThreshold(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <label>
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Samples
+                  </span>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={judgeSamples}
+                    disabled={fixed || busy}
+                    onChange={(event) =>
+                      setJudgeSamples(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <label className="sm:col-span-2">
+                  <span className="mb-1 block text-xs font-medium text-fg">
+                    Rubric
+                  </span>
+                  <textarea
+                    className={textareaClass}
+                    value={judgeRubric}
+                    disabled={fixed || busy}
+                    onChange={(event) =>
+                      setJudgeRubric(event.currentTarget.value)
+                    }
+                  />
+                </label>
+              </>
+            ) : null}
+            <label>
+              <span className="mb-1 block text-xs font-medium text-fg">
+                Change type
+              </span>
+              <select
+                className={inputClass}
+                value={changeType}
+                disabled={fixed || busy}
+                onChange={(event) =>
+                  setChangeType(
+                    event.currentTarget.value as ActualChangeType,
+                  )
+                }
+              >
+                {["source", "prompt", "schema", "model", "tool", "policy"].map(
+                  (value) => (
+                    <option key={value} value={value}>
+                      {label(value)}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <label>
+              <span className="mb-1 block text-xs font-medium text-fg">
+                Revision
+              </span>
+              <input
+                className={`${inputClass} font-mono`}
+                value={changeRevision}
+                disabled={fixed || busy}
+                onChange={(event) =>
+                  setChangeRevision(event.currentTarget.value)
+                }
+              />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="mb-1 block text-xs font-medium text-fg">
+                Change details
+              </span>
+              <textarea
+                className={textareaClass}
+                value={changeDetails}
+                disabled={fixed || busy}
+                onChange={(event) =>
+                  setChangeDetails(event.currentTarget.value)
+                }
+              />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="mb-1 block text-xs font-medium text-fg">
+                SHA-256
+              </span>
+              <input
+                className={`${inputClass} font-mono`}
+                value={changeDigest}
+                disabled={fixed || busy}
+                onChange={(event) =>
+                  setChangeDigest(event.currentTarget.value)
+                }
+              />
+            </label>
+          </div>
+        </details>
+
+        {fixedProof ? (
+          <div
+            className="mt-4 border border-verify/40 bg-success-bg p-4 text-success-fg"
+            role="status"
+          >
+            <div className="flex items-center gap-2">
+              <ShieldCheck size={16} aria-hidden />
+              <p className="text-sm font-semibold">Verification complete</p>
+            </div>
+            <p className="mt-1 text-xs">
+              No further action is required for this fix. Immutable Fixed proof{" "}
+              <span className="font-mono">{fixedProof.id}</span> preserves the
+              passing evidence.
+            </p>
+            <div className="mt-3">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={openOptionalRegression}
+              >
+                Optional: create a regression recipe
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <p className="text-xs text-muted-foreground">
+              {latestAttempt
+                ? verificationStatusCopy(latestAttempt)
+                : "Ready to prepare a no-override run."}
+            </p>
+            <Button
+              variant="primary"
+              disabled={busy || isActiveVerification(latestAttempt)}
+              onClick={() => void prepareAndCopy()}
+            >
+              <Copy size={14} aria-hidden />
+              {action === "arming"
+                ? "Preparing…"
+                : "Prepare & copy verification command"}
+            </Button>
+          </div>
+        )}
+
+        {action === "evaluating" ? (
+          <StatusBanner tone="info" className="mt-3">
+            Evaluating the frozen trace against the pinned predicate…
+          </StatusBanner>
+        ) : completion && !completion.fixedProof ? (
+          <StatusBanner
+            tone={
+              completion.outcomeResult.result === "passed"
+                ? "success"
+                : completion.outcomeResult.result === "failed"
+                  ? "failure"
+                  : "warning"
+            }
+            className="mt-3"
+          >
+            <p className="font-medium">
+              Verification {completion.outcomeResult.result}
+            </p>
+            <p className="mt-1 text-xs">
+              The attempt and its frozen evidence remain available for review.
+            </p>
+          </StatusBanner>
+        ) : latestAttempt?.status === "awaiting_result" &&
+          resultContractRevision?.contractType !== "trace_predicate" ? (
+          <StatusBanner tone="warning" className="mt-3">
+            Frozen evidence is ready. Open Detailed verification controls to
+            record the selected validator’s explicit outcome.
+          </StatusBanner>
+        ) : null}
+
+        {activeLaunch ? (
+          <div className="mt-3 border border-warning-border bg-warning-bg p-3">
+            <p className="text-xs font-semibold text-warning-fg">
+              One-time command ready
+            </p>
+            {visibleCommand ? (
+              <pre className="mt-2 overflow-x-auto border border-border bg-bg p-2 font-mono text-[11px] leading-5 text-fg">
+                {visibleCommand}
+              </pre>
+            ) : null}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={!composedCommand}
+                onClick={() => void copyEnvironment()}
+              >
+                {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+                {copied ? "Copied" : "Copy command"}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy}
+                onClick={cancel}
+              >
+                Cancel attempt
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </article>
+
+      <details className="mt-3 border border-border bg-panel">
+        <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          Advanced verification records and evidence
+        </summary>
+        <div className="border-t border-border p-3">
+          <FailureNarrative
+            model={narrative}
+            loading={!verificationLoaded && action === "loading"}
+            verificationError={verificationError}
+            branchLoading={branchLoading}
+            branchError={branchError}
+            onRetryVerification={() => void readData(true)}
+            onRetryBranches={() => void readBranches()}
+            onOpenBranches={onOpenBranches}
+            onJumpTo={jumpTo}
+          />
+        </div>
+      </details>
+
+      <details className="mt-3 border border-border bg-panel">
+        <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          Detailed verification controls
+        </summary>
+      <div className="space-y-3 border-t border-border p-3">
         <article
           className="border border-border bg-panel p-4"
           aria-labelledby="success-heading"
@@ -1184,6 +1949,9 @@ export function FailureVerification({
                       value={traceExpected}
                       disabled={fixed || busy}
                       placeholder={'1, true, or "useful"'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       onChange={(event) =>
                         setTraceExpected(event.currentTarget.value)
                       }
@@ -1336,147 +2104,40 @@ export function FailureVerification({
           </div>
         </article>
 
-        <article
-          className="border border-border bg-panel p-4"
-          aria-labelledby="change-heading"
-        >
+        <article className="border border-border bg-panel p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3
                 id="change-heading"
-                tabIndex={-1}
-                className="text-xs font-semibold text-fg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="text-xs font-semibold text-fg"
               >
                 2. Record the actual change
               </h3>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Reference the project-owned source, prompt, schema, model, or
-                policy revision.
+                {actualChangeRevision
+                  ? actualChangeRevision.summary
+                  : "Reference the project-owned source, prompt, schema, model, or policy revision."}
               </p>
+              {actualChangeRevision ? (
+                <p
+                  className="mt-2 break-all font-mono text-[10px] text-fg"
+                  title={actualChangeRevision.reference}
+                >
+                  {actualChangeRevision.reference}
+                </p>
+              ) : null}
             </div>
-            {actualChangeRevision ? (
-              <Badge tone="recorded">
-                {label(actualChangeRevision.changeType)} · r
-                {actualChangeRevision.revision}
-              </Badge>
-            ) : null}
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label>
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Type
-              </span>
-              <select
-                className={inputClass}
-                value={changeType}
-                disabled={fixed || busy}
-                onChange={(event) =>
-                  setChangeType(event.currentTarget.value as ActualChangeType)
-                }
-              >
-                {(
-                  [
-                    "source",
-                    "prompt",
-                    "schema",
-                    "tool",
-                    "model",
-                    "policy",
-                    "other",
-                  ] as const
-                ).map((value) => (
-                  <option key={value} value={value}>
-                    {label(value)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Project-owned reference
-              </span>
-              <input
-                className={inputClass}
-                value={changeReference}
-                maxLength={2_000}
-                disabled={fixed || busy}
-                placeholder="src/agent.py, commit, PR, or revision ID"
-                onChange={(event) =>
-                  setChangeReference(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label className="sm:col-span-2">
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Summary
-              </span>
-              <input
-                className={inputClass}
-                value={changeSummary}
-                maxLength={500}
-                disabled={fixed || busy}
-                onChange={(event) =>
-                  setChangeSummary(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label className="sm:col-span-2">
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Details{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </span>
-              <textarea
-                className={textareaClass}
-                value={changeDetails}
-                maxLength={50_000}
-                disabled={fixed || busy}
-                onChange={(event) =>
-                  setChangeDetails(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label>
-              <span className="mb-1 block text-xs font-medium text-fg">
-                Revision{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </span>
-              <input
-                className={inputClass}
-                value={changeRevision}
-                maxLength={500}
-                disabled={fixed || busy}
-                onChange={(event) =>
-                  setChangeRevision(event.currentTarget.value)
-                }
-              />
-            </label>
-            <label>
-              <span className="mb-1 block text-xs font-medium text-fg">
-                SHA-256{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </span>
-              <input
-                className={`${inputClass} font-mono`}
-                value={changeDigest}
-                maxLength={64}
-                disabled={fixed || busy}
-                onChange={(event) => setChangeDigest(event.currentTarget.value)}
-              />
-            </label>
-          </div>
-          <div className="mt-3 flex justify-end">
             <Button
               size="sm"
-              onClick={() => void saveChange()}
-              disabled={fixed || busy}
+              variant={actualChangeRevision ? "ghost" : "secondary"}
+              onClick={() => {
+                setMessage("");
+                setMessageTone("status");
+                setChangeDialogOpen(true);
+              }}
+              disabled={fixed}
             >
-              {action === "saving_change" ? "Saving…" : "Save actual change"}
+              {actualChangeRevision ? "Review change" : "Record change"}
             </Button>
           </div>
         </article>
@@ -1533,7 +2194,7 @@ export function FailureVerification({
               value={existingCommand}
               autoComplete="off"
               spellCheck={false}
-              placeholder="uv run python fail_run.py"
+              placeholder="uv run your-agent-command"
               onChange={(event) => {
                 setExistingCommand(event.currentTarget.value);
                 setCopied(false);
@@ -1544,11 +2205,11 @@ export function FailureVerification({
             </span>
           </label>
 
-          {launch ? (
+          {activeLaunch ? (
             <div className="mt-3 border border-warning-border bg-warning-bg p-3">
               <p className="text-xs font-semibold text-warning-fg">
                 One-time{" "}
-                {launch.attempt.purpose === "regression_rerun"
+                {activeLaunch.attempt.purpose === "regression_rerun"
                   ? "regression "
                   : ""}
                 launch context
@@ -2293,17 +2954,60 @@ export function FailureVerification({
               </Button>
             </div>
           ) : null}
-          <FailureRegressions
-            fixedProof={fixedProof}
-            regressions={regressions}
-            activeVerification={isActiveVerification(latestAttempt)}
-            disabled={busy}
-            onChanged={refreshRegressions}
-            onStarted={acceptRegressionLaunch}
-          />
           </section>
         </article>
       </div>
+      </details>
+
+      {fixedProof ? (
+        <details
+          id="optional-regression"
+          tabIndex={-1}
+          className="mt-3 border border-border bg-panel"
+        >
+          <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            Optional regression recipe
+          </summary>
+          <div className="border-t border-border p-3">
+            <FailureRegressions
+              fixedProof={fixedProof}
+              regressions={regressions}
+              activeVerification={isActiveVerification(latestAttempt)}
+              defaults={regressionDefaults}
+              disabled={busy}
+              onChanged={refreshRegressions}
+              onStarted={acceptRegressionLaunch}
+            />
+          </div>
+        </details>
+      ) : null}
+
+      <ActualChangeDialog
+        open={changeDialogOpen}
+        draft={{
+          changeType,
+          reference: changeReference,
+          summary: changeSummary,
+          details: changeDetails,
+          revision: changeRevision,
+          digest: changeDigest,
+        }}
+        currentRevision={actualChangeRevision}
+        fixed={fixed}
+        busy={busy}
+        saving={action === "saving_change"}
+        error={messageTone === "error" ? message : null}
+        onOpenChange={setChangeDialogOpen}
+        onDraftChange={(draft: ActualChangeDraft) => {
+          setChangeType(draft.changeType);
+          setChangeReference(draft.reference);
+          setChangeSummary(draft.summary);
+          setChangeDetails(draft.details);
+          setChangeRevision(draft.revision);
+          setChangeDigest(draft.digest);
+        }}
+        onSave={() => void saveChange()}
+      />
     </section>
   );
 }
