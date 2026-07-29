@@ -1,6 +1,7 @@
 pub mod app_icon;
 pub mod branches;
 pub mod control;
+pub mod data_root;
 pub mod db;
 mod failure_commands;
 pub mod failures;
@@ -1334,7 +1335,7 @@ pub fn run() {
             }
 
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+            data_root::prepare_data_root(&data_dir).map_err(|error| error.to_string())?;
             let db_path = data_dir.join("debrix.db");
             println!("[debrix/db] opening {}", db_path.display());
             let db = Db::open(&db_path).map_err(|e| e.to_string())?;

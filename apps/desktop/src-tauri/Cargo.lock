@@ -790,9 +790,11 @@ dependencies = [
  "tauri-plugin-deep-link",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
  "tokio",
  "tower",
  "ulid",
+ "uuid",
 ]
 
 [[package]]
