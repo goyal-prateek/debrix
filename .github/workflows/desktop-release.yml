@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: desktop-release-${{ github.ref }}
@@ -23,6 +24,7 @@ jobs:
       name: desktop-production
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      AWS_RELEASE_ROLE_ARN: ${{ vars.AWS_RELEASE_ROLE_ARN }}
       DESKTOP_RELEASES_BUCKET: ${{ vars.DESKTOP_RELEASES_BUCKET }}
       DESKTOP_GATE_PUBLISHER_TOKEN: ${{ secrets.DESKTOP_GATE_PUBLISHER_TOKEN }}
       DEBRIX_REQUIRE_DEVELOPER_ID: ${{ vars.DEBRIX_REQUIRE_DEVELOPER_ID || 'false' }}
@@ -210,8 +212,8 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ env.AWS_RELEASE_ROLE_ARN }}
+          role-session-name: debrix-desktop-${{ github.run_id }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Verify private artifact bucket
