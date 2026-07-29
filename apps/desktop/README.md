@@ -92,8 +92,8 @@ Configure a protected `desktop-production` GitHub environment with:
 
 - `TAURI_SIGNING_PRIVATE_KEY` and
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`;
-- `DESKTOP_RELEASES_BUCKET`, `DESKTOP_GATE_PUBLISHER_TOKEN`,
-  `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`;
+- `DESKTOP_GATE_PUBLISHER_TOKEN`, `AWS_ACCESS_KEY_ID`, and
+  `AWS_SECRET_ACCESS_KEY`;
 - either no Apple secrets, or the complete set:
   `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
   `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, `APPLE_API_KEY`,
@@ -102,6 +102,9 @@ Configure a protected `desktop-production` GitHub environment with:
 Set the environment variable `DEBRIX_REQUIRE_DEVELOPER_ID=false` initially.
 Change it to `true` after Apple membership and production credentials are ready.
 Partial Apple credentials always fail.
+
+Configure `DESKTOP_RELEASES_BUCKET` and `AWS_REGION` as protected environment
+variables; bucket names are configuration, not secrets.
 
 The permanent updater private key generated for this workspace is outside the
 repository at `~/.tauri/debrix-updater.key`; its password is in the adjacent

@@ -23,7 +23,7 @@ jobs:
       name: desktop-production
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
-      DESKTOP_RELEASES_BUCKET: ${{ secrets.DESKTOP_RELEASES_BUCKET }}
+      DESKTOP_RELEASES_BUCKET: ${{ vars.DESKTOP_RELEASES_BUCKET }}
       DESKTOP_GATE_PUBLISHER_TOKEN: ${{ secrets.DESKTOP_GATE_PUBLISHER_TOKEN }}
       DEBRIX_REQUIRE_DEVELOPER_ID: ${{ vars.DEBRIX_REQUIRE_DEVELOPER_ID || 'false' }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
