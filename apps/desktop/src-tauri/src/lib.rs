@@ -1,6 +1,7 @@
 pub mod app_icon;
 pub mod branches;
 pub mod control;
+pub mod control_plane;
 pub mod data_root;
 pub mod db;
 mod failure_commands;
@@ -28,6 +29,7 @@ use branches::{
     PreviewBranchBoundariesInput, PromoteExperimentSessionInput, PromoteExperimentSessionResult,
     RecordBranchAssessmentInput, ResolveBranchBreakpointInput, UpdateBranchFindingInput,
 };
+use control_plane::{DesktopGateSnapshot, DesktopGateState};
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
     ReplaySession, ReplayTapeEntry, SpanDetail, SpanRow, TimelineBucket, TraceListFilter, TraceRow,
@@ -93,6 +95,13 @@ fn otlp_stats(state: tauri::State<'_, IngestState>) -> (u64, u64) {
 fn ingest_health(state: tauri::State<'_, IngestState>) -> HealthSnapshot {
     state.refresh_disk_stats();
     state.health.snapshot()
+}
+
+#[tauri::command]
+async fn get_desktop_gate_snapshot(
+    state: tauri::State<'_, DesktopGateState>,
+) -> Result<DesktopGateSnapshot, String> {
+    Ok(state.snapshot().await)
 }
 
 /// Recent spans from SQLite (kept for smoke / debugging).
@@ -1367,6 +1376,9 @@ pub fn run() {
             app.manage(ingest.clone());
             app.manage(ports.clone());
             app.manage(handles.clone());
+            let desktop_gate = DesktopGateState::load(data_dir.clone());
+            app.manage(desktop_gate.clone());
+            control_plane::spawn_production_refresh(desktop_gate);
 
             let mcp = McpState {
                 db,
@@ -1384,6 +1396,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             otlp_stats,
             ingest_health,
+            get_desktop_gate_snapshot,
             list_recent_spans,
             list_traces,
             list_spans_for_trace,

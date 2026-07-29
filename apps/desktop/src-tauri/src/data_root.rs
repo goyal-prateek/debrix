@@ -7,7 +7,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use std::fmt;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -430,6 +430,7 @@ mod tests {
     use super::*;
     use crate::payloads::BlobStore;
     use rusqlite::params;
+    use std::path::PathBuf;
     use tempfile::TempDir;
 
     fn roots() -> (TempDir, PathBuf, PathBuf) {
