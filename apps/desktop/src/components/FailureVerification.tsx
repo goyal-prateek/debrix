@@ -5,6 +5,7 @@ import {
   compatibilityCopy,
   composeVerificationCommand,
   isActiveVerification,
+  isCurrentVerificationLaunch,
   parseJsonScalarInput,
   selectLatestVerificationAttempt,
   selectAttemptOutcomeContract,
@@ -218,6 +219,9 @@ export function FailureVerification({
   const actualChangeRevision = currentChange(setup);
   const busy = action !== "idle" || !verificationLoaded;
   const fixed = failure.status === "fixed";
+  const activeLaunch = isCurrentVerificationLaunch(launch, latestAttempt)
+    ? launch
+    : null;
   const proofValidator = completion?.outcomeResult.validator ?? {};
   const proofEvidence = completion?.outcomeResult.evidence ?? {};
   const proofProvenance = recordValue(proofEvidence.provenance);
@@ -408,6 +412,12 @@ export function FailureVerification({
     },
     [],
   );
+
+  useEffect(() => {
+    if (!launch || isCurrentVerificationLaunch(launch, latestAttempt)) return;
+    setLaunch(null);
+    setCopied(false);
+  }, [launch, latestAttempt]);
 
   useEffect(() => {
     if (
@@ -702,6 +712,7 @@ export function FailureVerification({
         },
       });
       setLaunch(null);
+      setCopied(false);
       await readData(false, true);
       setMessage("Verification attempt cancelled.");
     });
@@ -731,6 +742,7 @@ export function FailureVerification({
         ),
       );
       setLaunch(null);
+      setCopied(false);
       await onReload();
       await readData(false, true);
       setMessage(
@@ -864,6 +876,8 @@ export function FailureVerification({
           item.id === next.attempt.id ? next.attempt : item,
         ),
       );
+      setLaunch(null);
+      setCopied(false);
       await onReload();
       await readData(false, true);
       setMessage(
@@ -899,6 +913,8 @@ export function FailureVerification({
           item.id === next.attempt.id ? next.attempt : item,
         ),
       );
+      setLaunch(null);
+      setCopied(false);
       await onReload();
       await readData(false, true);
       setMessage(
@@ -1033,8 +1049,8 @@ export function FailureVerification({
   };
 
   const copyEnvironment = async () => {
-    if (!launch) return;
-    await copyLaunchCommand(launch);
+    if (!activeLaunch) return;
+    await copyLaunchCommand(activeLaunch);
   };
 
   const prepareAndCopy = () =>
@@ -1049,13 +1065,13 @@ export function FailureVerification({
       await readData(false, true);
     });
 
-  const composedCommand = launch
-    ? composeVerificationCommand(existingCommand, launch)
+  const composedCommand = activeLaunch
+    ? composeVerificationCommand(existingCommand, activeLaunch)
     : "";
   const visibleCommand =
-    launch && composedCommand
+    activeLaunch && composedCommand
       ? composedCommand.replace(
-          launch.environment.DEBRIX_VERIFICATION_TOKEN,
+          activeLaunch.environment.DEBRIX_VERIFICATION_TOKEN,
           "•••••••••••••••••••••••••••••••••••••••••••",
         )
       : "";
@@ -1148,6 +1164,25 @@ export function FailureVerification({
     "Evidence frozen",
     "Result",
   ];
+  const openOptionalRegression = () => {
+    const section = document.getElementById("optional-regression");
+    if (!section) return;
+    if (section instanceof HTMLDetailsElement) section.open = true;
+    const behavior = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches
+      ? "auto"
+      : "smooth";
+    const pane = section.closest<HTMLElement>(
+      "[data-verification-scroll-container]",
+    );
+    if (pane) {
+      scrollWithinPane(section, pane, behavior);
+    } else {
+      section.scrollIntoView({ block: "start", behavior });
+    }
+    section.focus({ preventScroll: true });
+  };
 
   return (
     <section aria-labelledby="verification-heading">
@@ -1627,33 +1662,55 @@ export function FailureVerification({
           </div>
         </details>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-          <p className="text-xs text-muted-foreground">
-            {latestAttempt
-              ? verificationStatusCopy(latestAttempt)
-              : "Ready to prepare a no-override run."}
-          </p>
-          <Button
-            variant="primary"
-            disabled={
-              fixed ||
-              busy ||
-              isActiveVerification(latestAttempt)
-            }
-            onClick={() => void prepareAndCopy()}
+        {fixedProof ? (
+          <div
+            className="mt-4 border border-verify/40 bg-success-bg p-4 text-success-fg"
+            role="status"
           >
-            <Copy size={14} aria-hidden />
-            {action === "arming"
-              ? "Preparing…"
-              : "Prepare & copy verification command"}
-          </Button>
-        </div>
+            <div className="flex items-center gap-2">
+              <ShieldCheck size={16} aria-hidden />
+              <p className="text-sm font-semibold">Verification complete</p>
+            </div>
+            <p className="mt-1 text-xs">
+              No further action is required for this fix. Immutable Fixed proof{" "}
+              <span className="font-mono">{fixedProof.id}</span> preserves the
+              passing evidence.
+            </p>
+            <div className="mt-3">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={openOptionalRegression}
+              >
+                Optional: create a regression recipe
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <p className="text-xs text-muted-foreground">
+              {latestAttempt
+                ? verificationStatusCopy(latestAttempt)
+                : "Ready to prepare a no-override run."}
+            </p>
+            <Button
+              variant="primary"
+              disabled={busy || isActiveVerification(latestAttempt)}
+              onClick={() => void prepareAndCopy()}
+            >
+              <Copy size={14} aria-hidden />
+              {action === "arming"
+                ? "Preparing…"
+                : "Prepare & copy verification command"}
+            </Button>
+          </div>
+        )}
 
         {action === "evaluating" ? (
           <StatusBanner tone="info" className="mt-3">
             Evaluating the frozen trace against the pinned predicate…
           </StatusBanner>
-        ) : completion ? (
+        ) : completion && !completion.fixedProof ? (
           <StatusBanner
             tone={
               completion.outcomeResult.result === "passed"
@@ -1668,9 +1725,7 @@ export function FailureVerification({
               Verification {completion.outcomeResult.result}
             </p>
             <p className="mt-1 text-xs">
-              {completion.fixedProof
-                ? `Immutable Fixed proof ${completion.fixedProof.id} was created.`
-                : "The attempt and its frozen evidence remain available for review."}
+              The attempt and its frozen evidence remain available for review.
             </p>
           </StatusBanner>
         ) : latestAttempt?.status === "awaiting_result" &&
@@ -1681,7 +1736,7 @@ export function FailureVerification({
           </StatusBanner>
         ) : null}
 
-        {launch ? (
+        {activeLaunch ? (
           <div className="mt-3 border border-warning-border bg-warning-bg p-3">
             <p className="text-xs font-semibold text-warning-fg">
               One-time command ready
@@ -2150,11 +2205,11 @@ export function FailureVerification({
             </span>
           </label>
 
-          {launch ? (
+          {activeLaunch ? (
             <div className="mt-3 border border-warning-border bg-warning-bg p-3">
               <p className="text-xs font-semibold text-warning-fg">
                 One-time{" "}
-                {launch.attempt.purpose === "regression_rerun"
+                {activeLaunch.attempt.purpose === "regression_rerun"
                   ? "regression "
                   : ""}
                 launch context
@@ -2905,7 +2960,11 @@ export function FailureVerification({
       </details>
 
       {fixedProof ? (
-        <details className="mt-3 border border-border bg-panel">
+        <details
+          id="optional-regression"
+          tabIndex={-1}
+          className="mt-3 border border-border bg-panel"
+        >
           <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             Optional regression recipe
           </summary>

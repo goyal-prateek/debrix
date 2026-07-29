@@ -33,6 +33,18 @@ export function isActiveVerification(
   );
 }
 
+export function isCurrentVerificationLaunch(
+  launch: VerificationLaunch | null,
+  attempt: VerificationAttempt | null,
+): boolean {
+  return Boolean(
+    launch &&
+      attempt &&
+      launch.attempt.id === attempt.id &&
+      isActiveVerification(attempt),
+  );
+}
+
 export function selectLatestVerificationAttempt(
   attempts: VerificationAttempt[],
 ): VerificationAttempt | null {

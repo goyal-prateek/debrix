@@ -8,6 +8,7 @@ import {
   compatibilityCopy,
   composeVerificationCommand,
   isActiveVerification,
+  isCurrentVerificationLaunch,
   parseJsonScalarInput,
   regressionRecurrenceCopy,
   selectAttemptOutcomeContract,
@@ -87,6 +88,32 @@ describe("Failure verification presentation", () => {
     expect(selectLatestVerificationAttempt([older, newer])).toBe(newer);
     expect(isActiveVerification(newer)).toBe(true);
     expect(isActiveVerification(older)).toBe(false);
+  });
+
+  it("keeps one-time launch controls only for the matching active attempt", () => {
+    const armed = attempt("armed");
+    const launch = {
+      attempt: armed,
+      runToken: "a".repeat(43),
+      environment: {
+        DEBRIX_VERIFICATION_ATTEMPT_ID: armed.id,
+        DEBRIX_VERIFICATION_TOKEN: "a".repeat(43),
+      },
+    } as VerificationLaunch;
+
+    expect(isCurrentVerificationLaunch(launch, armed)).toBe(true);
+    expect(
+      isCurrentVerificationLaunch(launch, {
+        ...armed,
+        status: "passed",
+      }),
+    ).toBe(false);
+    expect(
+      isCurrentVerificationLaunch(launch, {
+        ...armed,
+        id: "verification_01arz3ndektsv4rrffq69g5faw",
+      }),
+    ).toBe(false);
   });
 
   it("resolves outcome input from the attempt-pinned revision", () => {
