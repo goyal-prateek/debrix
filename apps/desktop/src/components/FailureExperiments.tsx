@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FailureExperimentSection } from "../app/router";
 import { executionTimeline } from "../lib/branchBoundaryUi";
+import { experimentStatePresentation } from "../lib/failureStatePresentation";
 import {
   coerceFailureServiceError,
   presentFailureError,
@@ -39,6 +40,7 @@ import { FailureBranches } from "./FailureBranches";
 import { ExperimentBreakpointSummary } from "./ExperimentBreakpointSummary";
 import { ExperimentConclusion } from "./ExperimentConclusion";
 import { FailureReproductions } from "./FailureReproductions";
+import { FailureStateSummary } from "./FailureStateSummary";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
@@ -606,6 +608,11 @@ export function FailureExperiments({
           </Button>
         </header>
 
+        <FailureStateSummary
+          headingId="active-experiment-state-heading"
+          state={experimentStatePresentation(activeSession.status)}
+        />
+
         {error ? (
           <StatusBanner tone={error.retryable ? "warning" : "failure"}>
             <p className="font-medium">{error.title}</p>
@@ -689,6 +696,11 @@ export function FailureExperiments({
           </div>
         </div>
       </section>
+
+      <FailureStateSummary
+        headingId="experiment-state-heading"
+        state={experimentStatePresentation(selectedSession?.status ?? "ready")}
+      />
 
       {error ? (
         <StatusBanner tone={error.retryable ? "warning" : "failure"}>

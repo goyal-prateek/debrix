@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import {
   type ReactNode,
@@ -319,36 +320,39 @@ function DiagnosticsDialog({
   onClose: () => void;
 }) {
   return (
-    <div
-      aria-labelledby="gate-diagnostics-title"
-      aria-modal="true"
-      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-overlay px-6"
-      role="dialog"
+    <Dialog.Root
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <section className="w-full max-w-xl rounded-lg border border-border bg-panel p-6 shadow-xl">
-        <h2
-          className="text-lg font-semibold text-foreground"
-          id="gate-diagnostics-title"
-        >
-          Sanitized Gate diagnostics
-        </h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          This report excludes emails, tokens, artifact URLs, local paths,
-          prompts, payloads, and evidence.
-        </p>
-        <pre className="mt-4 max-h-80 overflow-auto rounded bg-background p-3 text-xs text-foreground">
-          {JSON.stringify(diagnostics, null, 2)}
-        </pre>
-        <button
-          autoFocus
-          className="mt-4 rounded bg-fg px-4 py-2 text-sm font-semibold text-background"
-          onClick={onClose}
-          type="button"
-        >
-          Close
-        </button>
-      </section>
-    </div>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[var(--z-modal)] bg-overlay" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[calc(var(--z-modal)+1)] w-[min(36rem,calc(100vw-3rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-panel p-6 shadow-xl outline-none">
+          <Dialog.Title
+            className="text-lg font-semibold text-foreground"
+          >
+            Sanitized Gate diagnostics
+          </Dialog.Title>
+          <Dialog.Description className="mt-1 text-xs text-muted-foreground">
+            This report excludes emails, tokens, artifact URLs, local paths,
+            prompts, payloads, and evidence.
+          </Dialog.Description>
+          <pre className="mt-4 max-h-80 overflow-auto rounded bg-background p-3 text-xs text-foreground">
+            {JSON.stringify(diagnostics, null, 2)}
+          </pre>
+          <Dialog.Close asChild>
+            <button
+              autoFocus
+              className="mt-4 rounded bg-fg px-4 py-2 text-sm font-semibold text-background"
+              type="button"
+            >
+              Close
+            </button>
+          </Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

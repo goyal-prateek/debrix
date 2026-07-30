@@ -138,6 +138,16 @@ function boundedViewWindow(range: RelativeTimeRange): {
 function App() {
   const { route, navigate } = useHashRoute();
   const view = routeToView(route);
+  const routeFocusKey = JSON.stringify(route);
+  const previousRouteFocusKey = useRef(routeFocusKey);
+  useEffect(() => {
+    if (previousRouteFocusKey.current === routeFocusKey) return;
+    previousRouteFocusKey.current = routeFocusKey;
+    const frame = requestAnimationFrame(() => {
+      focusWorkspaceHeading(document);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [routeFocusKey]);
   const lastOpenedFailureForAnalytics = useRef<string | null>(null);
   useEffect(() => {
     const failureId =

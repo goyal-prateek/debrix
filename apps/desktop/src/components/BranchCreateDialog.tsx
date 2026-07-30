@@ -61,6 +61,7 @@ export function BranchCreateDialog({
   createOverride,
 }: Props) {
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const constantsInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [preview, setPreview] = useState<BranchBoundaryPreview | null>(null);
   const [selectedBoundaryKey, setSelectedBoundaryKey] = useState("");
   const [title, setTitle] = useState("");
@@ -148,6 +149,7 @@ export function BranchCreateDialog({
         message: "Use an object such as {\"region\":\"us-east\"}.",
         retryable: true,
       });
+      window.requestAnimationFrame(() => constantsInputRef.current?.focus());
       return;
     }
     setBusy(true);
@@ -381,6 +383,7 @@ export function BranchCreateDialog({
                   aria-hidden
                 />
                 <textarea
+                  ref={constantsInputRef}
                   rows={3}
                   value={constantsJson}
                   onChange={(event) =>

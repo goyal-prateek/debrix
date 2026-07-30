@@ -7,6 +7,8 @@ import type {
   FailureAuditReport,
   FailureId,
 } from "../lib/types";
+import { evidenceStatePresentation } from "../lib/failureStatePresentation";
+import { FailureStateSummary } from "./FailureStateSummary";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
@@ -174,6 +176,10 @@ export function FailureAudit({ failureId }: { failureId: FailureId }) {
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      <FailureStateSummary
+        headingId="audit-state-heading"
+        state={evidenceStatePresentation(report.subject.evidenceCompleteness)}
+      />
       <section
         aria-labelledby="failure-audit-heading"
         className="rounded-lg border border-border bg-panel p-4"

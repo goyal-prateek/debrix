@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { regressionRecurrenceCopy } from "../lib/failureVerification";
+import { regressionStatePresentation } from "../lib/failureStatePresentation";
 import { captureProductEvent } from "../lib/productAnalytics";
 import {
   coerceFailureServiceError,
@@ -28,6 +29,7 @@ import type {
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
+import { FailureStateSummary } from "./FailureStateSummary";
 
 type Props = {
   fixedProof: FixedProof | null;
@@ -482,6 +484,15 @@ export function FailureRegressions({
                       {label(detail.recurrenceState)}
                     </Badge>
                   </div>
+                </div>
+
+                <div className="mt-3">
+                  <FailureStateSummary
+                    headingId={`regression-state-${detail.regression.id}`}
+                    state={regressionStatePresentation(
+                      archived ? "archived" : detail.recurrenceState,
+                    )}
+                  />
                 </div>
 
                 <p className="mt-2 text-xs text-fg">
