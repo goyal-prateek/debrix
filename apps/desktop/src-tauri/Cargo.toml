@@ -1,6 +1,6 @@
 [package]
 name = "debrix"
-version = "0.1.0"
+version = "0.1.1"
 description = "Debrix — local-first AI Agent DevTools"
 authors = ["Debrix"]
 edition = "2021"

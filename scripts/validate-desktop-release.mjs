@@ -98,5 +98,24 @@ if (
 ) {
   fail("the checked-in macOS baseline must be ad-hoc signed with hardened runtime");
 }
+const releaseWorkflow = fs.readFileSync(
+  path.join(root, ".github/workflows/desktop-release.yml"),
+  "utf8",
+);
+for (const variable of [
+  "APPLE_CERTIFICATE",
+  "APPLE_CERTIFICATE_PASSWORD",
+  "APPLE_TEAM_ID",
+  "APPLE_API_KEY",
+  "APPLE_API_ISSUER",
+  "APPLE_API_PRIVATE_KEY",
+]) {
+  if (!releaseWorkflow.includes(`unset ${variable}`)) {
+    fail(`ad-hoc release builds must unset ${variable}`);
+  }
+}
+if (!releaseWorkflow.includes('export APPLE_SIGNING_IDENTITY="-"')) {
+  fail("ad-hoc release builds must explicitly select signing identity -");
+}
 
 console.log(`Desktop release contract valid for ${tag}`);

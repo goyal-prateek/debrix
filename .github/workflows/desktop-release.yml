@@ -163,9 +163,22 @@ jobs:
           echo "DEBRIX_SOURCE_ACCEPTANCE_PATH=$DEBRIX_ACCEPTANCE_OUTPUT" >> "$GITHUB_ENV"
 
       - name: Build signed Apple Silicon artifacts
+        shell: bash
         env:
           DEBRIX_SIGNING_MODE: ${{ steps.signing.outputs.mode }}
-        run: pnpm --filter debrix-desktop tauri build --target aarch64-apple-darwin --bundles app,dmg
+        run: |
+          if [[ "$DEBRIX_SIGNING_MODE" == "ADHOC" ]]; then
+            unset APPLE_CERTIFICATE
+            unset APPLE_CERTIFICATE_PASSWORD
+            unset APPLE_TEAM_ID
+            unset APPLE_API_KEY
+            unset APPLE_API_ISSUER
+            unset APPLE_API_PRIVATE_KEY
+            export APPLE_SIGNING_IDENTITY="-"
+          fi
+          pnpm --filter debrix-desktop tauri build \
+            --target aarch64-apple-darwin \
+            --bundles app,dmg
 
       - name: Locate release artifacts
         shell: bash
