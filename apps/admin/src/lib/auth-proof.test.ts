@@ -42,16 +42,17 @@ describe("admin email-link proof boundary", () => {
   it("scrubs fragments before the application bundle and never persists proofs", () => {
     const root = join(import.meta.dirname, "../..");
     const html = readFileSync(join(root, "index.html"), "utf8");
-    const capture = readFileSync(
-      join(root, "public/auth-fragment-init.js"),
-      "utf8",
-    );
 
-    expect(html.indexOf("/auth-fragment-init.js")).toBeGreaterThan(-1);
-    expect(html.indexOf("/auth-fragment-init.js")).toBeLessThan(
+    expect(html.indexOf("window.history.replaceState")).toBeGreaterThan(-1);
+    expect(html.indexOf("window.history.replaceState")).toBeLessThan(
       html.indexOf("/src/main.tsx"),
     );
-    expect(capture).toContain("window.history.replaceState");
-    expect(capture).not.toMatch(/localStorage|sessionStorage|document\.cookie|fetch\(/);
+    const proofCapture = html.slice(
+      html.indexOf("const providerProof"),
+      html.indexOf("window.history.replaceState"),
+    );
+    expect(proofCapture).not.toMatch(
+      /localStorage|sessionStorage|document\.cookie|fetch\(/,
+    );
   });
 });

@@ -230,7 +230,6 @@ Resources:
                 Resource:
                   - !Sub "${AdminBucket.Arn}/index.html"
                   - !Sub "${AdminBucket.Arn}/robots.txt"
-                  - !Sub "${AdminBucket.Arn}/auth-fragment-init.js"
                   - !Sub "${AdminBucket.Arn}/theme-init.js"
                   - !Sub "${AdminBucket.Arn}/assets/*"
               - Sid: WriteImmutableRelease
