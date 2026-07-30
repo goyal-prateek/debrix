@@ -11,6 +11,19 @@ export const AdminSessionSchema = z.object({
 
 export type AdminSession = z.infer<typeof AdminSessionSchema>;
 
+export const AdminEmailAcceptedSchema = z.object({
+  accepted: z.literal(true),
+});
+
+export const AdminRecoveryCapabilitySchema = z.object({
+  recoveryReady: z.literal(true),
+  expiresAt: rfc3339,
+});
+
+export type AdminRecoveryCapability = z.infer<
+  typeof AdminRecoveryCapabilitySchema
+>;
+
 export const InvitationStateSchema = z.enum([
   "ACTIVE",
   "CLAIMED",

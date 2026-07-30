@@ -871,6 +871,25 @@ fallbacks. Production uses a separate private S3 bucket and CloudFront
 distribution with OAC, `admin-v*` immutable releases, SPA fallback, noindex,
 non-cacheable documents, immutable hashed assets, and strict security headers.
 
+### 2026-07-31 — Admin authentication adds email proofs and recovery
+
+**Context:** Password-only access left no self-service recovery path, while
+Supabase’s stock confirmation emails redirected to an obsolete localhost URL
+and exposed provider sessions to the browser.
+
+**Decision:** Keep password sign-in and add email OTP plus one-click magic-link
+sign-in. Add `/forgot-password`, `/auth/confirm`, and `/reset-password` as the
+only additional public portal routes. Supabase remains a server-only proof
+provider: URL fragments are captured and scrubbed synchronously before React
+loads, retained only in memory, and exchanged for opaque Debrix cookies.
+Every password, OTP, custom token-hash, and direct Supabase proof revalidates
+the current exact `debrix-admin` role. Recovery uses a separate host-only,
+HttpOnly, Secure, SameSite=Strict ten-minute cookie; completing it changes the
+Supabase password, revokes all older Debrix admin sessions, consumes the
+capability, and creates a fresh eight-hour session. Raw email addresses, codes,
+passwords, links, provider credentials, and submitted token hashes never enter
+logs, analytics, error reporting, or audit metadata.
+
 ### 2026-07-30 — Gate 0–2 production-only desktop control plane
 
 **Context:** Gate now has to support a private Apple Silicon cohort before an

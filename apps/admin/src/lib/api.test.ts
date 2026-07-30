@@ -89,4 +89,38 @@ describe("admin API response boundary", () => {
       expect(String(error)).not.toContain("private upstream detail");
     }
   });
+
+  it("does not treat public recovery rejection as an expired admin session", async () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal("window", { dispatchEvent });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            error: {
+              code: "ADMIN_RECOVERY_INVALID_OR_EXPIRED",
+              message: "The password recovery session is invalid or expired.",
+            },
+          },
+          { status: 401 },
+        ),
+      ),
+    );
+
+    await expect(
+      adminApi("/auth/password-recovery/complete", {
+        method: "POST",
+        mutation: true,
+        schema: PayloadSchema,
+        body: { password: "not logged" },
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(dispatchEvent).not.toHaveBeenCalled();
+
+    await expect(
+      adminApi("/protected", { schema: PayloadSchema }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(dispatchEvent).toHaveBeenCalledOnce();
+  });
 });

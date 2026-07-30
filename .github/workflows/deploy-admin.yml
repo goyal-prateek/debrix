@@ -191,7 +191,7 @@ jobs:
           invalidation_id="$(
             aws cloudfront create-invalidation \
               --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
-              --paths "/index.html" "/robots.txt" \
+              --paths "/index.html" "/robots.txt" "/auth-fragment-init.js" \
               --query "Invalidation.Id" \
               --output text
           )"

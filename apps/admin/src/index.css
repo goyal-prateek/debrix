@@ -1006,6 +1006,89 @@ tbody tr:last-child td {
   font-size: 1.45rem;
 }
 
+.auth-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  margin-bottom: var(--space-6);
+  background: var(--surface-deep);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.auth-mode-switch button {
+  min-height: 2.75rem;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.auth-mode-switch button:hover {
+  color: var(--foreground);
+}
+
+.auth-mode-switch button[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--surface);
+  box-shadow: var(--shadow-low);
+}
+
+.auth-helper,
+.auth-status,
+.auth-confirmation-copy {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+}
+
+.auth-status {
+  padding: var(--space-3);
+  background: var(--surface-deep);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.auth-status strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.email-code-input {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.32em;
+}
+
+.field-help {
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+  font-weight: 400;
+}
+
+.auth-link {
+  justify-self: center;
+  color: var(--muted-foreground);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-underline-offset: 0.2em;
+}
+
+.auth-link:hover {
+  color: var(--foreground);
+}
+
+.auth-secondary-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
 .login-panel .button-primary {
   width: 100%;
 }
@@ -1208,6 +1291,10 @@ tbody tr:last-child td {
 @media (max-width: 28rem) {
   .login-panel {
     padding: var(--space-6);
+  }
+
+  .auth-secondary-actions {
+    grid-template-columns: 1fr;
   }
 
   .brand-lockup .environment-label {

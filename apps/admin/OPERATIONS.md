@@ -22,6 +22,42 @@ Do not add the URL or secret to the ledger. The portal does not expose signup
 IP addresses or user-agent strings. Admin login IP addresses are retained only
 for throttling and are cleared after 30 days.
 
+## Administrator authentication and recovery
+
+The portal supports password, email-code, and one-click email-link sign-in.
+All methods revalidate the current Supabase `app_metadata.role` value against
+the exact `debrix-admin` role before issuing the eight-hour Debrix session.
+Supabase access and refresh credentials must never be copied from the
+confirmation URL, browser, logs, or developer tools.
+
+For routine password recovery:
+
+1. Open `https://admin.debrix.io/forgot-password`.
+2. Request one email containing both a six-digit code and a recovery link.
+3. Either verify the code or explicitly continue from the link.
+4. Set a 12–128 character password. Spaces are permitted.
+5. Confirm automatic navigation to Invitations, then verify the previous
+   Debrix admin session is rejected in any other browser.
+
+Recovery codes, links, and capabilities expire after ten minutes and are
+single-use. A completed reset atomically consumes the recovery capability,
+revokes every older Debrix admin session for that Supabase identity, and issues
+one fresh session. Replayed links and consumed recovery cookies must fail.
+
+For an emergency reset, first confirm the operator still has the exact role
+and is not banned in Supabase. Use Supabase’s protected **send recovery**
+operation so the configured Debrix recovery template and
+`https://admin.debrix.io/auth/confirm` callback are preserved. Do not generate
+or paste a recovery link into chat or a support case, and do not change the
+password directly in Supabase unless the Gate backend is restored and all
+older Debrix sessions are separately revoked. If email delivery is unavailable,
+stop and restore the configured SMTP path; do not bypass role verification.
+
+Audit investigation uses only action, identity UUID when known, normalized
+email hash, stable reason code, request/IP rate metadata, and timestamp. Never
+add raw email, code, password, URL, token hash supplied by a user, provider
+credential, or recovery capability to an audit record.
+
 ## Production deployment
 
 1. Apply `infra/admin-portal.yml` in `us-east-1` with the issued Debrix wildcard

@@ -5,6 +5,15 @@ const API_ORIGIN =
   (import.meta.env.DEV ? "http://localhost:8000" : "https://api.debrix.io");
 const ADMIN_PREFIX = "/www/admin/v1";
 export const MAX_ADMIN_RESPONSE_BYTES = 1024 * 1024;
+const PUBLIC_AUTH_PATHS = new Set([
+  "/auth/login",
+  "/auth/email-sign-in/request",
+  "/auth/email-sign-in/verify",
+  "/auth/password-recovery/request",
+  "/auth/password-recovery/verify",
+  "/auth/password-recovery/complete",
+  "/auth/email-link/verify",
+]);
 
 export class ApiError extends Error {
   constructor(
@@ -78,7 +87,7 @@ export async function adminApi<T>(
     );
     if (
       response.status === 401 &&
-      path !== "/auth/login" &&
+      !PUBLIC_AUTH_PATHS.has(path) &&
       typeof window !== "undefined"
     ) {
       window.dispatchEvent(new Event("debrix-admin-session-expired"));
