@@ -890,6 +890,23 @@ capability, and creates a fresh eight-hour session. Raw email addresses, codes,
 passwords, links, provider credentials, and submitted token hashes never enter
 logs, analytics, error reporting, or audit metadata.
 
+### 2026-07-31 — Transactional email branding uses the existing private admin CDN
+
+**Context:** Supabase authentication and Resend early-access messages needed a
+consistent Debrix identity, but email clients require an anonymously readable
+HTTPS image and a public S3 bucket would weaken the existing hosting boundary.
+
+**Decision:** Store versioned email-safe PNG assets under
+`apps/admin/public/assets/email/` and serve them from `admin.debrix.io` through
+the existing CloudFront distribution and private S3 OAC origin. Never overwrite
+an asset version or make the bucket public. The provider template contract
+lives under `apps/admin/email-templates/`, uses table layout plus inline styles
+and system fonts, and keeps authentication code and link fallbacks together.
+Supabase Magic-link/OTP and Reset-password templates and the published Resend
+`waitlist-confirmation` template share the same 64 px Debrix mark. Provider
+preview, live delivery, image content type, immutable caching, and responsive
+overflow are required before publication.
+
 ### 2026-07-30 — Gate 0–2 production-only desktop control plane
 
 **Context:** Gate now has to support a private Apple Silicon cohort before an

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -57,5 +58,29 @@ describe("admin production release contract", () => {
     expect(template).toContain("DefaultTTL: 31536000");
     expect(htmlPolicy).toContain("EnableAcceptEncodingBrotli: false");
     expect(htmlPolicy).toContain("EnableAcceptEncodingGzip: false");
+  });
+
+  it("ships the immutable email-safe Debrix icon through the private CDN origin", () => {
+    const icon = readFileSync(
+      resolve(
+        repositoryRoot,
+        "apps/admin/public/assets/email/debrix-icon-v1.png",
+      ),
+    );
+    const contract = readRepositoryFile(
+      "apps/admin/email-templates/README.md",
+    );
+
+    expect(icon.length).toBeLessThan(8 * 1024);
+    expect(createHash("sha256").update(icon).digest("hex")).toBe(
+      "c32b938b7f01229430fc799fc271c2057b9a72c92e94dd03f38e3b4b7e8c6305",
+    );
+    expect(contract).toContain(
+      "https://admin.debrix.io/assets/email/debrix-icon-v1.png",
+    );
+    expect(contract).toContain("{{ .Token }}");
+    expect(contract).toContain("SIGN_IN");
+    expect(contract).toContain("PASSWORD_RECOVERY");
+    expect(contract).toContain("waitlist-confirmation");
   });
 });

@@ -79,6 +79,25 @@ credential, or recovery capability to an audit record.
 The private bucket, versioning, encryption, block-public-access policy, OAC,
 release prefix, and CloudFront invalidation are verified by the workflow.
 
+## Transactional email branding
+
+Supabase Magic-link/OTP and Reset-password mail plus the Resend
+`waitlist-confirmation` template follow the reviewed contract under
+`apps/admin/email-templates/`. The shared Debrix mark is published at:
+
+`https://admin.debrix.io/assets/email/debrix-icon-v1.png`
+
+The icon is intentionally stored in the existing private admin bucket and
+served through the existing CloudFront OAC distribution. Do not make the bucket
+public or introduce a second asset distribution. The admin release contract
+pins the 128 px PNG digest.
+
+Before changing a provider template, verify the asset URL returns `image/png`
+with one-year immutable caching. Never overwrite `v1`; publish a new versioned
+object, test the provider draft, send a test delivery, and only then publish the
+template. Roll back through the provider's template version history. Do not
+delete an older icon while any historical or queued email may reference it.
+
 ## Portal rollback
 
 Use the **Deploy admin release to S3 + CloudFront** workflow with
