@@ -8,6 +8,8 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/admin-ci.yml"
+      - ".github/workflows/deploy-admin.yml"
+      - "infra/admin-portal.yml"
   push:
     branches: [main]
     paths:
@@ -16,6 +18,8 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/admin-ci.yml"
+      - ".github/workflows/deploy-admin.yml"
+      - "infra/admin-portal.yml"
 
 permissions:
   contents: read

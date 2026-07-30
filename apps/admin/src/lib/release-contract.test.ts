@@ -41,6 +41,10 @@ describe("admin production release contract", () => {
 
   it("applies the required browser security and cache boundaries", () => {
     const template = readRepositoryFile("infra/admin-portal.yml");
+    const htmlPolicy = template.slice(
+      template.indexOf("AdminHtmlCachePolicy:"),
+      template.indexOf("AdminAssetCachePolicy:"),
+    );
 
     expect(template).toContain("frame-ancestors 'none'");
     expect(template).toContain("ReferrerPolicy: no-referrer");
@@ -49,5 +53,7 @@ describe("admin production release contract", () => {
     expect(template).toContain('Value: noindex, nofollow, noarchive');
     expect(template).toContain("DefaultTTL: 0");
     expect(template).toContain("DefaultTTL: 31536000");
+    expect(htmlPolicy).toContain("EnableAcceptEncodingBrotli: false");
+    expect(htmlPolicy).toContain("EnableAcceptEncodingGzip: false");
   });
 });
