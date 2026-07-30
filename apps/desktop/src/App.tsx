@@ -17,7 +17,10 @@ import { Waterfall } from "./components/Waterfall";
 import { SpanDetail } from "./components/SpanDetail";
 import { AppSidebar } from "./components/AppSidebar";
 import { AppearancePanel } from "./components/AppearancePanel";
-import { AnalyticsConsentPrompt } from "./components/AnalyticsConsentPrompt";
+import {
+  AnalyticsConsentPrompt,
+  CrashConsentPrompt,
+} from "./components/AnalyticsConsentPrompt";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { PrivacyPanel } from "./components/PrivacyPanel";
@@ -1295,6 +1298,7 @@ function App() {
         </header>
 
         <AnalyticsConsentPrompt onReview={() => setView("privacy")} />
+        <CrashConsentPrompt onReview={() => setView("privacy")} />
 
         {ports?.otlp.busy || ports?.mcp.busy ? (
           <div className="flex flex-wrap items-center gap-3 border-b border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger-fg">

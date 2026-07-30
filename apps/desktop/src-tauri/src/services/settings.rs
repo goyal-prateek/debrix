@@ -39,9 +39,19 @@ pub fn set_product_analytics_consent(
     Ok(settings)
 }
 
+pub fn set_crash_reporting_consent(
+    data_dir: &Path,
+    consent: ConsentState,
+) -> Result<AppSettings, String> {
+    let mut settings = load_settings(data_dir);
+    settings.crash_reporting_consent = consent;
+    save_settings(data_dir, &settings)?;
+    Ok(settings)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::set_product_analytics_consent;
+    use super::{set_crash_reporting_consent, set_product_analytics_consent};
     use crate::settings::ConsentState;
     use tempfile::tempdir;
 
@@ -60,5 +70,17 @@ mod tests {
 
         let regranted = set_product_analytics_consent(dir.path(), ConsentState::Granted).unwrap();
         assert_ne!(regranted.telemetry_id, Some(first_id));
+    }
+
+    #[test]
+    fn crash_consent_never_creates_or_reuses_analytics_identity() {
+        let dir = tempdir().unwrap();
+        let granted = set_crash_reporting_consent(dir.path(), ConsentState::Granted).unwrap();
+        assert_eq!(granted.crash_reporting_consent, ConsentState::Granted);
+        assert!(granted.telemetry_id.is_none());
+
+        let denied = set_crash_reporting_consent(dir.path(), ConsentState::Denied).unwrap();
+        assert_eq!(denied.crash_reporting_consent, ConsentState::Denied);
+        assert!(denied.telemetry_id.is_none());
     }
 }

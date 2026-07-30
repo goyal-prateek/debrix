@@ -29,6 +29,7 @@ jobs:
       DESKTOP_GATE_PUBLISHER_TOKEN: ${{ secrets.DESKTOP_GATE_PUBLISHER_TOKEN }}
       DEBRIX_REQUIRE_DEVELOPER_ID: ${{ vars.DEBRIX_REQUIRE_DEVELOPER_ID || 'false' }}
       DEBRIX_POSTHOG_PROJECT_TOKEN: ${{ vars.DEBRIX_POSTHOG_PROJECT_TOKEN }}
+      DEBRIX_SENTRY_DSN: ${{ vars.DEBRIX_SENTRY_DSN }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -86,6 +87,8 @@ jobs:
           test -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
           test -n "$DEBRIX_POSTHOG_PROJECT_TOKEN"
           [[ "$DEBRIX_POSTHOG_PROJECT_TOKEN" =~ ^phc_[[:alnum:]_]{12,124}$ ]]
+          test -n "$DEBRIX_SENTRY_DSN"
+          [[ "$DEBRIX_SENTRY_DSN" =~ ^https://[[:alnum:]_]{16,128}@([[:alnum:]-]+\.)?ingest(\.us)?\.sentry\.io/[[:digit:]]+$ ]]
 
       - name: Resolve Apple signing mode
         id: signing

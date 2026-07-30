@@ -30,8 +30,37 @@ if ! rg -q 'geoip_disable: true' \
   exit 1
 fi
 
+if ! rg -q 'deny_unknown_fields' \
+  "$desktop_root/src-tauri/src/crash_reporting.rs"; then
+  echo "The closed Rust crash-report input contract is missing" >&2
+  exit 1
+fi
+
+if rg -q 'sentry::|sentry_tauri|sentry-javascript|@sentry/' \
+  "$desktop_root/src-tauri/src" "$desktop_root/src"; then
+  echo "An automatic Sentry SDK or browser integration entered the desktop" >&2
+  exit 1
+fi
+
+crash_envelope="$(
+  sed -n '/^struct SentryEvent {$/,/^}$/p' \
+    "$desktop_root/src-tauri/src/crash_reporting.rs"
+)"
+if rg -i -q \
+  'exception|stack|path|url|request|breadcrumb|context|attachment|diagnostic|email|identity' \
+  <<<"$crash_envelope"; then
+  echo "A forbidden field entered the serialized crash envelope" >&2
+  exit 1
+fi
+
+if ! rg -q 'ip_address: "0\.0\.0\.0"' \
+  "$desktop_root/src-tauri/src/crash_reporting.rs"; then
+  echo "Sentry IP-derived geography suppression is missing" >&2
+  exit 1
+fi
+
 if [[ -d "$frontend_dist" ]] && rg -i -q \
-  'us\\.i\\.posthog\\.com|sentry\\.io|phc_[[:alnum:]_]+|phx_[[:alnum:]_]+|sntrys_[[:alnum:]_]+' \
+  'us\.i\.posthog\.com|sentry\.io|phc_[[:alnum:]_]+|phx_[[:alnum:]_]+|sntrys_[[:alnum:]_]+' \
   "$frontend_dist"; then
   echo "Telemetry provider configuration leaked into the webview bundle" >&2
   exit 1

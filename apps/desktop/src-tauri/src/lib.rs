@@ -3,6 +3,7 @@ pub mod auth;
 pub mod branches;
 pub mod control;
 pub mod control_plane;
+pub mod crash_reporting;
 pub mod data_root;
 pub mod db;
 mod failure_commands;
@@ -37,6 +38,9 @@ use branches::{
 };
 use control_plane::{
     ControlPlaneError, DesktopGateSnapshot, DesktopGateState, GateFetchStatus, UpdatePolicy,
+};
+use crash_reporting::{
+    CaptureCrashEventInput, CrashCaptureDisposition, CrashReporterState, TestCrashDisposition,
 };
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
@@ -740,6 +744,29 @@ fn capture_product_event(
     input: CaptureProductEventInput,
 ) -> CaptureDisposition {
     state.capture(input)
+}
+
+#[tauri::command]
+fn set_crash_reporting_consent(
+    state: tauri::State<'_, IngestState>,
+    consent: ConsentState,
+) -> Result<AppSettings, String> {
+    services::settings::set_crash_reporting_consent(&state.data_dir, consent)
+}
+
+#[tauri::command]
+fn capture_crash_event(
+    state: tauri::State<'_, CrashReporterState>,
+    input: CaptureCrashEventInput,
+) -> CrashCaptureDisposition {
+    state.capture(input)
+}
+
+#[tauri::command]
+async fn send_test_crash_report(
+    state: tauri::State<'_, CrashReporterState>,
+) -> Result<TestCrashDisposition, String> {
+    Ok(state.send_test_report().await)
 }
 
 #[tauri::command]
@@ -1511,6 +1538,9 @@ pub fn run() {
             app.manage(desktop_auth.clone());
             auth::spawn_session_restore(desktop_auth);
             app.manage(ProductAnalyticsState::production(data_dir.clone()));
+            let crash_reporter = CrashReporterState::production(data_dir.clone());
+            app.manage(crash_reporter.clone());
+            crash_reporting::install_privacy_safe_panic_hook(crash_reporter);
 
             let mcp = McpState {
                 db,
@@ -1571,6 +1601,9 @@ pub fn run() {
             get_app_settings,
             set_product_analytics_consent,
             capture_product_event,
+            set_crash_reporting_consent,
+            capture_crash_event,
+            send_test_crash_report,
             set_app_icon,
             restore_app_icon,
             set_mocks_enabled,

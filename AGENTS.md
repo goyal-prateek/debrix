@@ -932,3 +932,28 @@ URLs, commands, SQL, tokens, and free-form errors are structurally
 unrepresentable. The public PostHog project token is a protected GitHub
 environment variable; management credentials never ship. The durable contract
 and exit evidence live in the Notion Gate 5–6 plan.
+
+### 2026-07-30 — Gate 6 uses separate consent and a closed crash-code channel
+
+**Context:** Automatic crash SDKs can capture exception text, stack frames,
+paths, requests, breadcrumbs, console output, browser state, and identity from
+a desktop that contains private forensic evidence.
+
+**Decision:** Crash reporting is default-off and has a choice independent from
+product analytics. The webview can submit only closed error-code, component,
+and severity enums. Rust constructs a fixed Sentry Store envelope containing a
+random event ID, stable marker, app version, production environment, coarse
+macOS label, release channel, and the three closed classifications. Arbitrary
+messages, exception objects, stacks, variables, paths, URLs, requests, users,
+attachments, diagnostics, breadcrumbs, and contexts are unrepresentable.
+
+Debrix ships no Sentry browser or automatic-capture SDK. The transport supplies
+a fixed non-routable IP sentinel because Sentry otherwise derives city-level
+geography from the connection; hosted scrubbing reduces that sentinel to null.
+A privacy-safe panic hook discards the dynamic panic payload and emits only
+`DEBRIX_UNEXPECTED_PANIC` when consent is active. Reports use a bounded
+in-memory queue, short HTTPS-only transport, one retry, and never affect local
+evidence or product state. Revocation immediately rejects new reports and
+invalidates queued work. A user-triggered diagnostic report exposes the exact
+sanitized boundary. The public DSN is a protected GitHub environment variable;
+no Sentry management token or source upload credential ships.
