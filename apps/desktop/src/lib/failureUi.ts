@@ -97,8 +97,8 @@ export function parseFailureSelection(
   if (!isFailureId(value.failureId)) return null;
 
   const failureView =
-    value.view === "verification"
-      ? "verification"
+    value.view === "verification" || value.view === "audit"
+      ? value.view
       : value.view === "experiments" ||
           value.view === "reproductions" ||
           value.view === "branches"

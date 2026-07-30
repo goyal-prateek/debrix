@@ -6478,7 +6478,7 @@ mod tests {
         let launch = db
             .arm_fix_verification_record(
                 ArmFixVerificationInput {
-                    failure_id,
+                    failure_id: failure_id.clone(),
                     expected_failure_version: 1,
                 },
                 actor(),
@@ -6510,6 +6510,11 @@ mod tests {
             attempt.no_override_audit.as_ref().unwrap()["matchingVerificationProvenance"],
             true
         );
+        let audit = db.get_failure_audit_report(&failure_id).unwrap();
+        assert!(audit.facts.iter().any(|fact| {
+            fact.event_kind == "verification_evidence_ready"
+                && fact.no_override_verified == Some(true)
+        }));
         let snapshot = db
             .get_verification_snapshot_record(&launch.attempt.id)
             .unwrap()

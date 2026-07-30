@@ -54,6 +54,15 @@ describe("hash routing", () => {
       failureId: "failure_01arz3ndektsv4rrffq69g5fav",
       failureView: "verification",
     });
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=audit",
+      ),
+    ).toEqual({
+      section: "failures",
+      failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+      failureView: "audit",
+    });
     expect(parseHashRoute("#/traces/AABBCCDD00112233")).toEqual({
       section: "traces",
       traceId: "aabbccdd00112233",
@@ -129,6 +138,13 @@ describe("hash routing", () => {
         failureView: "verification",
       }),
     ).toBe("#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=verification");
+    expect(
+      routeToHash({
+        section: "failures",
+        failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+        failureView: "audit",
+      }),
+    ).toBe("#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=audit");
     expect(
       routeToHash({
         section: "failures",

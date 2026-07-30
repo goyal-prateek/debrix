@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::semconv;
 
+pub(crate) mod audit;
 pub(crate) mod branches;
 mod failures;
 pub(crate) mod reproductions;
@@ -970,8 +971,21 @@ impl Db {
             tx.execute("INSERT INTO schema_migrations (version) VALUES (16)", [])?;
             tx.commit()?;
         }
+        let applied_v17: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 17",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v17.is_none() {
+            let tx = conn.transaction()?;
+            tx.execute_batch(audit::MIGRATION_V17)?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES (17)", [])?;
+            tx.commit()?;
+        }
         conn.execute_batch(RECORDS_VIEW)?;
-        println!("[debrix/db] migrations ok (v1–v16 + records view)");
+        println!("[debrix/db] migrations ok (v1–v17 + records view)");
         Ok(())
     }
 
@@ -2042,6 +2056,7 @@ impl Db {
             DELETE FROM replay_sessions;
             DELETE FROM failure_verification_attempts
               WHERE purpose = 'regression_rerun';
+            DELETE FROM local_export_audit;
             DELETE FROM failures;
             DELETE FROM events;
             DELETE FROM attributes;

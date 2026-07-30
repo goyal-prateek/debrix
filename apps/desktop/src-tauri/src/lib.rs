@@ -1,4 +1,5 @@
 pub mod app_icon;
+pub mod audit;
 pub mod auth;
 pub mod branches;
 pub mod control;
@@ -22,6 +23,7 @@ pub mod updates;
 pub mod verification;
 
 use app_icon::AppIconPreference;
+use audit::{AuditExportReceipt, FailureAuditExport, FailureAuditReport};
 use auth::{
     DesktopAuthError, DesktopAuthSnapshot, DesktopAuthState, DesktopAuthStatus, RequestCodeResponse,
 };
@@ -67,6 +69,7 @@ use ports::{pick_free_ports, validate_ports, PortsState, PortsStatus, ServerHand
 use serde::Serialize;
 use services::status::AppStatus;
 use settings::{load_settings, save_settings, AppSettings, ConsentState};
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 use telemetry::{CaptureDisposition, CaptureProductEventInput, ProductAnalyticsState};
@@ -139,13 +142,10 @@ struct DesktopRecoveryDiagnostics {
     auth_error_request_id: Option<uuid::Uuid>,
 }
 
-#[tauri::command]
-async fn get_desktop_recovery_diagnostics(
-    gate_state: tauri::State<'_, DesktopGateState>,
-    auth_state: tauri::State<'_, DesktopAuthState>,
-) -> Result<DesktopRecoveryDiagnostics, String> {
-    let gate = gate_state.snapshot().await;
-    let auth = auth_state.snapshot().await;
+fn desktop_recovery_diagnostics(
+    gate: DesktopGateSnapshot,
+    auth: DesktopAuthSnapshot,
+) -> DesktopRecoveryDiagnostics {
     let cache = gate.last_valid_policy.as_ref();
     let policy_age_seconds = cache.and_then(|cached| {
         chrono::DateTime::parse_from_rfc3339(&cached.received_at)
@@ -157,7 +157,7 @@ async fn get_desktop_recovery_diagnostics(
                     .max(0)
             })
     });
-    Ok(DesktopRecoveryDiagnostics {
+    DesktopRecoveryDiagnostics {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         os_version: control_plane::macos_version(),
         gate_status: gate.status,
@@ -168,7 +168,57 @@ async fn get_desktop_recovery_diagnostics(
         gate_request_id: cache.and_then(|cached| cached.request_id),
         gate_error_request_id: gate.last_error.and_then(|error| error.request_id),
         auth_error_request_id: auth.last_error.and_then(|error| error.request_id),
-    })
+    }
+}
+
+#[tauri::command]
+async fn get_desktop_recovery_diagnostics(
+    gate_state: tauri::State<'_, DesktopGateState>,
+    auth_state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopRecoveryDiagnostics, String> {
+    let gate = gate_state.snapshot().await;
+    let auth = auth_state.snapshot().await;
+    Ok(desktop_recovery_diagnostics(gate, auth))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopRecoveryExport {
+    report: DesktopRecoveryDiagnostics,
+    receipt: AuditExportReceipt,
+}
+
+#[tauri::command]
+async fn export_desktop_recovery_diagnostics(
+    ingest: tauri::State<'_, IngestState>,
+    gate_state: tauri::State<'_, DesktopGateState>,
+    auth_state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopRecoveryExport, FailureServiceError> {
+    let report =
+        desktop_recovery_diagnostics(gate_state.snapshot().await, auth_state.snapshot().await);
+    let bytes = serde_json::to_vec(&report)
+        .map_err(|_| FailureServiceError::internal("serialize_recovery_export", false))?;
+    let report_digest = hex::encode(Sha256::digest(bytes));
+    let receipt = ingest
+        .db
+        .append_recovery_export_receipt(&report_digest, desktop_failure_actor())?;
+    Ok(DesktopRecoveryExport { report, receipt })
+}
+
+#[tauri::command]
+fn get_failure_audit_report(
+    state: tauri::State<'_, IngestState>,
+    failure_id: FailureId,
+) -> Result<FailureAuditReport, FailureServiceError> {
+    services::audit::get_failure_audit_report(&state.db, &failure_id)
+}
+
+#[tauri::command]
+fn export_failure_audit_report(
+    state: tauri::State<'_, IngestState>,
+    failure_id: FailureId,
+) -> Result<FailureAuditExport, FailureServiceError> {
+    services::audit::export_failure_audit_report(&state.db, &failure_id, desktop_failure_actor())
 }
 
 #[tauri::command]
@@ -1561,6 +1611,9 @@ pub fn run() {
             get_desktop_gate_snapshot,
             refresh_desktop_gate_policy,
             get_desktop_recovery_diagnostics,
+            export_desktop_recovery_diagnostics,
+            get_failure_audit_report,
+            export_failure_audit_report,
             get_desktop_auth_snapshot,
             request_desktop_login_code,
             verify_desktop_login_code,

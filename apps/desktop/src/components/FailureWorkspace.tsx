@@ -29,6 +29,7 @@ import type {
   FailureWorkspaceView,
 } from "../app/router";
 import { useElementWidth } from "../lib/useElementWidth";
+import { FailureAudit } from "./FailureAudit";
 import { FailureExperiments } from "./FailureExperiments";
 import { FailureVerification } from "./FailureVerification";
 import { InvestigationDrawer } from "./InvestigationDrawer";
@@ -295,7 +296,8 @@ export function FailureWorkspace({
           role="tablist"
           aria-label="Failure workspace views"
         >
-          {(["evidence", "experiments", "verification"] as const).map((tab) => (
+          {(["evidence", "experiments", "verification", "audit"] as const).map(
+            (tab) => (
             <button
               key={tab}
               type="button"
@@ -322,13 +324,20 @@ export function FailureWorkspace({
                 ? "Evidence"
                 : tab === "experiments"
                   ? "Experiments"
-                  : "Verify fix"}
+                  : tab === "verification"
+                    ? "Verify fix"
+                    : "Audit"}
             </button>
-          ))}
+            ),
+          )}
         </div>
       </header>
 
-      {view === "verification" ? (
+      {view === "audit" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
+          <FailureAudit failureId={failure.id} />
+        </div>
+      ) : view === "verification" ? (
         <div
           className="min-h-0 flex-1 overscroll-contain overflow-y-auto bg-bg"
           data-verification-scroll-container

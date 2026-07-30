@@ -6020,6 +6020,7 @@ mod tests {
         digest_json, validate_messages_value, validate_model_output_value, BRANCH_SNAPSHOT_SCHEMA,
         MIGRATION_V10,
     };
+    use crate::audit::{AuditBoundaryKind, AuditProvenance};
     use crate::branches::{
         AcknowledgeDecisionInput, ArmBranchInput, BoundaryKind, BoundaryRole,
         BranchAssessmentEvidence, BranchAttemptId, BranchAttemptStatus, BranchComparison,
@@ -7130,7 +7131,7 @@ mod tests {
     fn frozen_prefix_and_selected_boundary_advance_one_durable_cursor() {
         let db = Db::open_in_memory().unwrap();
         let failure_id = seed_failure(&db, 'a');
-        let mut create = input(failure_id, None, "Prefix");
+        let mut create = input(failure_id.clone(), None, "Prefix");
         let mut frozen = rule();
         frozen.role = BoundaryRole::Frozen;
         frozen.operation_name = "first".into();
@@ -7291,6 +7292,25 @@ mod tests {
         assert_eq!(live.status, BranchAttemptStatus::RunningLive);
         assert_eq!(live.prefix_cursor, 2);
         assert!(db.is_running_live_branch_trace(&trace_id).unwrap());
+
+        let audit = db.get_failure_audit_report(&failure_id).unwrap();
+        assert!(audit.facts.iter().any(|fact| {
+            fact.provenance == Some(AuditProvenance::Recorded)
+                && fact.boundary_kind == Some(AuditBoundaryKind::Result)
+                && fact.decision_kind.as_deref() == Some("return")
+                && fact
+                    .payload_digest
+                    .as_ref()
+                    .is_some_and(|value| value.len() == 64)
+        }));
+        assert!(audit.facts.iter().any(|fact| {
+            fact.provenance == Some(AuditProvenance::Edited)
+                && fact.boundary_kind == Some(AuditBoundaryKind::Result)
+        }));
+        assert!(audit.facts.iter().any(|fact| {
+            fact.event_kind == "branch_attempt_running_live"
+                && fact.provenance == Some(AuditProvenance::Live)
+        }));
     }
 
     #[test]

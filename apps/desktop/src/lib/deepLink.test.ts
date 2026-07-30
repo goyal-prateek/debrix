@@ -108,6 +108,11 @@ describe("parseDebrixDeepLink", () => {
       failureId: id,
       failureView: "verification",
     });
+    expect(parseDebrixDeepLink(`debrix://failure/${id}?view=audit`)).toEqual({
+      kind: "failure",
+      failureId: id,
+      failureView: "audit",
+    });
   });
 
   it("rejects malformed or uppercase Failure IDs", () => {
@@ -184,5 +189,8 @@ describe("traceDeepLink", () => {
     ).toBe(
       "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=verification",
     );
+    expect(
+      failureDeepLink("failure_01arz3ndektsv4rrffq69g5fav", "audit"),
+    ).toBe("debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=audit");
   });
 });

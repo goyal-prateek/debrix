@@ -3819,6 +3819,11 @@ impl Db {
         )
         .map_err(db_error("delete_failure_regression_attempts"))?;
         tx.execute(
+            "DELETE FROM local_export_audit WHERE subject_type = 'failure' AND subject_id = ?1",
+            params![input.failure_id.as_str()],
+        )
+        .map_err(db_error("delete_failure_export_audit"))?;
+        tx.execute(
             "DELETE FROM failures WHERE id = ?1",
             params![input.failure_id.as_str()],
         )

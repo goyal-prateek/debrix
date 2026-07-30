@@ -264,7 +264,7 @@ async fn handle_request(
                 "name": "debrix",
                 "version": env!("CARGO_PKG_VERSION")
             },
-            "instructions": "Debrix local AI agent debugger. Start with list_failures → get_failure_workflow → get_failure. For a guided experiment: preview_branch_boundaries → create_experiment_session with one or more captured breakpoints → arm_experiment_session, run the existing instrumented agent normally, poll get_experiment_control, and resolve each paused breakpoint or cancel the session. Promote a completed edited session to an immutable Controlled or Compound branch; discard an unpromoted session explicitly. Existing single-boundary branch tools remain compatible. For a verified fix: get_failure_verification → put_failure_outcome_contract + put_failure_actual_change → arm_failure_verification exactly once, compose the returned one-time environment with the engineer's existing command, refresh and inspect evidence, then submit the matching result or evaluate the closed trace predicate. Generate and rerun regressions through the same no-override path. Observe standalone traces with get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Debrix does not launch the user's agent, project command, regression recipe, or external validator and never returns verification secrets from get_failure_workflow."
+            "instructions": "Debrix local AI agent debugger. Start with list_failures → get_failure_workflow → get_failure. Use get_failure_audit for a privacy-safe, read-only chronology of stable workflow facts; it never returns evidence or payload bodies. For a guided experiment: preview_branch_boundaries → create_experiment_session with one or more captured breakpoints → arm_experiment_session, run the existing instrumented agent normally, poll get_experiment_control, and resolve each paused breakpoint or cancel the session. Promote a completed edited session to an immutable Controlled or Compound branch; discard an unpromoted session explicitly. Existing single-boundary branch tools remain compatible. For a verified fix: get_failure_verification → put_failure_outcome_contract + put_failure_actual_change → arm_failure_verification exactly once, compose the returned one-time environment with the engineer's existing command, refresh and inspect evidence, then submit the matching result or evaluate the closed trace predicate. Generate and rerun regressions through the same no-override path. Observe standalone traces with get_latest_failed_trace or list_traces → get_trace → get_span_messages; query_schema before query. Debrix does not launch the user's agent, project command, regression recipe, or external validator and never returns verification secrets from get_failure_workflow."
         })),
         "ping" => Ok(serde_json::json!({})),
         "tools/list" => Ok(serde_json::json!({
@@ -450,6 +450,7 @@ mod tests {
             .filter_map(|tool| tool["name"].as_str())
             .collect::<Vec<_>>();
         assert!(names.contains(&"get_failure"));
+        assert!(names.contains(&"get_failure_audit"));
         assert!(names.contains(&"start_failure_reproduction"));
         assert!(names.contains(&"create_controlled_branch"));
         assert!(names.contains(&"get_failure_workflow"));

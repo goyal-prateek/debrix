@@ -33,6 +33,7 @@ type FailureLinkView = {
 function failureView(url: URL): FailureLinkView {
   const requested = url.searchParams.get("view");
   if (requested === "verification") return { view: "verification" };
+  if (requested === "audit") return { view: "audit" };
   if (requested === "branches") {
     return { view: "experiments", experimentSection: "branches" };
   }

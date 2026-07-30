@@ -16,6 +16,7 @@ import {
   type GatePolicy,
 } from "../lib/desktopGateState";
 import { captureProductEvent } from "../lib/productAnalytics";
+import type { AuditExportReceipt } from "../lib/types";
 import type { DesktopAuthSnapshot } from "./DesktopGateBoundary";
 
 interface DesktopPolicyBoundaryProps {
@@ -41,6 +42,11 @@ interface DesktopRecoveryDiagnostics {
   gateRequestId?: string | null;
   gateErrorRequestId?: string | null;
   authErrorRequestId?: string | null;
+}
+
+interface DesktopRecoveryExport {
+  report: DesktopRecoveryDiagnostics;
+  receipt: AuditExportReceipt;
 }
 
 function safeUpdateError(error: unknown): DesktopUpdateError {
@@ -473,25 +479,33 @@ export function DesktopPolicyBoundary({
   }, []);
 
   const exportDiagnostics = useCallback(async () => {
-    const report = await loadDiagnostics();
-    if (!report) return;
-    const blob = new Blob([`${JSON.stringify(report, null, 2)}\n`], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `debrix-recovery-${new Date()
-      .toISOString()
-      .replace(/[:.]/g, "-")}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-    void captureProductEvent({
-      event: "DIAGNOSTICS_EXPORTED",
-      route: "DIAGNOSTICS",
-      outcome: "SUCCEEDED",
-    }).catch(() => undefined);
-  }, [loadDiagnostics]);
+    try {
+      const result = await invoke<DesktopRecoveryExport>(
+        "export_desktop_recovery_diagnostics",
+      );
+      setDiagnostics(result.report);
+      const blob = new Blob([`${JSON.stringify(result, null, 2)}\n`], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `debrix-recovery-${result.receipt.id}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      void captureProductEvent({
+        event: "DIAGNOSTICS_EXPORTED",
+        route: "DIAGNOSTICS",
+        outcome: "SUCCEEDED",
+      }).catch(() => undefined);
+    } catch {
+      setUpdateError({
+        code: "DIAGNOSTICS_EXPORT_UNAVAILABLE",
+        message: "Sanitized recovery diagnostics could not be exported safely.",
+        retryable: true,
+      });
+    }
+  }, []);
 
   const retrySafety = useCallback(async () => {
     setUpdateError(null);
