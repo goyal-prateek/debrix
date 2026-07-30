@@ -9,7 +9,7 @@ interface ImportMeta {
 }
 
 type AdminAuthProof = {
-  flow: "SIGN_IN" | "PASSWORD_RECOVERY";
+  flow: "SIGN_IN" | "PASSWORD_RECOVERY" | "ADMIN_INVITE";
   kind: "TOKEN_HASH" | "PROVIDER_PROOF";
   value: string;
 };

@@ -8,9 +8,10 @@ those provider versions.
 | --- | --- | --- |
 | Supabase **Magic link or OTP** | `Your Debrix sign-in code` | `{{ .Token }}` plus the Debrix `SIGN_IN` token-hash link |
 | Supabase **Reset password** | `Reset your Debrix Admin password` | `{{ .Token }}` plus the Debrix `PASSWORD_RECOVERY` token-hash link |
+| Supabase **Invite user** | `You’re invited to Debrix Admin` | `{{ .Token }}` plus the Debrix `ADMIN_INVITE` token-hash link |
 | Resend alias `waitlist-confirmation` | `You're on the Debrix early-access list` | Link to `https://debrix.io` |
 
-All three templates use table-based layout, inline styles, system fonts, and
+All four templates use table-based layout, inline styles, system fonts, and
 the immutable public brand asset:
 
 `https://admin.debrix.io/assets/email/debrix-icon-v1.png`

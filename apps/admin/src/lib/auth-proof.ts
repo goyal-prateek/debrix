@@ -6,7 +6,7 @@ export function peekAdminAuthProof(): AdminAuthProof | null {
   const proof = window.__DEBRIX_ADMIN_AUTH_PROOF__;
   if (
     !proof ||
-    !["SIGN_IN", "PASSWORD_RECOVERY"].includes(proof.flow) ||
+    !["SIGN_IN", "PASSWORD_RECOVERY", "ADMIN_INVITE"].includes(proof.flow) ||
     !["TOKEN_HASH", "PROVIDER_PROOF"].includes(proof.kind) ||
     proof.value.length < 32 ||
     proof.value.length > 4096

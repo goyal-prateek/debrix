@@ -12,14 +12,16 @@ pnpm dev:admin
 
 The API must allow `http://localhost:5174` as an admin origin. Authentication is
 server-owned: the browser receives only the `Secure`, `HttpOnly`,
-`SameSite=Strict` Debrix session cookie. A Supabase user can sign in only when
-`app_metadata.role` is exactly `debrix-admin`.
+`SameSite=Strict` Debrix session cookie. Supabase authenticates identity only.
+Mongo is the sole source for `debrix-admin`, `OWNER | ADMIN`, and lifecycle
+state; provider metadata never grants or revokes access.
 
 ## Route boundary
 
-`/login` is the sole public route. Add every application route under a
-`_authenticated` route file. `pnpm --filter debrix-admin test` enforces this
-contract.
+`/login`, `/forgot-password`, `/auth/confirm`, and `/reset-password` are the
+only public routes. Add every application route under a `_authenticated` route
+file. `/administrators` additionally requires an owner session.
+`pnpm --filter debrix-admin test` enforces the public boundary.
 
 ## Production release
 

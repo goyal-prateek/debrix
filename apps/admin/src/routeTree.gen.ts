@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated.index'
 import { Route as AuthenticatedSplatRouteImport } from './routes/_authenticated.$'
+import { Route as AuthenticatedAdministratorsRouteImport } from './routes/_authenticated.administrators'
 import { Route as AuthenticatedInvitationsRouteImport } from './routes/_authenticated.invitations'
 import { Route as AuthConfirmRouteImport } from './routes/auth.confirm'
 import { Route as AuthenticatedWaitlistIndexRouteImport } from './routes/_authenticated.waitlist.index'
@@ -49,6 +50,12 @@ const AuthenticatedSplatRoute = AuthenticatedSplatRouteImport.update({
   path: '/$',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedAdministratorsRoute =
+  AuthenticatedAdministratorsRouteImport.update({
+    id: '/administrators',
+    path: '/administrators',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedInvitationsRoute =
   AuthenticatedInvitationsRouteImport.update({
     id: '/invitations',
@@ -79,6 +86,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/$': typeof AuthenticatedSplatRoute
+  '/administrators': typeof AuthenticatedAdministratorsRoute
   '/invitations': typeof AuthenticatedInvitationsRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/waitlist/$waitlistId': typeof AuthenticatedWaitlistWaitlistIdRoute
@@ -89,6 +97,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/$': typeof AuthenticatedSplatRoute
+  '/administrators': typeof AuthenticatedAdministratorsRoute
   '/invitations': typeof AuthenticatedInvitationsRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/': typeof AuthenticatedIndexRoute
@@ -102,6 +111,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/_authenticated/$': typeof AuthenticatedSplatRoute
+  '/_authenticated/administrators': typeof AuthenticatedAdministratorsRoute
   '/_authenticated/invitations': typeof AuthenticatedInvitationsRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/$'
+    | '/administrators'
     | '/invitations'
     | '/auth/confirm'
     | '/waitlist/$waitlistId'
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/$'
+    | '/administrators'
     | '/invitations'
     | '/auth/confirm'
     | '/'
@@ -138,6 +150,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/_authenticated/$'
+    | '/_authenticated/administrators'
     | '/_authenticated/invitations'
     | '/auth/confirm'
     | '/_authenticated/'
@@ -197,6 +210,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSplatRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/administrators': {
+      id: '/_authenticated/administrators'
+      path: '/administrators'
+      fullPath: '/administrators'
+      preLoaderRoute: typeof AuthenticatedAdministratorsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/invitations': {
       id: '/_authenticated/invitations'
       path: '/invitations'
@@ -230,6 +250,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteChildren {
   AuthenticatedSplatRoute: typeof AuthenticatedSplatRoute
+  AuthenticatedAdministratorsRoute: typeof AuthenticatedAdministratorsRoute
   AuthenticatedInvitationsRoute: typeof AuthenticatedInvitationsRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedWaitlistWaitlistIdRoute: typeof AuthenticatedWaitlistWaitlistIdRoute
@@ -238,6 +259,7 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedSplatRoute: AuthenticatedSplatRoute,
+  AuthenticatedAdministratorsRoute: AuthenticatedAdministratorsRoute,
   AuthenticatedInvitationsRoute: AuthenticatedInvitationsRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedWaitlistWaitlistIdRoute: AuthenticatedWaitlistWaitlistIdRoute,

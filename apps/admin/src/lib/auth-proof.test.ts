@@ -39,6 +39,18 @@ describe("admin email-link proof boundary", () => {
     expect(peekAdminAuthProof()).toBeNull();
   });
 
+  it("accepts an invite proof without persisting it", () => {
+    const memoryWindow = {
+      __DEBRIX_ADMIN_AUTH_PROOF__: {
+        flow: "ADMIN_INVITE",
+        kind: "TOKEN_HASH",
+        value: "i".repeat(64),
+      },
+    };
+    vi.stubGlobal("window", memoryWindow);
+    expect(peekAdminAuthProof()).toEqual(memoryWindow.__DEBRIX_ADMIN_AUTH_PROOF__);
+  });
+
   it("scrubs fragments before the application bundle and never persists proofs", () => {
     const root = join(import.meta.dirname, "../..");
     const html = readFileSync(join(root, "index.html"), "utf8");

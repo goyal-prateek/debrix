@@ -14,6 +14,7 @@ import {
   Moon,
   RefreshCw,
   Sun,
+  UserCog,
   UsersRound,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -119,6 +120,12 @@ function AuthenticatedLayout() {
             <UsersRound size={16} aria-hidden="true" />
             Waitlist
           </Link>
+          {session.accessLevel === "OWNER" ? (
+            <Link to="/administrators" activeProps={{ "aria-current": "page" }}>
+              <UserCog size={16} aria-hidden="true" />
+              Administrators
+            </Link>
+          ) : null}
         </nav>
         <div className="admin-controls">
           <ThemeControl preference={preference} onChange={setPreference} />

@@ -42,7 +42,7 @@ function ConfirmEmailLinkPage() {
           ? { tokenHash: proof.value }
           : { providerProof: proof.value }),
       };
-      if (proof.flow === "SIGN_IN") {
+      if (proof.flow !== "PASSWORD_RECOVERY") {
         await adminApi("/auth/email-link/verify", {
           method: "POST",
           mutation: true,
@@ -58,7 +58,7 @@ function ConfirmEmailLinkPage() {
         });
       }
       clearAdminAuthProof();
-      if (proof.flow === "SIGN_IN") {
+      if (proof.flow !== "PASSWORD_RECOVERY") {
         await navigate({ to: "/invitations", replace: true });
       } else {
         await navigate({ to: "/reset-password", replace: true });
@@ -81,7 +81,9 @@ function ConfirmEmailLinkPage() {
   const purpose =
     proof?.flow === "PASSWORD_RECOVERY"
       ? "continue to password reset"
-      : "sign in to cohort operations";
+      : proof?.flow === "ADMIN_INVITE"
+        ? "activate administrator access"
+        : "sign in to cohort operations";
 
   return (
     <AuthPanel
@@ -112,12 +114,16 @@ function ConfirmEmailLinkPage() {
           <Link
             className="button button-primary"
             to={
-              captureFailed || initialFlow === "SIGN_IN"
+              captureFailed ||
+              initialFlow === "SIGN_IN" ||
+              initialFlow === "ADMIN_INVITE"
                 ? "/login"
                 : "/forgot-password"
             }
           >
-            {captureFailed || initialFlow === "SIGN_IN"
+            {captureFailed ||
+            initialFlow === "SIGN_IN" ||
+            initialFlow === "ADMIN_INVITE"
               ? "Return to sign in"
               : "Request a new recovery email"}
           </Link>

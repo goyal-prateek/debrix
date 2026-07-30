@@ -890,6 +890,24 @@ capability, and creates a fresh eight-hour session. Raw email addresses, codes,
 passwords, links, provider credentials, and submitted token hashes never enter
 logs, analytics, error reporting, or audit metadata.
 
+### 2026-07-31 — Mongo owns administrator authorization
+
+**Context:** Supabase `app_metadata.role` coupled authentication to Debrix
+authorization and allowed a provider claim to decide portal access.
+
+**Decision:** Supabase now supplies authentication proofs, stable subject,
+verified normalized email, and provider ban state only. Ignore all Supabase
+metadata and JWT authorization claims. Mongo `admin_principals` is the sole
+source for the `debrix-admin` role, `OWNER | ADMIN` access level, and
+`INVITED | ACTIVE | REVOKED` state. Every proof and protected request must
+revalidate both subject and email against Mongo. Only the permanent owner sees
+the protected `/administrators` route and may invite, resend, or revoke an
+ordinary administrator; the owner cannot be revoked or transferred through the
+portal. Invitation activation occurs on the first verified Supabase proof.
+Revocation changes Mongo first, then invalidates Gate Postgres sessions and
+recovery capabilities without banning or deleting the Supabase identity.
+Mongo/Supabase outages fail closed without destroying recoverable sessions.
+
 ### 2026-07-31 — Transactional email branding uses the existing private admin CDN
 
 **Context:** Supabase authentication and Resend early-access messages needed a
@@ -902,8 +920,8 @@ the existing CloudFront distribution and private S3 OAC origin. Never overwrite
 an asset version or make the bucket public. The provider template contract
 lives under `apps/admin/email-templates/`, uses table layout plus inline styles
 and system fonts, and keeps authentication code and link fallbacks together.
-Supabase Magic-link/OTP and Reset-password templates and the published Resend
-`waitlist-confirmation` template share the same 64 px Debrix mark. Provider
+Supabase Magic-link/OTP, Reset-password, and Invite-user templates and the
+published Resend `waitlist-confirmation` template share the same 64 px Debrix mark. Provider
 preview, live delivery, image content type, immutable caching, and responsive
 overflow are required before publication.
 

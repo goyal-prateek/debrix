@@ -16,6 +16,7 @@ The operational ledger is the combination of these server-owned records:
 | Cohort access | Gate Postgres | account UUID, normalized-email hash, state, device limit |
 | Installed devices | Gate Postgres | random installation UUID, account UUID, app/OS versions, coarse country, state, last-seen time |
 | Operator sessions | Gate Postgres | Supabase identity UUID, email hash, opaque session-token hash, expiry, state |
+| Administrator authorization | MongoDB | Supabase identity UUID, protected normalized email and hash, role, access level, state, version, lifecycle timestamps |
 
 Invitation bearer URLs are shown only in the successful creation response.
 Do not add the URL or secret to the ledger. The portal does not expose signup
@@ -24,9 +25,11 @@ for throttling and are cleared after 30 days.
 
 ## Administrator authentication and recovery
 
-The portal supports password, email-code, and one-click email-link sign-in.
-All methods revalidate the current Supabase `app_metadata.role` value against
-the exact `debrix-admin` role before issuing the eight-hour Debrix session.
+The portal supports password, email-code, one-click email-link, and
+administrator-invitation proof sign-in. Supabase authenticates identity only.
+All methods revalidate the Supabase subject and normalized email against the
+Mongo `admin_principals` record before issuing the eight-hour Debrix session.
+Supabase metadata and JWT roles are ignored.
 Supabase access and refresh credentials must never be copied from the
 confirmation URL, browser, logs, or developer tools.
 
@@ -44,14 +47,37 @@ single-use. A completed reset atomically consumes the recovery capability,
 revokes every older Debrix admin session for that Supabase identity, and issues
 one fresh session. Replayed links and consumed recovery cookies must fail.
 
-For an emergency reset, first confirm the operator still has the exact role
-and is not banned in Supabase. Use Supabase’s protected **send recovery**
+For an emergency reset, first confirm the operator is `ACTIVE` in Mongo and is
+not banned in Supabase. Use Supabase’s protected **send recovery**
 operation so the configured Debrix recovery template and
 `https://admin.debrix.io/auth/confirm` callback are preserved. Do not generate
 or paste a recovery link into chat or a support case, and do not change the
 password directly in Supabase unless the Gate backend is restored and all
 older Debrix sessions are separately revoked. If email delivery is unavailable,
-stop and restore the configured SMTP path; do not bypass role verification.
+stop and restore the configured SMTP path; do not bypass Mongo authorization.
+
+## Administrator access lifecycle
+
+Only the permanent owner uses **Administrators** in the portal:
+
+1. Invite the normalized administrator email. A new identity receives the
+   branded Supabase Invite-user email; an existing identity receives the
+   sign-in OTP/magic-link email.
+2. Confirm the principal remains `INVITED` until the first valid proof.
+3. Use **Resend** only for an `INVITED` principal.
+4. Use **Revoke** to change Mongo first and invalidate every active Debrix
+   session and recovery capability. The Supabase identity remains intact.
+
+Ordinary administrators must not see the navigation item and receive `403`
+from owner APIs. The permanent owner cannot be revoked or demoted through HTTP.
+Owner transfer uses the separate audited maintenance command, never the portal.
+If Mongo or Supabase is unavailable, stop and restore the dependency; do not
+recreate roles in Supabase as a routine workaround.
+
+For emergency old-code rollback after provider-role removal, run the protected
+`restore-supabase-role` maintenance action. It reconstructs only active Mongo
+principals and must be followed by roll-forward plus
+`remove-supabase-role`. Never edit provider role metadata by hand.
 
 Audit investigation uses only action, identity UUID when known, normalized
 email hash, stable reason code, request/IP rate metadata, and timestamp. Never
@@ -81,7 +107,7 @@ release prefix, and CloudFront invalidation are verified by the workflow.
 
 ## Transactional email branding
 
-Supabase Magic-link/OTP and Reset-password mail plus the Resend
+Supabase Magic-link/OTP, Reset-password, and Invite-user mail plus the Resend
 `waitlist-confirmation` template follow the reviewed contract under
 `apps/admin/email-templates/`. The shared Debrix mark is published at:
 

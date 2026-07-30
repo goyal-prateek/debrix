@@ -8,6 +8,8 @@
     const flow =
       requestedFlow === "PASSWORD_RECOVERY" || providerType === "recovery"
         ? "PASSWORD_RECOVERY"
+        : requestedFlow === "ADMIN_INVITE" || providerType === "invite"
+          ? "ADMIN_INVITE"
         : requestedFlow === "SIGN_IN" ||
             providerType === "magiclink" ||
             providerType === "email"

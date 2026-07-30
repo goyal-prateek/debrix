@@ -81,6 +81,7 @@ describe("admin production release contract", () => {
     expect(contract).toContain("{{ .Token }}");
     expect(contract).toContain("SIGN_IN");
     expect(contract).toContain("PASSWORD_RECOVERY");
+    expect(contract).toContain("ADMIN_INVITE");
     expect(contract).toContain("waitlist-confirmation");
   });
 });
