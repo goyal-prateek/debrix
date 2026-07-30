@@ -1420,6 +1420,13 @@ export type MemoryConversation = {
 
 export type AppIconPreference = "light" | "dark";
 export type ConsentState = "UNSET" | "GRANTED" | "DENIED";
+export type OnboardingStep =
+  | "PRIVACY"
+  | "CONSENT"
+  | "PYTHON_SDK"
+  | "MCP"
+  | "DIAGNOSTICS"
+  | "READY";
 
 export type AppSettings = {
   /** Desktop app icon shown in the macOS Dock. */
@@ -1433,6 +1440,10 @@ export type AppSettings = {
   productAnalyticsConsent?: ConsentState;
   /** Explicit, default-off privacy-safe crash reporting consent. */
   crashReportingConsent?: ConsentState;
+  /** Latest onboarding contract completed on this installation. */
+  onboardingCompletedVersion?: number;
+  /** Furthest safe, resumable step in the active onboarding contract. */
+  onboardingStep?: OnboardingStep;
   otlpPort?: number;
   mcpPort?: number;
 };

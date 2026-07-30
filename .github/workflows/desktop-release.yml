@@ -147,7 +147,24 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --all-targets
 
+      - name: Record source cohort acceptance
+        env:
+          DEBRIX_ACCEPTANCE_OUTPUT: ${{ runner.temp }}/debrix-source-acceptance.json
+          DEBRIX_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          node scripts/run-desktop-cohort-acceptance.mjs source
+          jq -e '
+            .schemaVersion == 1
+            and .phase == "SOURCE"
+            and .overall == "PASS"
+            and (.checks | length >= 10)
+            and all(.checks[]; .outcome == "PASS")
+          ' "$DEBRIX_ACCEPTANCE_OUTPUT" >/dev/null
+          echo "DEBRIX_SOURCE_ACCEPTANCE_PATH=$DEBRIX_ACCEPTANCE_OUTPUT" >> "$GITHUB_ENV"
+
       - name: Build signed Apple Silicon artifacts
+        env:
+          DEBRIX_SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: pnpm --filter debrix-desktop tauri build --target aarch64-apple-darwin --bundles app,dmg
 
       - name: Locate release artifacts
@@ -202,6 +219,26 @@ jobs:
             exit 1
           fi
 
+      - name: Record artifact cohort acceptance
+        env:
+          DEBRIX_ACCEPTANCE_OUTPUT: ${{ runner.temp }}/debrix-artifact-acceptance.json
+          DEBRIX_COMMIT_SHA: ${{ github.sha }}
+          DEBRIX_SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+        run: |
+          export DEBRIX_APP_PATH="$GITHUB_WORKSPACE/$DEBRIX_APP_PATH"
+          export DEBRIX_DMG_PATH="$GITHUB_WORKSPACE/$DEBRIX_DMG_PATH"
+          export DEBRIX_UPDATER_PATH="$GITHUB_WORKSPACE/$DEBRIX_UPDATER_PATH"
+          export DEBRIX_SIGNATURE_PATH="$GITHUB_WORKSPACE/$DEBRIX_SIGNATURE_PATH"
+          node scripts/run-desktop-cohort-acceptance.mjs artifact
+          jq -e '
+            .schemaVersion == 1
+            and .phase == "ARTIFACT"
+            and .overall == "PASS"
+            and (.checks | length >= 8)
+            and all(.checks[]; .outcome == "PASS")
+          ' "$DEBRIX_ACCEPTANCE_OUTPUT" >/dev/null
+          echo "DEBRIX_ARTIFACT_ACCEPTANCE_PATH=$DEBRIX_ACCEPTANCE_OUTPUT" >> "$GITHUB_ENV"
+
       - name: Build machine-readable manifest
         shell: bash
         env:
@@ -216,6 +253,15 @@ jobs:
           export DEBRIX_UPDATER_PATH="$GITHUB_WORKSPACE/$DEBRIX_UPDATER_PATH"
           export DEBRIX_SIGNATURE_PATH="$GITHUB_WORKSPACE/$DEBRIX_SIGNATURE_PATH"
           node scripts/build-desktop-release-manifest.mjs
+          jq -e '
+            .artifacts.sourceAcceptance.sha256
+            and .artifacts.artifactAcceptance.sha256
+            and .artifacts.privateCohortGuide.sha256
+            and .artifacts.privateCohortOperations.sha256
+            and .artifacts.privateCohortAcceptance.sha256
+            and .artifacts.privateCohortKnownLimitations.sha256
+            and .artifacts.releaseRequest.sha256
+          ' "$DEBRIX_ARTIFACT_DIR/manifest.json" >/dev/null
           echo "DEBRIX_ARTIFACT_DIR=$DEBRIX_ARTIFACT_DIR" >> "$GITHUB_ENV"
 
       - name: Configure AWS credentials

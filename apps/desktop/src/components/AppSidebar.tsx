@@ -3,6 +3,7 @@ import {
   Cable,
   CircleAlert,
   Database,
+  LifeBuoy,
   PanelLeftClose,
   Palette,
   ShieldCheck,
@@ -66,6 +67,7 @@ const PRIMARY_NAV: NavItem[] = [
 const SETTINGS_NAV: NavItem[] = [
   { view: "appearance", label: "Appearance", icon: Palette },
   { view: "privacy", label: "Privacy", icon: ShieldCheck },
+  { view: "support", label: "Diagnostics & Support", icon: LifeBuoy },
   {
     view: "memory",
     label: "Data & Capture",

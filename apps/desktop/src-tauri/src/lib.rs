@@ -73,7 +73,7 @@ use recovery::{
 };
 use serde::Serialize;
 use services::status::AppStatus;
-use settings::{load_settings, save_settings, AppSettings, ConsentState};
+use settings::{load_settings, save_settings, AppSettings, ConsentState, OnboardingStep};
 use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::Arc};
 use tauri::{AppHandle, Manager};
@@ -186,10 +186,14 @@ async fn refresh_desktop_gate_policy(
 struct DesktopRecoveryDiagnostics {
     app_version: String,
     os_version: String,
+    signing_mode: String,
+    updater_key_fingerprint: String,
+    support_code: String,
     storage_status: StartupRecoveryStatus,
     storage_code: Option<String>,
     backup_available: bool,
     backup_age_seconds: Option<u64>,
+    backup_bytes: Option<u64>,
     gate_status: GateFetchStatus,
     auth_status: DesktopAuthStatus,
     update_policy: Option<UpdatePolicy>,
@@ -200,11 +204,37 @@ struct DesktopRecoveryDiagnostics {
     auth_error_request_id: Option<uuid::Uuid>,
 }
 
+fn desktop_signing_mode() -> &'static str {
+    match option_env!("DEBRIX_SIGNING_MODE") {
+        Some("DEVELOPER_ID") => "DEVELOPER_ID",
+        _ => "ADHOC",
+    }
+}
+
+fn updater_key_fingerprint() -> String {
+    let public_key = serde_json::from_str::<serde_json::Value>(include_str!("../tauri.conf.json"))
+        .ok()
+        .and_then(|config| {
+            config
+                .pointer("/plugins/updater/pubkey")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "UNAVAILABLE".to_string());
+    hex::encode(Sha256::digest(public_key.as_bytes()))
+}
+
 fn desktop_recovery_diagnostics(
     gate: DesktopGateSnapshot,
     auth: DesktopAuthSnapshot,
     storage: StartupRecoverySnapshot,
 ) -> DesktopRecoveryDiagnostics {
+    let support_code = storage
+        .code
+        .clone()
+        .or_else(|| gate.last_error.as_ref().map(|error| error.code.clone()))
+        .or_else(|| auth.last_error.as_ref().map(|error| error.code.clone()))
+        .unwrap_or_else(|| "DESKTOP_HEALTHY".to_string());
     let cache = gate.last_valid_policy.as_ref();
     let policy_age_seconds = cache.and_then(|cached| {
         chrono::DateTime::parse_from_rfc3339(&cached.received_at)
@@ -219,10 +249,14 @@ fn desktop_recovery_diagnostics(
     DesktopRecoveryDiagnostics {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         os_version: control_plane::macos_version(),
+        signing_mode: desktop_signing_mode().to_string(),
+        updater_key_fingerprint: updater_key_fingerprint(),
+        support_code,
         storage_status: storage.status,
         storage_code: storage.code,
         backup_available: storage.backup_available,
         backup_age_seconds: storage.backup_age_seconds,
+        backup_bytes: storage.backup_bytes,
         gate_status: gate.status,
         auth_status: auth.status,
         update_policy: cache.map(|cached| cached.policy.update_policy),
@@ -850,6 +884,21 @@ fn truncate_agent(
 #[tauri::command]
 fn get_app_settings(state: tauri::State<'_, IngestState>) -> AppSettings {
     services::settings::get(&state.data_dir)
+}
+
+#[tauri::command]
+fn advance_desktop_onboarding(
+    state: tauri::State<'_, IngestState>,
+    next_step: OnboardingStep,
+) -> Result<AppSettings, String> {
+    services::settings::advance_onboarding(&state.data_dir, next_step)
+}
+
+#[tauri::command]
+fn complete_desktop_onboarding(
+    state: tauri::State<'_, IngestState>,
+) -> Result<AppSettings, String> {
+    services::settings::complete_onboarding(&state.data_dir)
 }
 
 #[tauri::command]
@@ -1834,6 +1883,8 @@ pub fn run() {
             truncate_conversation,
             truncate_agent,
             get_app_settings,
+            advance_desktop_onboarding,
+            complete_desktop_onboarding,
             set_product_analytics_consent,
             capture_product_event,
             set_crash_reporting_consent,
@@ -1919,6 +1970,56 @@ pub fn run() {
 mod storage_startup_tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn support_diagnostics_expose_release_proof_without_identity_or_evidence() {
+        let diagnostics = desktop_recovery_diagnostics(
+            DesktopGateSnapshot {
+                status: control_plane::GateFetchStatus::Idle,
+                last_valid_policy: None,
+                last_error: None,
+            },
+            DesktopAuthSnapshot {
+                status: DesktopAuthStatus::SignedOut,
+                account_id: None,
+                installation_id: None,
+                access_expires_at: None,
+                session_expires_at: None,
+                last_error: None,
+            },
+            StartupRecoverySnapshot {
+                status: StartupRecoveryStatus::Healthy,
+                code: None,
+                message: "Local evidence storage passed startup checks.".to_string(),
+                backup_available: true,
+                backup_age_seconds: Some(30),
+                backup_bytes: Some(4096),
+                source_preserved: true,
+            },
+        );
+        let fingerprint = diagnostics.updater_key_fingerprint.as_str();
+        assert_eq!(fingerprint.len(), 64);
+        assert!(fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert!(matches!(
+            diagnostics.signing_mode.as_str(),
+            "ADHOC" | "DEVELOPER_ID"
+        ));
+        assert_eq!(diagnostics.support_code, "DESKTOP_HEALTHY");
+
+        let encoded = serde_json::to_string(&diagnostics).unwrap();
+        for forbidden in [
+            "accountId",
+            "installationId",
+            "email",
+            "token",
+            "artifactUrl",
+            "payload",
+            "prompt",
+            "evidence",
+        ] {
+            assert!(!encoded.contains(forbidden));
+        }
+    }
 
     #[test]
     fn corrupt_database_enters_recovery_without_touching_source_or_orphan_payloads() {

@@ -24,6 +24,7 @@ import {
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { PrivacyPanel } from "./components/PrivacyPanel";
+import { SupportCenter } from "./components/SupportCenter";
 import { IdeConnectionPanel } from "./components/IdeConnectionPanel";
 import { PromoteFailureDialog } from "./components/PromoteFailureDialog";
 import { FailureInbox } from "./components/FailureInbox";
@@ -1124,6 +1125,12 @@ function App() {
                     description:
                       "Consent and anonymous telemetry controls.",
                   }
+                : view === "support"
+                  ? {
+                      title: "Diagnostics & Support",
+                      description:
+                        "Sanitized health, recovery, release, and support actions.",
+                    }
               : {
                   title: "Data & Capture",
                   description: "Local payload storage and retention controls.",
@@ -1407,6 +1414,14 @@ function App() {
             activeReplay={replaySession}
             onReplayStateChanged={refreshReplaySession}
           />
+        ) : view === "support" ? (
+          <section
+            id="panel-support"
+            aria-label="Diagnostics and support"
+            className="min-h-0 flex-1"
+          >
+            <SupportCenter />
+          </section>
         ) : view === "appearance" ? (
           <section
             id="panel-appearance"

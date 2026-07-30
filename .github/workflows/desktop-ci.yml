@@ -11,6 +11,8 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/desktop-ci.yml"
+      - ".github/workflows/desktop-cohort.yml"
+      - ".github/workflows/desktop-release.yml"
   push:
     branches:
       - main
@@ -23,6 +25,8 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/desktop-ci.yml"
+      - ".github/workflows/desktop-cohort.yml"
+      - ".github/workflows/desktop-release.yml"
 
 permissions:
   contents: read
@@ -94,3 +98,9 @@ jobs:
 
       - name: Validate current desktop release metadata
         run: node scripts/validate-desktop-release.mjs "desktop-v$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
+
+      - name: Validate protected cohort operations
+        run: node scripts/validate-desktop-cohort-workflow.mjs
+
+      - name: Test private release package manifest
+        run: node scripts/test-desktop-release-manifest.mjs

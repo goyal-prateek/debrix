@@ -93,6 +93,10 @@ describe("hash routing", () => {
       section: "settings",
       page: "privacy",
     });
+    expect(parseHashRoute("#/settings/support")).toEqual({
+      section: "settings",
+      page: "support",
+    });
   });
 
   it("falls back to Failures for empty and unknown paths", () => {
@@ -182,6 +186,7 @@ describe("hash routing", () => {
     expect(routeToView(routeForView("appearance"))).toBe("appearance");
     expect(routeToView(routeForView("memory"))).toBe("memory");
     expect(routeToView(routeForView("privacy"))).toBe("privacy");
+    expect(routeToView(routeForView("support"))).toBe("support");
     expect(
       routeToView({
         section: "failures",

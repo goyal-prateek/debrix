@@ -18,6 +18,8 @@ fn default_advanced_replay_enabled() -> bool {
     true
 }
 
+pub const CURRENT_ONBOARDING_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ConsentState {
@@ -25,6 +27,18 @@ pub enum ConsentState {
     Unset,
     Granted,
     Denied,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OnboardingStep {
+    #[default]
+    Privacy,
+    Consent,
+    PythonSdk,
+    Mcp,
+    Diagnostics,
+    Ready,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +72,12 @@ pub struct AppSettings {
     /// Analytics-only random identity. Never shared with Gate or account state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telemetry_id: Option<Uuid>,
+    /// Version of the onboarding contract that is durably complete.
+    #[serde(default)]
+    pub onboarding_completed_version: u32,
+    /// Furthest safe step reached in the current onboarding contract.
+    #[serde(default)]
+    pub onboarding_step: OnboardingStep,
 }
 
 impl Default for AppSettings {
@@ -72,6 +92,8 @@ impl Default for AppSettings {
             product_analytics_consent: ConsentState::Unset,
             crash_reporting_consent: ConsentState::Unset,
             telemetry_id: None,
+            onboarding_completed_version: 0,
+            onboarding_step: OnboardingStep::Privacy,
         }
     }
 }
@@ -116,7 +138,10 @@ pub fn save_settings(data_dir: &Path, settings: &AppSettings) -> Result<(), Stri
 
 #[cfg(test)]
 mod tests {
-    use super::{load_settings, save_settings, AppSettings, ConsentState};
+    use super::{
+        load_settings, save_settings, AppSettings, ConsentState, OnboardingStep,
+        CURRENT_ONBOARDING_VERSION,
+    };
     use crate::app_icon::AppIconPreference;
     use std::fs;
     use tempfile::tempdir;
@@ -143,6 +168,8 @@ mod tests {
         assert_eq!(settings.product_analytics_consent, ConsentState::Unset);
         assert_eq!(settings.crash_reporting_consent, ConsentState::Unset);
         assert!(settings.telemetry_id.is_none());
+        assert_eq!(settings.onboarding_completed_version, 0);
+        assert_eq!(settings.onboarding_step, OnboardingStep::Privacy);
     }
 
     #[test]
@@ -195,5 +222,32 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
             .count();
         assert_eq!(temporary_files, 0);
+    }
+
+    #[test]
+    fn onboarding_progress_is_versioned_and_defaults_safely_for_existing_settings() {
+        let legacy: AppSettings = serde_json::from_str(
+            r#"{
+              "truncateCharsPerMessage": 512,
+              "otlpPort": 17418,
+              "mcpPort": 17419
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.onboarding_completed_version, 0);
+        assert_eq!(legacy.onboarding_step, OnboardingStep::Privacy);
+
+        let completed = AppSettings {
+            onboarding_completed_version: CURRENT_ONBOARDING_VERSION,
+            onboarding_step: OnboardingStep::Ready,
+            ..AppSettings::default()
+        };
+        let decoded: AppSettings =
+            serde_json::from_str(&serde_json::to_string(&completed).unwrap()).unwrap();
+        assert_eq!(
+            decoded.onboarding_completed_version,
+            CURRENT_ONBOARDING_VERSION
+        );
+        assert_eq!(decoded.onboarding_step, OnboardingStep::Ready);
     }
 }

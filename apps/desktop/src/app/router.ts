@@ -27,7 +27,10 @@ export type AppRoute =
     }
   | { section: "mocks" }
   | { section: "connections" }
-  | { section: "settings"; page: "appearance" | "data" | "privacy" };
+  | {
+      section: "settings";
+      page: "appearance" | "data" | "privacy" | "support";
+    };
 
 export type AppView =
   | "failures"
@@ -36,7 +39,8 @@ export type AppView =
   | "ide"
   | "appearance"
   | "memory"
-  | "privacy";
+  | "privacy"
+  | "support";
 
 const DEFAULT_ROUTE: AppRoute = { section: "failures" };
 
@@ -128,6 +132,9 @@ export function parseHashRoute(hash: string): AppRoute {
   if (section === "settings" && idOrPage === "privacy") {
     return { section: "settings", page: "privacy" };
   }
+  if (section === "settings" && idOrPage === "support") {
+    return { section: "settings", page: "support" };
+  }
 
   return DEFAULT_ROUTE;
 }
@@ -192,7 +199,9 @@ export function routeToView(route: AppRoute): AppView {
         ? "appearance"
         : route.page === "privacy"
           ? "privacy"
-          : "memory";
+          : route.page === "support"
+            ? "support"
+            : "memory";
     case "failures":
       return "failures";
     case "traces":
@@ -214,6 +223,8 @@ export function routeForView(view: AppView): AppRoute {
       return { section: "settings", page: "data" };
     case "privacy":
       return { section: "settings", page: "privacy" };
+    case "support":
+      return { section: "settings", page: "support" };
     case "observe":
       return { section: "traces" };
   }
