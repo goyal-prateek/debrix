@@ -1,10 +1,10 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { KeyRound, Mail } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { z } from "zod";
 
 import {
   AuthError,
-  AuthModeSwitch,
   AuthPanel,
   AuthStatus,
   EmailCodeField,
@@ -127,10 +127,9 @@ function LoginPage() {
 
   return (
     <AuthPanel
-      title="Cohort operations"
-      description="Sign in with your Debrix administrator account."
+      title="Sign in to Debrix"
+      description="Use your administrator account to continue."
     >
-      <AuthModeSwitch mode={mode} onChange={changeMode} />
       {mode === "password" ? (
         <form className="stack-form" onSubmit={submitPassword}>
           <EmailField value={email} onChange={setEmail} autoFocus />
@@ -150,16 +149,38 @@ function LoginPage() {
           <Link className="auth-link" to="/forgot-password">
             Forgot password?
           </Link>
+          <div className="auth-method-divider" aria-hidden="true">
+            <span>or</span>
+          </div>
+          <button
+            className="button auth-method-button"
+            type="button"
+            disabled={submitting}
+            onClick={() => changeMode("email")}
+          >
+            <Mail size={16} aria-hidden="true" />
+            Email me a sign-in code
+          </button>
         </form>
       ) : emailStep === "request" ? (
         <form className="stack-form" onSubmit={requestEmailCode}>
           <EmailField value={email} onChange={setEmail} autoFocus />
           <p className="auth-helper">
-            We’ll send one email with a six-digit code and a one-click sign-in link.
+            No password needed. We’ll email a six-digit code and a secure sign-in
+            link.
           </p>
           <AuthError message={error} />
           <button className="button button-primary" type="submit" disabled={submitting}>
-            {submitting ? "Sending…" : "Send sign-in email"}
+            {submitting ? "Sending…" : "Send me a sign-in code"}
+          </button>
+          <button
+            className="button button-ghost auth-method-switch"
+            type="button"
+            disabled={submitting}
+            onClick={() => changeMode("password")}
+          >
+            <KeyRound size={16} aria-hidden="true" />
+            Use password instead
           </button>
         </form>
       ) : (
@@ -201,6 +222,15 @@ function LoginPage() {
               Change email
             </button>
           </div>
+          <button
+            className="button button-ghost auth-method-switch"
+            type="button"
+            disabled={submitting}
+            onClick={() => changeMode("password")}
+          >
+            <KeyRound size={16} aria-hidden="true" />
+            Use password instead
+          </button>
         </form>
       )}
       <p className="login-footnote">

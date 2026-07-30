@@ -40,33 +40,6 @@ export function AuthPanel({
   );
 }
 
-export function AuthModeSwitch({
-  mode,
-  onChange,
-}: {
-  mode: "password" | "email";
-  onChange: (mode: "password" | "email") => void;
-}) {
-  return (
-    <div className="auth-mode-switch" aria-label="Sign-in method">
-      <button
-        type="button"
-        aria-pressed={mode === "password"}
-        onClick={() => onChange("password")}
-      >
-        Password
-      </button>
-      <button
-        type="button"
-        aria-pressed={mode === "email"}
-        onClick={() => onChange("email")}
-      >
-        Email code
-      </button>
-    </div>
-  );
-}
-
 export function EmailCodeField({
   value,
   onChange,

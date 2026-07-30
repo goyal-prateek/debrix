@@ -1101,35 +1101,37 @@ tbody tr:last-child td {
   font-size: 1.45rem;
 }
 
-.auth-mode-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  margin-bottom: var(--space-6);
-  background: var(--surface-deep);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.auth-mode-switch button {
-  min-height: 2.75rem;
+.auth-method-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   color: var(--muted-foreground);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  font-size: 0.78rem;
-  font-weight: 650;
+  font-size: 0.68rem;
+  text-transform: uppercase;
 }
 
-.auth-mode-switch button:hover {
-  color: var(--foreground);
+.auth-method-divider::before,
+.auth-method-divider::after {
+  flex: 1;
+  height: 1px;
+  content: "";
+  background: var(--border);
 }
 
-.auth-mode-switch button[aria-pressed="true"] {
+.auth-method-button {
+  width: 100%;
   color: var(--foreground);
-  background: var(--surface);
-  box-shadow: var(--shadow-low);
+  background: color-mix(in oklch, var(--surface-1) 44%, transparent);
+  border-color: var(--border-strong);
+}
+
+.auth-method-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
+}
+
+.auth-method-switch {
+  justify-self: center;
 }
 
 .auth-helper,
