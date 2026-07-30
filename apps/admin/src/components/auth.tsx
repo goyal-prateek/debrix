@@ -6,6 +6,8 @@ import {
   useState,
 } from "react";
 
+import { AuthGridBackground } from "@/components/auth-grid-background";
+
 export function AuthPanel({
   title,
   description,
@@ -17,6 +19,7 @@ export function AuthPanel({
 }) {
   return (
     <main className="login-page">
+      <AuthGridBackground />
       <section className="login-panel" aria-labelledby="auth-title">
         <div className="login-brand" aria-label="Debrix Admin">
           <span className="brand-wordmark">debrix</span>

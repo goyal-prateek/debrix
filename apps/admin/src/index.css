@@ -974,11 +974,95 @@ tbody tr:last-child td {
   min-height: 100vh;
   min-height: 100svh;
   padding: var(--space-4);
+}
+
+.login-page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--background);
+}
+
+.verification-page {
   background:
     linear-gradient(var(--border) 1px, transparent 1px),
     linear-gradient(90deg, var(--border) 1px, transparent 1px),
     var(--background);
   background-size: 3rem 3rem;
+}
+
+.auth-grid-background,
+.auth-grid-glow,
+.auth-grid-pattern,
+.auth-grid-vignette {
+  position: absolute;
+  inset: 0;
+}
+
+.auth-grid-background {
+  z-index: -1;
+  overflow: hidden;
+  color: color-mix(in oklch, var(--foreground) 20%, transparent);
+  pointer-events: none;
+}
+
+.auth-grid-glow {
+  background:
+    radial-gradient(
+      circle at 50% 46%,
+      color-mix(in oklch, var(--verify) 18%, transparent) 0,
+      transparent 42%
+    ),
+    radial-gradient(
+      circle at 10% 10%,
+      color-mix(in oklch, var(--info) 10%, transparent) 0,
+      transparent 30%
+    );
+}
+
+.auth-grid-pattern {
+  width: 100%;
+  height: 100%;
+}
+
+.auth-grid-pattern path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.auth-grid-cell {
+  fill: color-mix(in oklch, var(--verify) 26%, transparent);
+  opacity: 0;
+  animation: auth-grid-cell-pulse 7s var(--ease-enter) infinite;
+}
+
+.auth-grid-cell-2 {
+  animation-delay: -1.4s;
+}
+
+.auth-grid-cell-3 {
+  animation-delay: -2.8s;
+}
+
+.auth-grid-cell-4 {
+  animation-delay: -4.2s;
+}
+
+.auth-grid-cell-5 {
+  animation-delay: -5.6s;
+}
+
+.auth-grid-vignette {
+  background:
+    linear-gradient(
+      to bottom,
+      color-mix(in oklch, var(--background) 25%, transparent),
+      transparent 25% 68%,
+      color-mix(in oklch, var(--background) 42%, transparent)
+    ),
+    radial-gradient(circle at center, transparent 22%, var(--background) 100%);
 }
 
 .login-panel,
@@ -989,6 +1073,17 @@ tbody tr:last-child td {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-medium);
+}
+
+.login-panel {
+  position: relative;
+  background: color-mix(in oklch, var(--surface-1) 68%, transparent);
+  border-color: color-mix(in oklch, var(--border-strong) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, var(--foreground) 9%, transparent),
+    var(--shadow-high);
+  backdrop-filter: blur(24px) saturate(135%);
+  -webkit-backdrop-filter: blur(24px) saturate(135%);
 }
 
 .login-brand {
@@ -1141,6 +1236,23 @@ tbody tr:last-child td {
 @keyframes verification-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes auth-grid-cell-pulse {
+  0%,
+  12%,
+  100% {
+    opacity: 0;
+  }
+
+  28%,
+  48% {
+    opacity: 0.72;
+  }
+
+  68% {
+    opacity: 0.12;
   }
 }
 
@@ -1324,5 +1436,9 @@ tbody tr:last-child td {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .auth-grid-cell {
+    opacity: 0.2;
   }
 }
