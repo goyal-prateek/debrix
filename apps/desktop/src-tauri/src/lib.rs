@@ -15,6 +15,7 @@ pub mod mocks;
 pub mod otlp;
 pub mod payloads;
 pub mod ports;
+pub mod recovery;
 mod semconv;
 pub mod services;
 pub mod settings;
@@ -66,12 +67,17 @@ use payloads::{
     truncate_messages_json, truncate_response_json, BlobStore, DEFAULT_MAX_PAYLOAD_BYTES,
 };
 use ports::{pick_free_ports, validate_ports, PortsState, PortsStatus, ServerHandles};
+use recovery::{
+    backup_path_for, RecoveryBackupInspection, StartupRecoverySnapshot, StartupRecoveryState,
+    StartupRecoveryStatus,
+};
 use serde::Serialize;
 use services::status::AppStatus;
 use settings::{load_settings, save_settings, AppSettings, ConsentState};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 use tauri::{AppHandle, Manager};
+use tauri_plugin_opener::OpenerExt;
 use telemetry::{CaptureDisposition, CaptureProductEventInput, ProductAnalyticsState};
 use verification::{
     ActualChange, ArchiveRegressionInput, ArmFixVerificationInput, CancelVerificationAttemptInput,
@@ -114,6 +120,54 @@ fn ingest_health(state: tauri::State<'_, IngestState>) -> HealthSnapshot {
 }
 
 #[tauri::command]
+fn get_startup_recovery_snapshot(
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> StartupRecoverySnapshot {
+    state.snapshot()
+}
+
+#[tauri::command]
+fn inspect_latest_recovery_backup(
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<RecoveryBackupInspection, String> {
+    state.inspect_latest_backup()
+}
+
+#[tauri::command]
+fn restore_latest_recovery_backup(
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<StartupRecoverySnapshot, String> {
+    state.restore_latest_backup()
+}
+
+#[tauri::command]
+fn reveal_desktop_data_folder(
+    app: AppHandle,
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<(), String> {
+    app.opener()
+        .open_path(
+            state.data_dir().to_string_lossy().into_owned(),
+            None::<String>,
+        )
+        .map_err(|_| "RECOVERY_DATA_FOLDER_OPEN_FAILED".to_string())
+}
+
+#[tauri::command]
+fn restart_desktop_after_recovery(
+    app: AppHandle,
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<(), String> {
+    if !matches!(
+        state.snapshot().status,
+        StartupRecoveryStatus::RecoveryRequired | StartupRecoveryStatus::RestartRequired
+    ) {
+        return Err("RECOVERY_RESTART_NOT_READY".to_string());
+    }
+    app.restart()
+}
+
+#[tauri::command]
 async fn get_desktop_gate_snapshot(
     state: tauri::State<'_, DesktopGateState>,
 ) -> Result<DesktopGateSnapshot, String> {
@@ -132,6 +186,10 @@ async fn refresh_desktop_gate_policy(
 struct DesktopRecoveryDiagnostics {
     app_version: String,
     os_version: String,
+    storage_status: StartupRecoveryStatus,
+    storage_code: Option<String>,
+    backup_available: bool,
+    backup_age_seconds: Option<u64>,
     gate_status: GateFetchStatus,
     auth_status: DesktopAuthStatus,
     update_policy: Option<UpdatePolicy>,
@@ -145,6 +203,7 @@ struct DesktopRecoveryDiagnostics {
 fn desktop_recovery_diagnostics(
     gate: DesktopGateSnapshot,
     auth: DesktopAuthSnapshot,
+    storage: StartupRecoverySnapshot,
 ) -> DesktopRecoveryDiagnostics {
     let cache = gate.last_valid_policy.as_ref();
     let policy_age_seconds = cache.and_then(|cached| {
@@ -160,6 +219,10 @@ fn desktop_recovery_diagnostics(
     DesktopRecoveryDiagnostics {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         os_version: control_plane::macos_version(),
+        storage_status: storage.status,
+        storage_code: storage.code,
+        backup_available: storage.backup_available,
+        backup_age_seconds: storage.backup_age_seconds,
         gate_status: gate.status,
         auth_status: auth.status,
         update_policy: cache.map(|cached| cached.policy.update_policy),
@@ -175,10 +238,15 @@ fn desktop_recovery_diagnostics(
 async fn get_desktop_recovery_diagnostics(
     gate_state: tauri::State<'_, DesktopGateState>,
     auth_state: tauri::State<'_, DesktopAuthState>,
+    recovery_state: tauri::State<'_, StartupRecoveryState>,
 ) -> Result<DesktopRecoveryDiagnostics, String> {
     let gate = gate_state.snapshot().await;
     let auth = auth_state.snapshot().await;
-    Ok(desktop_recovery_diagnostics(gate, auth))
+    Ok(desktop_recovery_diagnostics(
+        gate,
+        auth,
+        recovery_state.snapshot(),
+    ))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -193,9 +261,13 @@ async fn export_desktop_recovery_diagnostics(
     ingest: tauri::State<'_, IngestState>,
     gate_state: tauri::State<'_, DesktopGateState>,
     auth_state: tauri::State<'_, DesktopAuthState>,
+    recovery_state: tauri::State<'_, StartupRecoveryState>,
 ) -> Result<DesktopRecoveryExport, FailureServiceError> {
-    let report =
-        desktop_recovery_diagnostics(gate_state.snapshot().await, auth_state.snapshot().await);
+    let report = desktop_recovery_diagnostics(
+        gate_state.snapshot().await,
+        auth_state.snapshot().await,
+        recovery_state.snapshot(),
+    );
     let bytes = serde_json::to_vec(&report)
         .map_err(|_| FailureServiceError::internal("serialize_recovery_export", false))?;
     let report_digest = hex::encode(Sha256::digest(bytes));
@@ -1516,6 +1588,111 @@ fn cancel_controlled_branch_attempt(
     services::branches::cancel_for_controller(&state.db, input, desktop_failure_actor())
 }
 
+struct StorageStartup {
+    runtime_data_dir: PathBuf,
+    db: Db,
+    blobs: BlobStore,
+    recovery: StartupRecoveryState,
+    recovery_only: bool,
+}
+
+fn recovery_only_storage(
+    target_data_dir: PathBuf,
+    code: &str,
+    message: &str,
+) -> Result<StorageStartup, String> {
+    let runtime_data_dir =
+        std::env::temp_dir().join(format!("debrix-recovery-runtime-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&runtime_data_dir)
+        .map_err(|_| "RECOVERY_RUNTIME_CREATE_FAILED".to_string())?;
+    let db = Db::open_in_memory().map_err(|_| "RECOVERY_RUNTIME_DB_FAILED".to_string())?;
+    let blobs = BlobStore::open(runtime_data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES)
+        .map_err(|_| "RECOVERY_RUNTIME_PAYLOADS_FAILED".to_string())?;
+    Ok(StorageStartup {
+        runtime_data_dir,
+        db,
+        blobs,
+        recovery: StartupRecoveryState::recovery_required(target_data_dir, code, message),
+        recovery_only: true,
+    })
+}
+
+fn open_storage(target_data_dir: PathBuf) -> Result<StorageStartup, String> {
+    if data_root::prepare_data_root(&target_data_dir).is_err() {
+        return recovery_only_storage(
+            target_data_dir,
+            "DATA_ROOT_UNAVAILABLE",
+            "Debrix could not prepare its local evidence directory.",
+        );
+    }
+
+    let db_path = target_data_dir.join("debrix.db");
+    let db = match Db::open(&db_path) {
+        Ok(db) => db,
+        Err(_) => {
+            return recovery_only_storage(
+                target_data_dir,
+                "DATABASE_INTEGRITY_FAILED",
+                "Debrix could not open and verify the local evidence database.",
+            )
+        }
+    };
+    let blobs = match BlobStore::open(target_data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES) {
+        Ok(blobs) => blobs,
+        Err(_) => {
+            return recovery_only_storage(
+                target_data_dir,
+                "PAYLOAD_ROOT_UNAVAILABLE",
+                "Debrix could not open the local payload object directory.",
+            )
+        }
+    };
+    let referenced_shas = match db.list_all_payload_shas() {
+        Ok(shas) => shas,
+        Err(_) => {
+            return recovery_only_storage(
+                target_data_dir,
+                "PAYLOAD_INDEX_UNAVAILABLE",
+                "Debrix could not verify the local payload index.",
+            )
+        }
+    };
+    for sha in &referenced_shas {
+        if let Err(code) = blobs.verify(sha) {
+            let message = if code == "PAYLOAD_HASH_MISMATCH" {
+                "A referenced local payload failed its content hash check."
+            } else {
+                "A referenced local payload object is unavailable."
+            };
+            return recovery_only_storage(target_data_dir, &code, message);
+        }
+    }
+
+    let recovery = match db.create_verified_backup(&backup_path_for(&target_data_dir)) {
+        Ok(()) => StartupRecoveryState::healthy(target_data_dir.clone()),
+        Err(_) => StartupRecoveryState::degraded(
+            target_data_dir.clone(),
+            "RECOVERY_BACKUP_FAILED",
+            "Local evidence is available, but a verified recovery backup could not be refreshed.",
+        ),
+    };
+
+    match blobs.sweep_orphans(&referenced_shas) {
+        Ok(removed) if removed > 0 => {
+            println!("[debrix/payloads] reclaimed {removed} orphan blob(s)")
+        }
+        Ok(_) => {}
+        Err(_) => eprintln!("[debrix/payloads] orphan sweep deferred"),
+    }
+    Ok(StorageStartup {
+        runtime_data_dir: target_data_dir,
+        db,
+        blobs,
+        recovery,
+        recovery_only: false,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -1548,22 +1725,16 @@ pub fn run() {
                 }
             }
 
-            let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            data_root::prepare_data_root(&data_dir).map_err(|error| error.to_string())?;
-            let db_path = data_dir.join("debrix.db");
-            println!("[debrix/db] opening {}", db_path.display());
-            let db = Db::open(&db_path).map_err(|e| e.to_string())?;
-            let payloads_dir = data_dir.join("payloads");
-            let blobs = BlobStore::open(payloads_dir, DEFAULT_MAX_PAYLOAD_BYTES)
-                .map_err(|e| e.to_string())?;
-            let referenced_shas = db.list_all_payload_shas().map_err(|e| e.to_string())?;
-            match blobs.sweep_orphans(&referenced_shas) {
-                Ok(removed) if removed > 0 => {
-                    println!("[debrix/payloads] reclaimed {removed} orphan blob(s)")
-                }
-                Ok(_) => {}
-                Err(error) => eprintln!("[debrix/payloads] orphan sweep deferred: {error}"),
-            }
+            let target_data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+            let storage = open_storage(target_data_dir)?;
+            let StorageStartup {
+                runtime_data_dir: data_dir,
+                db,
+                blobs,
+                recovery,
+                recovery_only,
+            } = storage;
+            app.manage(recovery);
             let health = Health::new();
             let ingest = IngestState::new(db.clone(), blobs.clone(), health, data_dir.clone());
             // Ensure settings file exists with defaults
@@ -1583,10 +1754,14 @@ pub fn run() {
             app.manage(handles.clone());
             let desktop_gate = DesktopGateState::load(data_dir.clone());
             app.manage(desktop_gate.clone());
-            control_plane::spawn_production_refresh(desktop_gate);
+            if !recovery_only {
+                control_plane::spawn_production_refresh(desktop_gate);
+            }
             let desktop_auth = DesktopAuthState::production(&data_dir);
             app.manage(desktop_auth.clone());
-            auth::spawn_session_restore(desktop_auth);
+            if !recovery_only {
+                auth::spawn_session_restore(desktop_auth);
+            }
             app.manage(ProductAnalyticsState::production(data_dir.clone()));
             let crash_reporter = CrashReporterState::production(data_dir.clone());
             app.manage(crash_reporter.clone());
@@ -1601,13 +1776,20 @@ pub fn run() {
                 ports: ports.clone(),
             };
             app.manage(mcp.clone());
-            otlp::spawn_receiver(ingest, ports.clone(), handles.clone(), settings.otlp_port);
-            mcp::spawn_server(mcp, ports, handles, settings.mcp_port);
+            if !recovery_only {
+                otlp::spawn_receiver(ingest, ports.clone(), handles.clone(), settings.otlp_port);
+                mcp::spawn_server(mcp, ports, handles, settings.mcp_port);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             otlp_stats,
             ingest_health,
+            get_startup_recovery_snapshot,
+            inspect_latest_recovery_backup,
+            restore_latest_recovery_backup,
+            reveal_desktop_data_folder,
+            restart_desktop_after_recovery,
             get_desktop_gate_snapshot,
             refresh_desktop_gate_policy,
             get_desktop_recovery_diagnostics,
@@ -1731,4 +1913,139 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod storage_startup_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn corrupt_database_enters_recovery_without_touching_source_or_orphan_payloads() {
+        let root = tempdir().unwrap();
+        let data_dir = root.path().join("io.debrix.app");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let source_bytes = b"corrupt source must remain recoverable";
+        std::fs::write(data_dir.join("debrix.db"), source_bytes).unwrap();
+        let source_blobs =
+            BlobStore::open(data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        let (orphan_sha, _) = source_blobs.put_uncompressed(b"preserve orphan").unwrap();
+        let orphan_path = source_blobs.path_for_sha(&orphan_sha);
+        drop(source_blobs);
+
+        let startup = open_storage(data_dir.clone()).unwrap();
+
+        assert!(startup.recovery_only);
+        assert_ne!(startup.runtime_data_dir, data_dir);
+        assert_eq!(
+            std::fs::read(data_dir.join("debrix.db")).unwrap(),
+            source_bytes
+        );
+        assert!(orphan_path.is_file());
+        assert_eq!(
+            startup.recovery.snapshot().status,
+            StartupRecoveryStatus::RecoveryRequired
+        );
+        let runtime = startup.runtime_data_dir.clone();
+        drop(startup);
+        let _ = std::fs::remove_dir_all(runtime);
+    }
+
+    #[test]
+    fn interrupted_zero_byte_database_never_becomes_an_empty_workspace() {
+        let root = tempdir().unwrap();
+        let data_dir = root.path().join("io.debrix.app");
+        std::fs::create_dir_all(data_dir.join("payloads")).unwrap();
+        let database = data_dir.join("debrix.db");
+        std::fs::write(&database, []).unwrap();
+        let orphan = data_dir
+            .join("payloads")
+            .join(format!("{}.json.gz", "d".repeat(64)));
+        std::fs::write(&orphan, b"preserve unknown source object").unwrap();
+
+        let startup = open_storage(data_dir).unwrap();
+
+        assert!(startup.recovery_only);
+        assert_eq!(
+            startup.recovery.snapshot().code.as_deref(),
+            Some("DATABASE_INTEGRITY_FAILED")
+        );
+        assert_eq!(std::fs::metadata(database).unwrap().len(), 0);
+        assert!(orphan.is_file());
+        let runtime = startup.runtime_data_dir.clone();
+        drop(startup);
+        let _ = std::fs::remove_dir_all(runtime);
+    }
+
+    #[test]
+    fn missing_referenced_payload_blocks_startup_before_orphan_sweep() {
+        let root = tempdir().unwrap();
+        let data_dir = root.path().join("io.debrix.app");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let db = Db::open(&data_dir.join("debrix.db")).unwrap();
+        let missing_sha = "a".repeat(64);
+        db.upsert_payload(db::PayloadUpsert {
+            sha256: &missing_sha,
+            path: "/bounded/not-exposed",
+            bytes: 1,
+            kind: Some("messages"),
+            service_name: Some("recovery-fixture"),
+            agent_name: None,
+            trace_id: None,
+        })
+        .unwrap();
+        drop(db);
+        let source_blobs =
+            BlobStore::open(data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        let (orphan_sha, _) = source_blobs
+            .put_uncompressed(b"preserve until healthy")
+            .unwrap();
+        let orphan_path = source_blobs.path_for_sha(&orphan_sha);
+        drop(source_blobs);
+
+        let startup = open_storage(data_dir.clone()).unwrap();
+
+        assert!(startup.recovery_only);
+        assert_eq!(
+            startup.recovery.snapshot().code.as_deref(),
+            Some("PAYLOAD_OBJECT_UNAVAILABLE")
+        );
+        assert!(orphan_path.is_file());
+        let source = Db::open(&data_dir.join("debrix.db")).unwrap();
+        assert_eq!(source.list_all_payload_shas().unwrap(), vec![missing_sha]);
+        let runtime = startup.runtime_data_dir.clone();
+        drop(startup);
+        let _ = std::fs::remove_dir_all(runtime);
+    }
+
+    #[test]
+    fn backup_destination_failure_degrades_only_after_source_health_is_proven() {
+        let root = tempdir().unwrap();
+        let data_dir = root.path().join("io.debrix.app");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let db = Db::open(&data_dir.join("debrix.db")).unwrap();
+        drop(db);
+        let source_blobs =
+            BlobStore::open(data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        let (orphan_sha, _) = source_blobs
+            .put_uncompressed(b"healthy orphan can be swept")
+            .unwrap();
+        let orphan_path = source_blobs.path_for_sha(&orphan_sha);
+        drop(source_blobs);
+        std::fs::write(data_dir.join("recovery"), b"not a directory").unwrap();
+
+        let startup = open_storage(data_dir.clone()).unwrap();
+
+        assert!(!startup.recovery_only);
+        assert_eq!(
+            startup.recovery.snapshot().status,
+            StartupRecoveryStatus::Degraded
+        );
+        assert_eq!(
+            startup.recovery.snapshot().code.as_deref(),
+            Some("RECOVERY_BACKUP_FAILED")
+        );
+        assert!(!orphan_path.exists());
+        assert_eq!(startup.runtime_data_dir, data_dir);
+    }
 }

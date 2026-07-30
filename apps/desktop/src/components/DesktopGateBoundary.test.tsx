@@ -1,6 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DesktopLogin, type DesktopAuthSnapshot } from "./DesktopGateBoundary";
+import {
+  DesktopLogin,
+  DesktopStartupRecovery,
+  type DesktopAuthSnapshot,
+} from "./DesktopGateBoundary";
 import {
   DesktopRecoveryPanel,
   DesktopUpdateBlocker,
@@ -46,6 +50,36 @@ describe("DesktopLogin", () => {
     expect(html).toContain("Sign-in is temporarily unavailable.");
     expect(html).toContain("Request 00000000-0000-4000-8000-000000000002");
     expect(html).not.toContain("@");
+  });
+});
+
+describe("DesktopStartupRecovery", () => {
+  it("blocks normal UI and offers only non-destructive recovery actions", () => {
+    const html = renderToStaticMarkup(
+      <DesktopStartupRecovery
+        initial={{
+          status: "RECOVERY_REQUIRED",
+          code: "DATABASE_INTEGRITY_FAILED",
+          message: "Local evidence could not be verified.",
+          backupAvailable: true,
+          backupAgeSeconds: 30,
+          backupBytes: 4096,
+          sourcePreserved: true,
+        }}
+      />,
+    );
+
+    expect(html).toContain("Recovery-only mode");
+    expect(html).toContain("DATABASE_INTEGRITY_FAILED");
+    expect(html).toContain("Restore verified backup");
+    expect(html).toContain("Verify recovery backup");
+    expect(html).toContain("Restart and retry source");
+    expect(html).toContain("Sign out on this Mac");
+    expect(html).toContain("Open local data folder");
+    expect(html).toContain("Export recovery report");
+    expect(html).toContain("has not opened an empty workspace");
+    expect(html).not.toContain("Failure inbox");
+    expect(html).not.toContain("Start experiment");
   });
 });
 

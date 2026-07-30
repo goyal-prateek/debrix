@@ -5,13 +5,14 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::any_value::Value as AnyValueKind;
 use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue};
+use rusqlite::backup::Backup;
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::semconv;
@@ -24,6 +25,7 @@ pub(crate) mod verification;
 
 /// OTel StatusCode::Error (proto enum value).
 const STATUS_ERROR: i32 = 2;
+const LATEST_SCHEMA_VERSION: i64 = 17;
 
 #[derive(Debug, Clone, Copy)]
 pub struct PayloadUpsert<'a> {
@@ -676,19 +678,51 @@ pub fn validate_where_clause(clause: &str) -> Result<(), String> {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self, rusqlite::Error> {
+        let metadata = std::fs::metadata(path).ok();
+        let existing_database = metadata.as_ref().is_some_and(std::fs::Metadata::is_file);
+        if metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.is_file() && metadata.len() == 0)
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).ok();
+            std::fs::create_dir_all(parent)
+                .map_err(|_| rusqlite::Error::InvalidPath(parent.to_path_buf()))?;
+        }
+        if existing_database {
+            // Validate through a read-only handle before any connection pragma
+            // can change the authoritative source file or its sidecars.
+            verify_database_file(path)?;
         }
         let conn = Connection::open(path)?;
+        configure_file_connection(&conn)?;
+        if existing_database {
+            let version = current_schema_version(&conn)?;
+            if version == 0 || version > LATEST_SCHEMA_VERSION {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            if version < LATEST_SCHEMA_VERSION {
+                let backup = path
+                    .parent()
+                    .ok_or_else(|| rusqlite::Error::InvalidPath(path.to_path_buf()))?
+                    .join("recovery")
+                    .join(format!("debrix-pre-migration-v{version}.db"));
+                backup_connection_to_file(&conn, &backup)?;
+            }
+        }
         let db = Self::from_connection(conn)?;
         db.migrate()?;
+        db.verify_integrity()?;
         Ok(db)
     }
 
     pub fn open_in_memory() -> Result<Self, rusqlite::Error> {
         let conn = Connection::open_in_memory()?;
+        configure_common_connection(&conn)?;
         let db = Self::from_connection(conn)?;
         db.migrate()?;
+        db.verify_integrity()?;
         Ok(db)
     }
 
@@ -698,7 +732,7 @@ impl Db {
         conn.create_scalar_function(
             "debrix_failure_aggregate_delete_authorized",
             0,
-            FunctionFlags::SQLITE_UTF8,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_INNOCUOUS,
             move |_| {
                 Ok(if function_flag.load(Ordering::SeqCst) {
                     1i64
@@ -719,6 +753,57 @@ impl Db {
         AggregateDeleteAuthorization {
             flag: &self.aggregate_delete_authorized,
         }
+    }
+
+    pub fn verify_integrity(&self) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("db lock");
+        verify_connection(&conn)
+    }
+
+    pub fn create_verified_backup(&self, destination: &Path) -> Result<(), String> {
+        let parent = destination
+            .parent()
+            .ok_or_else(|| "Recovery backup destination has no parent.".to_string())?;
+        std::fs::create_dir_all(parent)
+            .map_err(|_| "Recovery backup directory could not be created.".to_string())?;
+        let temporary = destination.with_extension("db.tmp");
+        if temporary.exists() {
+            std::fs::remove_file(&temporary)
+                .map_err(|_| "An interrupted recovery backup could not be cleared.".to_string())?;
+        }
+
+        {
+            let source = self.conn.lock().expect("db lock");
+            let mut target = Connection::open(&temporary)
+                .map_err(|_| "Recovery backup could not be created.".to_string())?;
+            let backup = Backup::new(&source, &mut target)
+                .map_err(|_| "Recovery backup could not be initialized.".to_string())?;
+            backup
+                .run_to_completion(128, Duration::from_millis(5), None)
+                .map_err(|_| "Recovery backup could not be completed.".to_string())?;
+        }
+        verify_database_file(&temporary)
+            .map_err(|_| "Recovery backup did not pass integrity checks.".to_string())?;
+
+        let previous = destination.with_extension("previous.db");
+        if previous.exists() {
+            std::fs::remove_file(&previous).map_err(|_| {
+                "The previous recovery generation could not be rotated.".to_string()
+            })?;
+        }
+        if destination.exists() {
+            std::fs::rename(destination, &previous)
+                .map_err(|_| "The current recovery generation could not be rotated.".to_string())?;
+        }
+        if let Err(error) = std::fs::rename(&temporary, destination) {
+            if previous.exists() && !destination.exists() {
+                let _ = std::fs::rename(&previous, destination);
+            }
+            return Err(format!(
+                "The verified recovery generation could not be promoted: {error}"
+            ));
+        }
+        Ok(())
     }
 
     fn migrate(&self) -> Result<(), rusqlite::Error> {
@@ -3204,6 +3289,98 @@ impl Db {
     }
 }
 
+fn configure_common_connection(conn: &Connection) -> Result<(), rusqlite::Error> {
+    conn.busy_timeout(Duration::from_secs(5))?;
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA trusted_schema = OFF;",
+    )
+}
+
+fn configure_file_connection(conn: &Connection) -> Result<(), rusqlite::Error> {
+    configure_common_connection(conn)?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;
+         PRAGMA wal_autocheckpoint = 1000;",
+    )
+}
+
+fn verify_connection(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let quick_check: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+    if quick_check != "ok" {
+        return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+            std::io::Error::other("SQLite quick_check failed"),
+        )));
+    }
+    let foreign_key_violation: Option<String> = conn
+        .query_row(
+            "SELECT \"table\" FROM pragma_foreign_key_check LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if foreign_key_violation.is_some() {
+        return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+            std::io::Error::other("SQLite foreign_key_check failed"),
+        )));
+    }
+    Ok(())
+}
+
+pub fn verify_database_file(path: &Path) -> Result<(), rusqlite::Error> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    configure_common_connection(&conn)?;
+    verify_connection(&conn)
+}
+
+fn current_schema_version(conn: &Connection) -> Result<i64, rusqlite::Error> {
+    let migrations_exist: bool = conn.query_row(
+        "SELECT EXISTS(
+           SELECT 1 FROM sqlite_master
+           WHERE type = 'table' AND name = 'schema_migrations'
+         )",
+        [],
+        |row| row.get(0),
+    )?;
+    if !migrations_exist {
+        return Ok(0);
+    }
+    conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+        [],
+        |row| row.get(0),
+    )
+}
+
+fn backup_connection_to_file(
+    source: &Connection,
+    destination: &Path,
+) -> Result<(), rusqlite::Error> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| rusqlite::Error::InvalidPath(destination.to_path_buf()))?;
+    std::fs::create_dir_all(parent)
+        .map_err(|_| rusqlite::Error::InvalidPath(parent.to_path_buf()))?;
+    let temporary = destination.with_extension("db.tmp");
+    if temporary.exists() {
+        std::fs::remove_file(&temporary)
+            .map_err(|_| rusqlite::Error::InvalidPath(temporary.clone()))?;
+    }
+    {
+        let mut target = Connection::open(&temporary)?;
+        let backup = Backup::new(source, &mut target)?;
+        backup.run_to_completion(128, Duration::from_millis(5), None)?;
+    }
+    verify_database_file(&temporary)?;
+    if destination.exists() {
+        std::fs::remove_file(destination)
+            .map_err(|_| rusqlite::Error::InvalidPath(destination.to_path_buf()))?;
+    }
+    std::fs::rename(&temporary, destination)
+        .map_err(|_| rusqlite::Error::InvalidPath(destination.to_path_buf()))
+}
+
 fn new_mock_id() -> String {
     let ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -3712,6 +3889,137 @@ mod tests {
             .unwrap();
         assert!(columns.contains(&"intervention_count".to_owned()));
         assert!(columns.contains(&"skipped_boundary_count".to_owned()));
+    }
+
+    #[test]
+    fn file_connections_enforce_durability_and_create_verified_pre_migration_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("debrix.db");
+        let db = Db::open(&path).unwrap();
+        {
+            let conn = db.conn.lock().expect("db lock");
+            let journal_mode: String = conn
+                .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+                .unwrap();
+            let foreign_keys: i64 = conn
+                .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+                .unwrap();
+            let synchronous: i64 = conn
+                .query_row("PRAGMA synchronous", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(journal_mode, "wal");
+            assert_eq!(foreign_keys, 1);
+            assert_eq!(synchronous, 2);
+            conn.execute_batch(
+                "DROP TRIGGER local_export_audit_no_update;
+                 DROP TRIGGER local_export_audit_no_delete;
+                 DROP INDEX idx_local_export_audit_subject;
+                 DROP TABLE local_export_audit;",
+            )
+            .unwrap();
+            conn.execute("DELETE FROM schema_migrations WHERE version = 17", [])
+                .unwrap();
+        }
+        drop(db);
+
+        let reopened = Db::open(&path).unwrap();
+        reopened.verify_integrity().unwrap();
+        let backup = root
+            .path()
+            .join("recovery")
+            .join("debrix-pre-migration-v16.db");
+        assert!(backup.is_file());
+        verify_database_file(&backup).unwrap();
+        let backup_conn =
+            Connection::open_with_flags(&backup, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let backup_version: i64 = backup_conn
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(backup_version, 16);
+    }
+
+    #[test]
+    fn empty_incomplete_and_future_database_generations_fail_closed() {
+        let root = tempfile::tempdir().unwrap();
+
+        let empty = root.path().join("empty.db");
+        std::fs::write(&empty, []).unwrap();
+        assert!(Db::open(&empty).is_err());
+        assert_eq!(std::fs::metadata(&empty).unwrap().len(), 0);
+
+        let incomplete = root.path().join("incomplete.db");
+        let incomplete_conn = Connection::open(&incomplete).unwrap();
+        incomplete_conn
+            .execute(
+                "CREATE TABLE interrupted_marker (id INTEGER PRIMARY KEY)",
+                [],
+            )
+            .unwrap();
+        drop(incomplete_conn);
+        assert!(Db::open(&incomplete).is_err());
+        let incomplete_conn = Connection::open(&incomplete).unwrap();
+        let marker_exists: i64 = incomplete_conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'table' AND name = 'interrupted_marker'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(marker_exists, 1);
+
+        let future = root.path().join("future.db");
+        let future_db = Db::open(&future).unwrap();
+        {
+            let conn = future_db.conn.lock().expect("db lock");
+            conn.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?1)",
+                params![LATEST_SCHEMA_VERSION + 1],
+            )
+            .unwrap();
+        }
+        drop(future_db);
+        assert!(Db::open(&future).is_err());
+        let future_conn = Connection::open(&future).unwrap();
+        let future_version: i64 = future_conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(future_version, LATEST_SCHEMA_VERSION + 1);
+    }
+
+    #[test]
+    fn verified_backup_rotation_replaces_interrupted_temp_and_retains_previous_generation() {
+        let root = tempfile::tempdir().unwrap();
+        let database = root.path().join("debrix.db");
+        let destination = root.path().join("recovery").join("debrix-latest.db");
+        let temporary = destination.with_extension("db.tmp");
+        let previous = destination.with_extension("previous.db");
+        let db = Db::open(&database).unwrap();
+
+        db.create_verified_backup(&destination).unwrap();
+        db.ingest_export(&sample_request()).unwrap();
+        db.create_verified_backup(&destination).unwrap();
+        assert!(previous.is_file());
+        verify_database_file(&previous).unwrap();
+
+        std::fs::write(&temporary, b"interrupted backup candidate").unwrap();
+        db.create_verified_backup(&destination).unwrap();
+        assert!(!temporary.exists());
+        verify_database_file(&destination).unwrap();
+        verify_database_file(&previous).unwrap();
+
+        let latest =
+            Connection::open_with_flags(&destination, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let spans: i64 = latest
+            .query_row("SELECT COUNT(*) FROM spans", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(spans, 1);
     }
 
     #[test]
