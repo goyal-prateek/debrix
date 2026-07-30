@@ -34,15 +34,23 @@ The release manifest declares one signing mode:
 If the signing mode shown by Debrix Diagnostics differs from the manifest, stop
 and contact support.
 
-## Sign in and onboarding
+## Invitation, sign in, and onboarding
 
-1. Use the exact address invited by the cohort operator.
-2. Enter the six-digit email code. Debrix never asks for a password.
-3. Review the local-data promise. Prompts, evidence, payloads, experiments,
+1. Open the complete `https://debrix.io/invite#…` link. A bare or malformed
+   link cannot download or authenticate.
+2. Download and install the published private build. Opening or downloading
+   does not consume the invitation.
+3. Enter the email address you want permanently attached to the account.
+4. Enter the six-digit email code. Debrix never asks for a password.
+5. Let the page open Debrix, or copy its two-minute handoff code into
+   **I have a one-time handoff code** on the Debrix sign-in screen.
+6. The invitation is consumed only after email verification and account
+   creation succeed.
+7. Review the local-data promise. Prompts, evidence, payloads, experiments,
    audit history, and Fixed proof remain on the Mac.
-4. Choose product-analytics and crash-report consent separately. Both are
+8. Choose product-analytics and crash-report consent separately. Both are
    optional and default off.
-5. Connect the Python SDK:
+9. Connect the Python SDK:
 
    ```python
    pip install debrix
@@ -50,10 +58,10 @@ and contact support.
    configure(endpoint="http://127.0.0.1:17418", batch=False)
    ```
 
-6. Connect an IDE over the local MCP URL shown by onboarding. OTLP ingestion and
+10. Connect an IDE over the local MCP URL shown by onboarding. OTLP ingestion and
    MCP are separate local services.
-7. Run system diagnostics and review any `NEEDS_ATTENTION` result.
-8. Complete onboarding. Progress is stored atomically and resumes after restart.
+11. Run system diagnostics and review any `NEEDS_ATTENTION` result.
+12. Complete onboarding. Progress is stored atomically and resumes after restart.
 
 Onboarding does not create sample traces or upload evidence. SDK and MCP setup
 may be explicitly deferred and completed later from **Connections**.
@@ -72,6 +80,12 @@ may be explicitly deferred and completed later from **Connections**.
   reuse an old private link.
 
 ## Diagnostics and recovery
+
+If the original invitation was consumed or lost, visit
+<https://debrix.io/recover>. Verify the active account email to receive a
+30-minute installer session, five-minute DMG URL, and optional two-minute
+desktop handoff. This path never reuses the invitation and is unavailable to
+revoked accounts.
 
 Open **Settings → Diagnostics & Support** for:
 

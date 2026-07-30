@@ -1,9 +1,12 @@
 //! Rust-only authentication boundary for the Debrix Desktop Gate.
 
 use async_trait::async_trait;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
 use chrono::{DateTime, Utc};
 use reqwest::{redirect::Policy as RedirectPolicy, Method, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -292,6 +295,24 @@ struct VerifyCodeRequest {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct AcknowledgeProbeRequest {
+    code: String,
+    #[serde(flatten)]
+    installation: InstallationRequest,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RedeemHandoffRequest {
+    code: String,
+    access_token: String,
+    refresh_token: String,
+    #[serde(flatten)]
+    installation: InstallationRequest,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct RefreshSessionRequest<'a> {
     installation_id: Uuid,
     refresh_token: &'a str,
@@ -352,6 +373,16 @@ trait AuthClient: Send + Sync {
     ) -> Result<SessionTokensResponse, DesktopAuthError>;
     async fn session(&self, access_token: &str) -> Result<SessionStatusResponse, DesktopAuthError>;
     async fn logout(&self, access_token: &str) -> Result<(), DesktopAuthError>;
+    async fn acknowledge_probe(
+        &self,
+        request: &AcknowledgeProbeRequest,
+        idempotency_key: &str,
+    ) -> Result<(), DesktopAuthError>;
+    async fn redeem_handoff(
+        &self,
+        request: &RedeemHandoffRequest,
+        idempotency_key: &str,
+    ) -> Result<SessionTokensResponse, DesktopAuthError>;
 }
 
 struct HttpAuthClient {
@@ -395,6 +426,7 @@ impl HttpAuthClient {
         path: &str,
         body: Option<&impl Serialize>,
         access_token: Option<&str>,
+        idempotency_key: Option<&str>,
     ) -> Result<T, DesktopAuthError> {
         let mut request = self.client.request(method, self.endpoint(path)?);
         if let Some(body) = body {
@@ -402,6 +434,9 @@ impl HttpAuthClient {
         }
         if let Some(access_token) = access_token {
             request = request.bearer_auth(access_token);
+        }
+        if let Some(idempotency_key) = idempotency_key {
+            request = request.header("Idempotency-Key", idempotency_key);
         }
         let response = tokio::time::timeout(TOTAL_TIMEOUT, request.send())
             .await
@@ -458,7 +493,7 @@ impl AuthClient for HttpAuthClient {
         &self,
         request: &RequestCodeRequest,
     ) -> Result<RequestCodeResponse, DesktopAuthError> {
-        self.json_request(Method::POST, "auth/request-code", Some(request), None)
+        self.json_request(Method::POST, "auth/request-code", Some(request), None, None)
             .await
     }
 
@@ -466,7 +501,7 @@ impl AuthClient for HttpAuthClient {
         &self,
         request: &VerifyCodeRequest,
     ) -> Result<SessionTokensResponse, DesktopAuthError> {
-        self.json_request(Method::POST, "auth/verify-code", Some(request), None)
+        self.json_request(Method::POST, "auth/verify-code", Some(request), None, None)
             .await
     }
 
@@ -474,7 +509,7 @@ impl AuthClient for HttpAuthClient {
         &self,
         request: &RefreshSessionRequest<'_>,
     ) -> Result<SessionTokensResponse, DesktopAuthError> {
-        self.json_request(Method::POST, "auth/refresh", Some(request), None)
+        self.json_request(Method::POST, "auth/refresh", Some(request), None, None)
             .await
     }
 
@@ -484,6 +519,7 @@ impl AuthClient for HttpAuthClient {
             "auth/session",
             None::<&()>,
             Some(access_token),
+            None,
         )
         .await
     }
@@ -491,6 +527,49 @@ impl AuthClient for HttpAuthClient {
     async fn logout(&self, access_token: &str) -> Result<(), DesktopAuthError> {
         self.empty_request(Method::POST, "auth/logout", access_token)
             .await
+    }
+
+    async fn acknowledge_probe(
+        &self,
+        request: &AcknowledgeProbeRequest,
+        idempotency_key: &str,
+    ) -> Result<(), DesktopAuthError> {
+        let response: serde_json::Value = self
+            .json_request(
+                Method::POST,
+                "invitations/probes/acknowledge",
+                Some(request),
+                None,
+                Some(idempotency_key),
+            )
+            .await?;
+        if response
+            .get("acknowledged")
+            .and_then(|value| value.as_bool())
+            == Some(true)
+        {
+            Ok(())
+        } else {
+            Err(DesktopAuthError::safety(
+                "INVALID_PROBE_RESPONSE",
+                "Debrix received an invalid desktop detection response.",
+            ))
+        }
+    }
+
+    async fn redeem_handoff(
+        &self,
+        request: &RedeemHandoffRequest,
+        idempotency_key: &str,
+    ) -> Result<SessionTokensResponse, DesktopAuthError> {
+        self.json_request(
+            Method::POST,
+            "auth/handoffs/redeem",
+            Some(request),
+            None,
+            Some(idempotency_key),
+        )
+        .await
     }
 }
 
@@ -587,6 +666,62 @@ fn validate_token(token: &str) -> Result<(), DesktopAuthError> {
             "The sign-in service returned an invalid session credential.",
         ))
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PrivateInvitationDeepLink {
+    Probe(String),
+    Handoff(String),
+}
+
+pub fn is_private_invitation_url(url: &Url) -> bool {
+    url.scheme() == "debrix"
+        && matches!(
+            (url.host_str(), url.path()),
+            (Some("invite"), "/probe") | (Some("auth"), "/handoff")
+        )
+}
+
+fn parse_private_invitation_url(url: &Url) -> Result<PrivateInvitationDeepLink, DesktopAuthError> {
+    if !is_private_invitation_url(url)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.query().is_some()
+    {
+        return Err(DesktopAuthError::safety(
+            "INVALID_INVITATION_DEEP_LINK",
+            "The private Debrix link is invalid or incomplete.",
+        ));
+    }
+    let code = url.fragment().unwrap_or_default();
+    validate_token(code).map_err(|_| {
+        DesktopAuthError::safety(
+            "INVALID_INVITATION_DEEP_LINK",
+            "The private Debrix link is invalid or incomplete.",
+        )
+    })?;
+    match (url.host_str(), url.path()) {
+        (Some("invite"), "/probe") => Ok(PrivateInvitationDeepLink::Probe(code.to_string())),
+        (Some("auth"), "/handoff") => Ok(PrivateInvitationDeepLink::Handoff(code.to_string())),
+        _ => Err(DesktopAuthError::safety(
+            "INVALID_INVITATION_DEEP_LINK",
+            "The private Debrix link is invalid or incomplete.",
+        )),
+    }
+}
+
+fn derive_handoff_token(code: &str, label: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(label);
+    hasher.update([0]);
+    hasher.update(code.as_bytes());
+    URL_SAFE_NO_PAD.encode(hasher.finalize())
+}
+
+fn invitation_idempotency_key(kind: &str, code: &str) -> String {
+    let digest = hex::encode(Sha256::digest(code.as_bytes()));
+    format!("{kind}-{}", &digest[..32])
 }
 
 fn validate_expiry_range(
@@ -820,6 +955,79 @@ impl DesktopAuthState {
         Ok(self.snapshot().await)
     }
 
+    pub async fn handle_private_invitation_url(
+        &self,
+        url: &Url,
+    ) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+        let installation_id = self.require_installation_id()?;
+        let client = self.require_client()?;
+        match parse_private_invitation_url(url)? {
+            PrivateInvitationDeepLink::Probe(code) => {
+                client
+                    .acknowledge_probe(
+                        &AcknowledgeProbeRequest {
+                            code: code.clone(),
+                            installation: InstallationRequest::production(installation_id),
+                        },
+                        &invitation_idempotency_key("probe", &code),
+                    )
+                    .await?;
+                Ok(self.snapshot().await)
+            }
+            PrivateInvitationDeepLink::Handoff(code) => {
+                {
+                    let mut snapshot = self.snapshot.write().await;
+                    snapshot.status = DesktopAuthStatus::Authenticating;
+                    snapshot.last_error = None;
+                }
+                let access_token = derive_handoff_token(&code, b"debrix-access-v1");
+                let refresh_token = derive_handoff_token(&code, b"debrix-refresh-v1");
+                let response = client
+                    .redeem_handoff(
+                        &RedeemHandoffRequest {
+                            code: code.clone(),
+                            access_token,
+                            refresh_token,
+                            installation: InstallationRequest::production(installation_id),
+                        },
+                        &invitation_idempotency_key("handoff", &code),
+                    )
+                    .await;
+                let response = match response {
+                    Ok(response) => response,
+                    Err(error) => {
+                        *self.snapshot.write().await = DesktopAuthSnapshot::signed_out_with_error(
+                            Some(installation_id),
+                            error.clone(),
+                        );
+                        return Err(error);
+                    }
+                };
+                self.accept_credentials(response.into_credentials(installation_id)?)
+                    .await
+            }
+        }
+    }
+
+    pub async fn redeem_private_handoff_code(
+        &self,
+        code: &str,
+    ) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+        validate_token(code).map_err(|_| {
+            DesktopAuthError::safety(
+                "INVALID_INVITATION_DEEP_LINK",
+                "The private Debrix handoff code is invalid or incomplete.",
+            )
+        })?;
+        let url = Url::parse(&format!("debrix://auth/handoff#{code}")).map_err(|_| {
+            DesktopAuthError::safety(
+                "INVALID_INVITATION_DEEP_LINK",
+                "The private Debrix handoff code is invalid or incomplete.",
+            )
+        })?;
+        self.handle_private_invitation_url(&url).await
+    }
+
     async fn restore(&self) {
         let credentials = self.credentials.read().await.clone();
         let (Some(credentials), Some(installation_id), Some(client)) =
@@ -984,6 +1192,25 @@ mod tests {
         async fn logout(&self, _access_token: &str) -> Result<(), DesktopAuthError> {
             Ok(())
         }
+
+        async fn acknowledge_probe(
+            &self,
+            _request: &AcknowledgeProbeRequest,
+            _idempotency_key: &str,
+        ) -> Result<(), DesktopAuthError> {
+            Ok(())
+        }
+
+        async fn redeem_handoff(
+            &self,
+            request: &RedeemHandoffRequest,
+            _idempotency_key: &str,
+        ) -> Result<SessionTokensResponse, DesktopAuthError> {
+            let mut tokens = self.tokens();
+            tokens.access_token = request.access_token.clone();
+            tokens.refresh_token = request.refresh_token.clone();
+            Ok(tokens)
+        }
     }
 
     fn state(installation_id: Uuid, store: Arc<MemoryCredentialStore>) -> DesktopAuthState {
@@ -996,6 +1223,66 @@ mod tests {
             store,
             client: Some(Arc::new(FixtureAuthClient { installation_id })),
         }
+    }
+
+    #[test]
+    fn private_invitation_links_are_strict_and_never_accept_query_secrets() {
+        let probe = Url::parse(&format!("debrix://invite/probe#{}", "p".repeat(43))).unwrap();
+        assert_eq!(
+            parse_private_invitation_url(&probe).unwrap(),
+            PrivateInvitationDeepLink::Probe("p".repeat(43))
+        );
+        let handoff = Url::parse(&format!("debrix://auth/handoff#{}", "h".repeat(43))).unwrap();
+        assert_eq!(
+            parse_private_invitation_url(&handoff).unwrap(),
+            PrivateInvitationDeepLink::Handoff("h".repeat(43))
+        );
+        for invalid in [
+            "debrix://invite/probe",
+            "debrix://invite/probe?code=secret",
+            "debrix://invite/probe#short",
+            "https://debrix.io/invite#secret",
+        ] {
+            assert!(parse_private_invitation_url(&Url::parse(invalid).unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn handoff_credentials_are_deterministic_distinct_and_opaque() {
+        let code = "h".repeat(43);
+        let access = derive_handoff_token(&code, b"debrix-access-v1");
+        let refresh = derive_handoff_token(&code, b"debrix-refresh-v1");
+        assert_eq!(access.len(), 43);
+        assert_eq!(refresh.len(), 43);
+        assert_ne!(access, refresh);
+        assert_eq!(access, derive_handoff_token(&code, b"debrix-access-v1"));
+        validate_token(&access).unwrap();
+        validate_token(&refresh).unwrap();
+    }
+
+    #[tokio::test]
+    async fn handoff_redemption_persists_derived_credentials_without_exposing_code() {
+        let installation_id = Uuid::new_v4();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let state = state(installation_id, store.clone());
+        let code = "h".repeat(43);
+
+        let snapshot = state.redeem_private_handoff_code(&code).await.unwrap();
+
+        assert_eq!(snapshot.status, DesktopAuthStatus::Authenticated);
+        let serialized = serde_json::to_string(&snapshot).unwrap();
+        assert!(!serialized.contains(&code));
+        let credentials = store.value.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            credentials.access_token,
+            derive_handoff_token(&code, b"debrix-access-v1")
+        );
+        assert_eq!(
+            credentials.refresh_token,
+            derive_handoff_token(&code, b"debrix-refresh-v1")
+        );
+        assert_ne!(credentials.access_token, code);
+        assert_ne!(credentials.refresh_token, code);
     }
 
     #[tokio::test]

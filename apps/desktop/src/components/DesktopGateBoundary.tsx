@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   type FormEvent,
   type ReactNode,
@@ -115,6 +116,7 @@ export function DesktopLogin({
   const [step, setStep] = useState<LoginStep>("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [handoffCode, setHandoffCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DesktopAuthError | null>(
     snapshot.lastError ?? null,
@@ -162,6 +164,25 @@ export function DesktopLogin({
         route: "AUTH",
         outcome: "SUCCEEDED",
       }).catch(() => undefined);
+    } catch (caught) {
+      setError(safeAuthError(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const redeemHandoff = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await invoke<DesktopAuthSnapshot>(
+        "redeem_desktop_handoff_code",
+        { code: handoffCode.trim() },
+      );
+      setHandoffCode("");
+      onAuthenticated(next);
     } catch (caught) {
       setError(safeAuthError(caught));
     } finally {
@@ -284,6 +305,44 @@ export function DesktopLogin({
             ) : null}
           </div>
         ) : null}
+
+        <details className="mt-6 border-t border-border pt-5">
+          <summary className="cursor-pointer text-sm font-medium text-foreground">
+            I have a one-time handoff code
+          </summary>
+          <form className="mt-4 space-y-3" onSubmit={redeemHandoff}>
+            <label
+              className="block text-sm font-medium text-foreground"
+              htmlFor="desktop-auth-handoff"
+            >
+              Private handoff code
+            </label>
+            <input
+              autoComplete="off"
+              className="w-full rounded border border-border bg-background px-3 py-2 font-mono text-sm text-foreground"
+              disabled={busy}
+              id="desktop-auth-handoff"
+              maxLength={128}
+              minLength={43}
+              onChange={(event) =>
+                setHandoffCode(
+                  event.target.value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 128),
+                )
+              }
+              required
+              spellCheck={false}
+              type="text"
+              value={handoffCode}
+            />
+            <button
+              className="w-full rounded border border-border px-4 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={busy || handoffCode.length < 43}
+              type="submit"
+            >
+              {busy ? "Opening session…" : "Redeem handoff"}
+            </button>
+          </form>
+        </details>
       </section>
     </main>
   );
@@ -592,6 +651,18 @@ export function DesktopGateBoundary({
   useEffect(() => {
     void loadSnapshot();
   }, [loadSnapshot]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listen<DesktopAuthSnapshot>("desktop-auth-changed", (event) => {
+      setSnapshot(event.payload);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (snapshot?.status !== "AUTHENTICATED") return;

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { ArrowLeft } from "lucide-react";
 import { PanelResizeHandle } from "./components/PanelResizeHandle";
 import {
@@ -825,14 +824,14 @@ function App() {
     };
 
     let unlisten: (() => void) | undefined;
-    void getCurrent()
+    void invoke<string[]>("take_safe_deep_links")
       .then((urls) => {
         if (urls?.length) applyUrls(urls);
       })
       .catch(() => undefined);
 
-    void onOpenUrl((urls) => {
-      applyUrls(urls);
+    void listen<string>("safe-deep-link", (event) => {
+      applyUrls([event.payload]);
     })
       .then((fn) => {
         unlisten = fn;

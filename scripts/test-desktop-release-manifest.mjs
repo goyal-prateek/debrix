@@ -98,6 +98,16 @@ try {
   if ("manifest" in manifest.artifacts) {
     throw new Error("MANIFEST_MUST_NOT_SELF_HASH");
   }
+  const releaseRequest = JSON.parse(
+    fs.readFileSync(path.join(output, "release-request.json"), "utf8"),
+  );
+  if (
+    releaseRequest.dmgObjectKey !== manifest.artifacts.dmg.objectKey
+    || releaseRequest.dmgSha256 !== manifest.artifacts.dmg.sha256
+    || releaseRequest.dmgSizeBytes !== manifest.artifacts.dmg.bytes
+  ) {
+    throw new Error("RELEASE_REQUEST_DMG_METADATA_INVALID");
+  }
   const packagedFiles = fs
     .readdirSync(output)
     .filter((name) => name !== "manifest.json")

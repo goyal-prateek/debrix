@@ -75,8 +75,11 @@ use serde::Serialize;
 use services::status::AppStatus;
 use settings::{load_settings, save_settings, AppSettings, ConsentState, OnboardingStep};
 use sha2::{Digest, Sha256};
-use std::{path::PathBuf, sync::Arc};
-use tauri::{AppHandle, Manager};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 use telemetry::{CaptureDisposition, CaptureProductEventInput, ProductAnalyticsState};
 use verification::{
@@ -96,6 +99,101 @@ struct MemoryOpResult {
     changed: usize,
     bytes_before: i64,
     bytes_after: i64,
+}
+
+#[derive(Default)]
+struct SafeDeepLinkState {
+    pending: Mutex<Vec<String>>,
+}
+
+impl SafeDeepLinkState {
+    fn publish(&self, app: &AppHandle, raw: String) {
+        let mut pending = self.pending.lock().expect("safe deep-link state poisoned");
+        if pending.last() == Some(&raw) {
+            return;
+        }
+        if pending.len() >= 32 {
+            pending.remove(0);
+        }
+        pending.push(raw.clone());
+        drop(pending);
+        let _ = app.emit("safe-deep-link", raw);
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.pending.lock().expect("safe deep-link state poisoned"))
+    }
+}
+
+#[tauri::command]
+fn take_safe_deep_links(state: tauri::State<'_, SafeDeepLinkState>) -> Vec<String> {
+    state.take()
+}
+
+fn is_safe_product_deep_link(url: &reqwest::Url) -> bool {
+    if url.scheme() != "debrix" {
+        return false;
+    }
+    if matches!(url.host_str(), Some("trace") | Some("failure")) {
+        return true;
+    }
+    url.host_str().is_none()
+        && matches!(
+            url.path().split('/').find(|part| !part.is_empty()),
+            Some("trace") | Some("failure")
+        )
+}
+
+#[cfg(test)]
+mod deep_link_boundary_tests {
+    use super::is_safe_product_deep_link;
+    use reqwest::Url;
+
+    #[test]
+    fn preserves_product_routes_without_forwarding_private_auth_routes() {
+        for raw in [
+            "debrix://trace/77a2460fdd6f9c2bd15a61cd0f9be2ad",
+            "debrix:///trace/77a2460fdd6f9c2bd15a61cd0f9be2ad",
+            "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav",
+            "debrix:///failure/failure_01arz3ndektsv4rrffq69g5fav",
+        ] {
+            assert!(is_safe_product_deep_link(&Url::parse(raw).unwrap()));
+        }
+        for raw in [
+            "debrix://auth/handoff#secret",
+            "debrix:///auth/handoff#secret",
+            "debrix://invite/probe#secret",
+            "https://debrix.io/invite#secret",
+        ] {
+            assert!(!is_safe_product_deep_link(&Url::parse(raw).unwrap()));
+        }
+    }
+}
+
+fn dispatch_deep_link(app: &AppHandle, url: reqwest::Url) {
+    if auth::is_private_invitation_url(&url) {
+        let auth_state = app.state::<DesktopAuthState>().inner().clone();
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = auth_state.handle_private_invitation_url(&url).await;
+            let snapshot = match result {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    eprintln!(
+                        "[debrix/invitation] private link failed code={}",
+                        error.code
+                    );
+                    auth_state.snapshot().await
+                }
+            };
+            let _ = app_handle.emit("desktop-auth-changed", snapshot);
+        });
+        return;
+    }
+    if is_safe_product_deep_link(&url) {
+        app.state::<SafeDeepLinkState>()
+            .publish(app, url.to_string());
+    }
 }
 
 fn parse_blob_ref(blob_ref: &str) -> Result<String, String> {
@@ -363,6 +461,14 @@ async fn logout_desktop_session(
     state: tauri::State<'_, DesktopAuthState>,
 ) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
     state.logout().await
+}
+
+#[tauri::command]
+async fn redeem_desktop_handoff_code(
+    state: tauri::State<'_, DesktopAuthState>,
+    code: String,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    state.redeem_private_handoff_code(code.trim()).await
 }
 
 #[tauri::command]
@@ -1808,8 +1914,29 @@ pub fn run() {
             }
             let desktop_auth = DesktopAuthState::production(&data_dir);
             app.manage(desktop_auth.clone());
+            app.manage(SafeDeepLinkState::default());
             if !recovery_only {
                 auth::spawn_session_restore(desktop_auth);
+            }
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    for url in urls {
+                        dispatch_deep_link(app.handle(), url);
+                    }
+                }
+                let app_handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    if let Some(window) = app_handle.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                    for url in event.urls() {
+                        dispatch_deep_link(&app_handle, url);
+                    }
+                });
             }
             app.manage(ProductAnalyticsState::production(data_dir.clone()));
             let crash_reporter = CrashReporterState::production(data_dir.clone());
@@ -1846,10 +1973,12 @@ pub fn run() {
             get_failure_audit_report,
             export_failure_audit_report,
             get_desktop_auth_snapshot,
+            take_safe_deep_links,
             request_desktop_login_code,
             verify_desktop_login_code,
             refresh_desktop_session,
             logout_desktop_session,
+            redeem_desktop_handoff_code,
             install_desktop_update,
             list_recent_spans,
             list_traces,

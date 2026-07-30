@@ -925,6 +925,30 @@ installation, session, and per-account device-limit mutations. Release builds
 enforce the invite login boundary; debug builds bypass it unless
 `DEBRIX_GATE_ENABLE_IN_DEBUG=true`.
 
+### 2026-07-30 — Private cohort access uses one-time browser and Rust capabilities
+
+**Context:** Direct email allowlisting did not provide a safe recipient journey
+for private installer distribution, email correction, or returning users, and
+placing invitation or authentication secrets in query strings or the webview
+would expose them to history, referrers, logs, and browser telemetry.
+
+**Decision:** New cohort access starts at `https://debrix.io/invite#<secret>`.
+The standalone noindex page scrubs the fragment before network I/O, exchanges
+it for a 30-minute exact-origin HttpOnly cookie, and does not load telemetry or
+third-party scripts. Opening or downloading never consumes the invitation.
+Email OTP reserves it for ten minutes with at most three distinct corrections;
+successful verification atomically creates one account, claims the link, and
+issues a two-minute `debrix://auth/handoff#<code>`.
+
+Probe and handoff fragments are handled only by Rust. Rust sends typed requests,
+derives retry-stable opaque credentials, stores accepted credentials in macOS
+Keychain, and exposes only sanitized authentication state to the webview.
+Published private Gate DMGs are available through five-minute authorized links.
+Claimed users recover the current installer and an optional fresh handoff at
+the separate enumeration-safe `/recover` route; revoked accounts fail closed.
+Raw invitation, browser, probe, OTP, handoff, access, and refresh values never
+enter database rows, logs, audits, browser storage, or recipient-list APIs.
+
 ### 2026-07-30 — Gate 5 uses Rust-owned, consent-first personless analytics
 
 **Context:** Gate requires product feedback before the first invitee, but the

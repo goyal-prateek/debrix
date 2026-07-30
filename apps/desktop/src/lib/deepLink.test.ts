@@ -1,9 +1,43 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   failureDeepLink,
   parseDebrixDeepLink,
   traceDeepLink,
 } from "./deepLink";
+
+describe("private deep-link capability boundary", () => {
+  it("does not grant the webview access to raw custom-scheme links", () => {
+    const capability = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../src-tauri/capabilities/default.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as {
+      permissions: Array<
+        string | { identifier: string; allow?: Array<{ url?: string }> }
+      >;
+    };
+
+    expect(capability.permissions).not.toContain("deep-link:default");
+    expect(
+      capability.permissions
+        .filter(
+          (
+            permission,
+          ): permission is {
+            identifier: string;
+            allow?: Array<{ url?: string }>;
+          } => typeof permission !== "string",
+        )
+        .flatMap((permission) => permission.allow ?? [])
+        .some((entry) => entry.url?.startsWith("debrix:")),
+    ).toBe(false);
+  });
+});
 
 describe("parseDebrixDeepLink", () => {
   it("parses debrix://trace/<id>", () => {

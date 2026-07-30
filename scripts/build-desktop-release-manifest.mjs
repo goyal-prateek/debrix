@@ -132,6 +132,9 @@ const releaseRequest = {
   signingMode: process.env.DEBRIX_SIGNING_MODE,
   artifactObjectKey: manifest.artifacts.updater.objectKey,
   sha256: manifest.artifacts.updater.sha256,
+  dmgObjectKey: manifest.artifacts.dmg.objectKey,
+  dmgSha256: manifest.artifacts.dmg.sha256,
+  dmgSizeBytes: manifest.artifacts.dmg.bytes,
   updaterSignature,
   notes: `Built from ${process.env.DEBRIX_RELEASE_TAG} at ${process.env.DEBRIX_COMMIT_SHA}.`,
 };

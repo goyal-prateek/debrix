@@ -25,7 +25,15 @@ export default defineConfig({
     // round trip so the hero heading can paint within the mobile LCP budget.
     inlineStylesheets: 'always',
   },
-  integrations: [vue(), sitemap()],
+  integrations: [
+    vue(),
+    sitemap({
+      filter: (page) =>
+        !['https://debrix.io/invite', 'https://debrix.io/recover'].includes(
+          page,
+        ),
+    }),
+  ],
   vite: {
     plugins: [tailwindcss()],
     resolve: {

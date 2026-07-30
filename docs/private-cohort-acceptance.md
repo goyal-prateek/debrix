@@ -28,7 +28,14 @@ paths, tokens, OTPs, or private URLs.
 - [ ] DMG hash and byte size match the manifest.
 - [ ] Install completes using the signing-mode-specific instructions.
 - [ ] First launch shows Debrix, not the DMG artwork file.
-- [ ] Invite OTP sign-in completes and does not reveal invite/account state.
+- [ ] Bare, malformed, unknown, expired, claimed, and revoked invitation paths
+      present their specified safe states without exposing secrets.
+- [ ] Invite OTP sign-in creates exactly one account under a concurrent retry.
+- [ ] Automatic probe and handoff work; manual continue and copy/paste handoff
+      fallbacks also work.
+- [ ] Consumed-link installer recovery verifies an active account, downloads
+      the current DMG, and can issue a fresh handoff.
+- [ ] Revoked-account installer recovery cannot download or authenticate.
 - [ ] Onboarding resumes correctly after one deliberate restart.
 - [ ] Both consent choices are explicit and remain changeable.
 - [ ] Python SDK sends a real local trace.

@@ -34,14 +34,32 @@ second spreadsheet containing raw emails, tokens, OTPs, private links, or
 publisher credentials. Account ID, email hash, state, and device limit may
 remain in the protected workflow summary.
 
-## Invite
+## Create a one-time invitation link
 
-Use `invite` with the user-approved email and a device limit. The backend stores
-an email hash in audit metadata and sends authentication codes only after the
-invited user requests one. The result must be `INVITED` or `ACTIVE`.
+Use the protected admin portal invitation page for normal cohort access. Choose
+an expiry and device limit, create the link, then copy it from the one-time
+disclosure. The recipient chooses and verifies their account email; the
+operator does not need it in advance.
 
-If the wrong address was entered, revoke the returned account ID. Do not try to
-edit historical audit rows.
+The link is never recoverable from the list or audit log. If it is lost, revoke
+it and create another.
+
+The local fallback reads the publisher credential only from macOS Keychain:
+
+```text
+python-engine/scripts/debrix-gate invite create --expires 7d --device-limit 2
+python-engine/scripts/debrix-gate invite list
+python-engine/scripts/debrix-gate invite revoke <invite-id>
+```
+
+Store the protected publisher token under Keychain service
+`io.debrix.publisher`, account `desktop-gate`, using Keychain Access. Never pass
+it as a command argument or environment variable. `create` prints the complete
+URL once; `list` never prints a URL, secret, token, or email.
+
+The existing direct-email `invite` workflow remains an emergency fallback. If
+the wrong address is entered through that fallback, revoke the returned account
+ID. Do not edit historical audit rows.
 
 ## Revoke account
 
@@ -81,6 +99,12 @@ when the cohort policy allows it.
   to work around Gate availability.
 
 ## Recovery escalation
+
+An active returning user who consumed or lost the original invitation can use
+`https://debrix.io/recover`. Email OTP verification creates a 30-minute,
+HttpOnly installer-recovery session. It authorizes only the current private DMG
+and an optional two-minute Rust-redeemed desktop handoff. Revoked accounts fail
+closed and receive no installer or handoff.
 
 Ask the member for:
 
