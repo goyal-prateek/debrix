@@ -1337,6 +1337,7 @@ export type MemoryConversation = {
 };
 
 export type AppIconPreference = "light" | "dark";
+export type ConsentState = "UNSET" | "GRANTED" | "DENIED";
 
 export type AppSettings = {
   /** Desktop app icon shown in the macOS Dock. */
@@ -1346,6 +1347,10 @@ export type AppSettings = {
   mocksEnabled?: boolean;
   /** When false, Replay UI only offers tools_only (Mode A). */
   advancedReplayEnabled?: boolean;
+  /** Explicit, default-off anonymous product analytics consent. */
+  productAnalyticsConsent?: ConsentState;
+  /** Explicit, default-off privacy-safe crash reporting consent. */
+  crashReportingConsent?: ConsentState;
   otlpPort?: number;
   mcpPort?: number;
 };

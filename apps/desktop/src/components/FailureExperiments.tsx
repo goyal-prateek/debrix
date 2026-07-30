@@ -18,6 +18,7 @@ import {
   presentUnknownFailureError,
   type FailureErrorPresentation,
 } from "../lib/failureUi";
+import { captureProductEvent } from "../lib/productAnalytics";
 import type {
   BranchBoundaryCandidate,
   BranchBoundaryPreview,
@@ -460,6 +461,10 @@ export function FailureExperiments({
       setCustomTitle("");
       setConstantsJson("{}");
       await arm(session);
+      void captureProductEvent({
+        event: "EXPERIMENT_STARTED",
+        route: "FAILURES",
+      }).catch(() => undefined);
     } catch (value) {
       setError(safeError(value));
     } finally {
@@ -487,6 +492,11 @@ export function FailureExperiments({
         ),
       );
       await refresh();
+      void captureProductEvent({
+        event: "EXPERIMENT_COMPLETED",
+        route: "FAILURES",
+        outcome: "SUCCEEDED",
+      }).catch(() => undefined);
     } catch (value) {
       setSessionActionError({
         sessionId: session.id,

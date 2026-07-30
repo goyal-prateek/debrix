@@ -17,8 +17,10 @@ import { Waterfall } from "./components/Waterfall";
 import { SpanDetail } from "./components/SpanDetail";
 import { AppSidebar } from "./components/AppSidebar";
 import { AppearancePanel } from "./components/AppearancePanel";
+import { AnalyticsConsentPrompt } from "./components/AnalyticsConsentPrompt";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { MemoryPanel } from "./components/MemoryPanel";
+import { PrivacyPanel } from "./components/PrivacyPanel";
 import { IdeConnectionPanel } from "./components/IdeConnectionPanel";
 import { PromoteFailureDialog } from "./components/PromoteFailureDialog";
 import { FailureInbox } from "./components/FailureInbox";
@@ -38,6 +40,7 @@ import {
 } from "./app/router";
 import { viewForShortcutKey } from "./app/shortcuts";
 import { parseDebrixDeepLink } from "./lib/deepLink";
+import { captureProductEvent } from "./lib/productAnalytics";
 import {
   coerceFailureServiceError,
   failureActionState,
@@ -132,6 +135,19 @@ function boundedViewWindow(range: RelativeTimeRange): {
 function App() {
   const { route, navigate } = useHashRoute();
   const view = routeToView(route);
+  const lastOpenedFailureForAnalytics = useRef<string | null>(null);
+  useEffect(() => {
+    const failureId =
+      route.section === "failures" ? (route.failureId ?? null) : null;
+    if (!failureId || failureId === lastOpenedFailureForAnalytics.current) {
+      return;
+    }
+    lastOpenedFailureForAnalytics.current = failureId;
+    void captureProductEvent({
+      event: "FAILURE_OPENED",
+      route: "FAILURES",
+    }).catch(() => undefined);
+  }, [route]);
   const [traceReturnRoute, setTraceReturnRoute] =
     useState<AppRoute | null>(null);
   const failureLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null);
@@ -1089,6 +1105,12 @@ function App() {
                   title: "Appearance",
                   description: "Theme and color-scheme preferences.",
                 }
+              : view === "privacy"
+                ? {
+                    title: "Privacy",
+                    description:
+                      "Consent and anonymous telemetry controls.",
+                  }
               : {
                   title: "Data & Capture",
                   description: "Local payload storage and retention controls.",
@@ -1272,6 +1294,8 @@ function App() {
           </div>
         </header>
 
+        <AnalyticsConsentPrompt onReview={() => setView("privacy")} />
+
         {ports?.otlp.busy || ports?.mcp.busy ? (
           <div className="flex flex-wrap items-center gap-3 border-b border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger-fg">
             <span className="min-w-0 flex-1">
@@ -1376,6 +1400,14 @@ function App() {
             className="min-h-0 flex-1"
           >
             <AppearancePanel />
+          </section>
+        ) : view === "privacy" ? (
+          <section
+            id="panel-privacy"
+            aria-label="Privacy settings"
+            className="min-h-0 flex-1"
+          >
+            <PrivacyPanel />
           </section>
         ) : view === "memory" ? (
           <div

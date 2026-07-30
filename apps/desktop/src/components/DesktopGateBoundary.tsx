@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { captureProductEvent } from "../lib/productAnalytics";
 import { DesktopPolicyBoundary } from "./DesktopPolicyBoundary";
 
 export type DesktopAuthStatus =
@@ -121,6 +122,11 @@ export function DesktopLogin({
         },
       );
       onAuthenticated(next);
+      void captureProductEvent({
+        event: "AUTH_COMPLETED",
+        route: "AUTH",
+        outcome: "SUCCEEDED",
+      }).catch(() => undefined);
     } catch (caught) {
       setError(safeAuthError(caught));
     } finally {

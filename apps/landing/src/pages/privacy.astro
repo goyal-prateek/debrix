@@ -1,0 +1,126 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro'
+---
+
+<BaseLayout
+  title="Privacy"
+  description="How Debrix handles local evidence, account data, anonymous product analytics, and consent."
+>
+  <article class="mx-auto max-w-3xl px-6 py-20 sm:py-28">
+    <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
+      Privacy notice
+    </p>
+    <h1 class="mt-3 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+      Your debugging evidence stays local.
+    </h1>
+    <p class="mt-6 text-lg leading-relaxed text-muted-foreground text-pretty">
+      Debrix is a local-first desktop debugger. Prompts, responses, traces,
+      captured evidence, tool payloads, experiment contents, validator inputs,
+      database contents, and exports are stored on your Mac and are not sent to
+      product analytics or crash-reporting providers.
+    </p>
+
+    <section class="mt-12 space-y-4">
+      <h2 class="font-display text-2xl font-semibold">Who operates Debrix</h2>
+      <p class="leading-relaxed text-muted-foreground">
+        Debrix is operated by Prateek Goyal in Karnataka, India. Privacy and
+        support questions can be sent to
+        <a class="underline underline-offset-4" href="mailto:gprateek015@gmail.com">
+          gprateek015@gmail.com
+        </a>.
+      </p>
+    </section>
+
+    <section class="mt-10 space-y-4">
+      <h2 class="font-display text-2xl font-semibold">
+        Account and release safety data
+      </h2>
+      <p class="leading-relaxed text-muted-foreground">
+        The invite-only desktop service processes your email address to send a
+        one-time sign-in code and operate your account. It also stores random
+        installation, session, release-policy, and revocation records needed to
+        enforce private access and safe updates. Passwords and hardware
+        identifiers are not used.
+      </p>
+      <p class="leading-relaxed text-muted-foreground">
+        Authentication is provided server-side with Supabase. Email delivery is
+        provided by Resend. Private desktop release files are stored in Amazon
+        S3. The desktop talks only to the Debrix API; it does not contain direct
+        Supabase or S3 credentials.
+      </p>
+    </section>
+
+    <section class="mt-10 space-y-4">
+      <h2 class="font-display text-2xl font-semibold">
+        Optional anonymous product analytics
+      </h2>
+      <p class="leading-relaxed text-muted-foreground">
+        Product analytics is off by default and starts only after you choose
+        “Share anonymous usage” in the desktop app. If enabled, Debrix sends a
+        small allowlisted set of workflow milestones, the app version, a coarse
+        operating-system label, the release channel, and coarse outcome,
+        duration, or count buckets.
+      </p>
+      <p class="leading-relaxed text-muted-foreground">
+        These events use a random analytics-only identifier. Debrix does not
+        identify a PostHog person and does not send your email, account or
+        installation identifiers, trace or failure identifiers, text, paths,
+        URLs, clicks, screens, DOM data, session replay, prompts, evidence, or
+        payloads. Geo-location enrichment is disabled in each event.
+      </p>
+      <p class="leading-relaxed text-muted-foreground">
+        Consented analytics is processed by PostHog Cloud in its US region
+        (Virginia). Debrix uses the free product-analytics tier and does not
+        enable autocapture, session replay, surveys, heatmaps, advertising, or
+        sale of analytics data. Raw product events are kept for no more than 12
+        months before deletion or aggregation.
+      </p>
+    </section>
+
+    <section class="mt-10 space-y-4">
+      <h2 class="font-display text-2xl font-semibold">Crash reporting</h2>
+      <p class="leading-relaxed text-muted-foreground">
+        Crash reporting is currently off. Before it is enabled, Debrix will add
+        a separate default-off consent control and update this notice with the
+        exact Sentry fields, region, and retention. Enabling product analytics
+        does not enable crash reporting.
+      </p>
+    </section>
+
+    <section class="mt-10 space-y-4">
+      <h2 class="font-display text-2xl font-semibold">
+        Your choices and deletion
+      </h2>
+      <p class="leading-relaxed text-muted-foreground">
+        You can decline analytics and use the full product. You can change the
+        choice in Desktop Settings → Privacy at any time. Revoking consent stops
+        new analytics immediately, invalidates queued events, and deletes the
+        app's prior analytics-only identifier.
+      </p>
+      <p class="leading-relaxed text-muted-foreground">
+        You can ask for access, correction, or deletion of account data by
+        emailing the privacy address above. Because analytics is deliberately
+        anonymous and is no longer linkable after its local identifier is
+        removed, Debrix may not be able to locate historical anonymous events
+        by email.
+      </p>
+    </section>
+
+    <section class="mt-10 space-y-4">
+      <h2 class="font-display text-2xl font-semibold">
+        Security and changes
+      </h2>
+      <p class="leading-relaxed text-muted-foreground">
+        Debrix uses encrypted transport, private release artifacts, rotating
+        sessions, narrowly scoped service credentials, and redacted audit
+        records. Authentication, update, analytics, or provider failures do not
+        delete or rewrite local forensic evidence.
+      </p>
+      <p class="leading-relaxed text-muted-foreground">
+        This notice is effective 30 July 2026. Material changes to collected
+        categories or purposes will be disclosed before they are enabled and,
+        where required, will ask for a new choice.
+      </p>
+    </section>
+  </article>
+</BaseLayout>

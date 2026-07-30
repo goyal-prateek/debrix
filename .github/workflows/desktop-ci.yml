@@ -74,6 +74,9 @@ jobs:
       - name: Build frontend
         run: pnpm --filter debrix-desktop build
 
+      - name: Validate telemetry privacy boundary
+        run: scripts/validate-desktop-telemetry-privacy.sh
+
       - name: Check Rust formatting
         working-directory: apps/desktop/src-tauri
         run: cargo fmt --all --check

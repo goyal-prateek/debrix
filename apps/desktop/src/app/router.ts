@@ -23,10 +23,16 @@ export type AppRoute =
     }
   | { section: "mocks" }
   | { section: "connections" }
-  | { section: "settings"; page: "appearance" | "data" };
+  | { section: "settings"; page: "appearance" | "data" | "privacy" };
 
 export type AppView =
-  "failures" | "observe" | "mocks" | "ide" | "appearance" | "memory";
+  | "failures"
+  | "observe"
+  | "mocks"
+  | "ide"
+  | "appearance"
+  | "memory"
+  | "privacy";
 
 const DEFAULT_ROUTE: AppRoute = { section: "failures" };
 
@@ -114,6 +120,9 @@ export function parseHashRoute(hash: string): AppRoute {
   if (section === "settings" && idOrPage === "data") {
     return { section: "settings", page: "data" };
   }
+  if (section === "settings" && idOrPage === "privacy") {
+    return { section: "settings", page: "privacy" };
+  }
 
   return DEFAULT_ROUTE;
 }
@@ -171,7 +180,11 @@ export function routeToView(route: AppRoute): AppView {
     case "connections":
       return "ide";
     case "settings":
-      return route.page === "appearance" ? "appearance" : "memory";
+      return route.page === "appearance"
+        ? "appearance"
+        : route.page === "privacy"
+          ? "privacy"
+          : "memory";
     case "failures":
       return "failures";
     case "traces":
@@ -191,6 +204,8 @@ export function routeForView(view: AppView): AppRoute {
       return { section: "settings", page: "appearance" };
     case "memory":
       return { section: "settings", page: "data" };
+    case "privacy":
+      return { section: "settings", page: "privacy" };
     case "observe":
       return { section: "traces" };
   }

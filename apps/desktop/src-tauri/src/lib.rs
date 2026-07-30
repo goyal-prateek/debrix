@@ -16,6 +16,7 @@ pub mod ports;
 mod semconv;
 pub mod services;
 pub mod settings;
+pub mod telemetry;
 pub mod updates;
 pub mod verification;
 
@@ -61,9 +62,10 @@ use payloads::{
 use ports::{pick_free_ports, validate_ports, PortsState, PortsStatus, ServerHandles};
 use serde::Serialize;
 use services::status::AppStatus;
-use settings::{load_settings, save_settings, AppSettings};
+use settings::{load_settings, save_settings, AppSettings, ConsentState};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
+use telemetry::{CaptureDisposition, CaptureProductEventInput, ProductAnalyticsState};
 use verification::{
     ActualChange, ArchiveRegressionInput, ArmFixVerificationInput, CancelVerificationAttemptInput,
     EvaluateTracePredicateInput, FailureRegressionDetail, FixedProof, GenerateRegressionInput,
@@ -722,6 +724,22 @@ fn truncate_agent(
 #[tauri::command]
 fn get_app_settings(state: tauri::State<'_, IngestState>) -> AppSettings {
     services::settings::get(&state.data_dir)
+}
+
+#[tauri::command]
+fn set_product_analytics_consent(
+    state: tauri::State<'_, IngestState>,
+    consent: ConsentState,
+) -> Result<AppSettings, String> {
+    services::settings::set_product_analytics_consent(&state.data_dir, consent)
+}
+
+#[tauri::command]
+fn capture_product_event(
+    state: tauri::State<'_, ProductAnalyticsState>,
+    input: CaptureProductEventInput,
+) -> CaptureDisposition {
+    state.capture(input)
 }
 
 #[tauri::command]
@@ -1492,6 +1510,7 @@ pub fn run() {
             let desktop_auth = DesktopAuthState::production(&data_dir);
             app.manage(desktop_auth.clone());
             auth::spawn_session_restore(desktop_auth);
+            app.manage(ProductAnalyticsState::production(data_dir.clone()));
 
             let mcp = McpState {
                 db,
@@ -1550,6 +1569,8 @@ pub fn run() {
             truncate_conversation,
             truncate_agent,
             get_app_settings,
+            set_product_analytics_consent,
+            capture_product_event,
             set_app_icon,
             restore_app_icon,
             set_mocks_enabled,

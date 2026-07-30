@@ -902,3 +902,33 @@ default active installation cap is 10 with publisher-controlled account,
 installation, session, and per-account device-limit mutations. Release builds
 enforce the invite login boundary; debug builds bypass it unless
 `DEBRIX_GATE_ENABLE_IN_DEBUG=true`.
+
+### 2026-07-30 — Gate 5 uses Rust-owned, consent-first personless analytics
+
+**Context:** Gate requires product feedback before the first invitee, but the
+desktop contains private forensic evidence and cannot permit a browser SDK,
+autocapture, session replay, or free-form event properties to observe it.
+
+**Decision:** Product analytics is default-off and requires a separate explicit
+choice in Desktop Settings → Privacy. The webview may invoke only a closed,
+typed Tauri event contract. Rust validates the event and coarse enum
+properties, owns the bounded in-memory queue, and sends directly to PostHog US
+Cloud over HTTPS. Provider delivery is best-effort and never affects product
+state or local evidence.
+
+Analytics uses a random analytics-only UUID created after consent. It is never
+joined to the Gate installation, account, trace, failure, experiment, or
+payload identities. Revocation stops new egress, invalidates queued events, and
+deletes that UUID; re-grant creates a new one. Events set person-profile
+processing false and GeoIP enrichment false. PostHog project settings discard
+client IPs and disable web autocapture and session replay. The desktop ships no
+PostHog browser SDK, `identify`, screen capture, click capture, DOM capture,
+network capture, or persistent telemetry queue.
+
+Only reviewed workflow milestones and coarse app/release/route/outcome/
+duration/count dimensions are allowed. Prompts, evidence, tool activity,
+payloads, database values, email, account/installation/forensic IDs, paths,
+URLs, commands, SQL, tokens, and free-form errors are structurally
+unrepresentable. The public PostHog project token is a protected GitHub
+environment variable; management credentials never ship. The durable contract
+and exit evidence live in the Notion Gate 5–6 plan.

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -14,6 +15,7 @@ import {
   type DesktopGateSnapshot,
   type GatePolicy,
 } from "../lib/desktopGateState";
+import { captureProductEvent } from "../lib/productAnalytics";
 import type { DesktopAuthSnapshot } from "./DesktopGateBoundary";
 
 interface DesktopPolicyBoundaryProps {
@@ -359,6 +361,7 @@ export function DesktopPolicyBoundary({
     useState<DesktopRecoveryDiagnostics | null>(null);
   const [dismissalRevision, setDismissalRevision] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const promptedUpdateKey = useRef<string | null>(null);
 
   const loadGate = useCallback(async () => {
     try {
@@ -404,12 +407,36 @@ export function DesktopPolicyBoundary({
     [authSnapshot, gateSnapshot, nowMs],
   );
 
+  useEffect(() => {
+    const policy =
+      decision.kind === "optional-update" || decision.kind === "required-update"
+        ? decision.policy
+        : decision.kind === "offline-grace" &&
+            decision.productMode !== "normal"
+          ? decision.policy
+          : null;
+    if (!policy) return;
+    const key = `${policy.latestVersion}:${policy.updatePolicy}`;
+    if (promptedUpdateKey.current === key) return;
+    promptedUpdateKey.current = key;
+    void captureProductEvent({
+      event: "UPDATE_PROMPTED",
+      route: "UPDATE",
+      outcome: policy.updatePolicy === "REQUIRED" ? "BLOCKED" : undefined,
+    }).catch(() => undefined);
+  }, [decision]);
+
   const installUpdate = useCallback(async () => {
     if (busy) return;
     setBusy(true);
     setUpdateError(null);
     try {
       await invoke("install_desktop_update");
+      void captureProductEvent({
+        event: "UPDATE_INSTALLED",
+        route: "UPDATE",
+        outcome: "SUCCEEDED",
+      }).catch(() => undefined);
     } catch (caught) {
       setUpdateError(safeUpdateError(caught));
       await loadGate();
@@ -459,6 +486,11 @@ export function DesktopPolicyBoundary({
       .replace(/[:.]/g, "-")}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
+    void captureProductEvent({
+      event: "DIAGNOSTICS_EXPORTED",
+      route: "DIAGNOSTICS",
+      outcome: "SUCCEEDED",
+    }).catch(() => undefined);
   }, [loadDiagnostics]);
 
   const retrySafety = useCallback(async () => {

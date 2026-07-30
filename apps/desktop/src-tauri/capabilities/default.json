@@ -16,6 +16,9 @@
         },
         {
           "url": "debrix:*"
+        },
+        {
+          "url": "https://debrix.io/privacy"
         }
       ]
     }
