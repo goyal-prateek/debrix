@@ -1,0 +1,52 @@
+name: Admin CI
+
+on:
+  pull_request:
+    paths:
+      - "apps/admin/**"
+      - "packages/design-system/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/admin-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/admin/**"
+      - "packages/design-system/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/admin-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+        with:
+          version: 10.12.4
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22.12.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Enforce protected route contract
+        run: pnpm --filter debrix-admin test
+
+      - name: Lint admin portal
+        run: pnpm --filter debrix-admin lint
+
+      - name: Build admin portal
+        run: pnpm --filter debrix-admin build
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high

@@ -1,0 +1,211 @@
+name: Deploy admin release to S3 + CloudFront
+
+run-name: Deploy admin ${{ github.event_name == 'workflow_dispatch' && inputs.release_ref || github.ref_name }}
+
+on:
+  push:
+    tags:
+      - "admin-v*"
+  workflow_dispatch:
+    inputs:
+      release_ref:
+        description: "Existing admin-v* tag to deploy or roll back to"
+        required: true
+        type: string
+
+concurrency:
+  group: admin-production
+  cancel-in-progress: false
+
+jobs:
+  build_and_deploy:
+    name: Validate, build, and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: admin-production
+      url: https://admin.debrix.io
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.ADMIN_AWS_REGION }}
+      AWS_ROLE_ARN: ${{ vars.ADMIN_AWS_ROLE_ARN }}
+      S3_BUCKET: ${{ vars.ADMIN_S3_BUCKET }}
+      CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.ADMIN_CLOUDFRONT_DISTRIBUTION_ID }}
+      VITE_ADMIN_API_URL: https://api.debrix.io
+      RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_ref || github.ref_name }}
+
+    steps:
+      - name: Check out release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          fetch-depth: 0
+
+      - name: Validate immutable admin release tag
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_REF" =~ ^admin-v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Expected an immutable admin-v* release tag; received: $RELEASE_REF" >&2
+            exit 1
+          fi
+          if ! git show-ref --verify --quiet "refs/tags/$RELEASE_REF"; then
+            echo "Release tag does not exist: $RELEASE_REF" >&2
+            exit 1
+          fi
+          if [[ "$(git rev-list -n 1 "$RELEASE_REF")" != "$(git rev-parse HEAD)" ]]; then
+            echo "Checked-out commit does not match $RELEASE_REF" >&2
+            exit 1
+          fi
+          test -n "$AWS_REGION"
+          test -n "$AWS_ROLE_ARN"
+          test -n "$S3_BUCKET"
+          test -n "$CLOUDFRONT_DISTRIBUTION_ID"
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+        with:
+          version: 10.12.4
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22.12.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate admin portal
+        run: |
+          pnpm --filter debrix-admin test
+          pnpm --filter debrix-admin lint
+          pnpm --filter debrix-admin build
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: debrix-admin-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          unset-current-credentials: true
+
+      - name: Verify private versioned hosting boundary
+        id: release_boundary
+        shell: bash
+        run: |
+          public_access="$(
+            aws s3api get-public-access-block \
+              --bucket "$S3_BUCKET" \
+              --query 'PublicAccessBlockConfiguration' \
+              --output json
+          )"
+          jq -e '
+            .BlockPublicAcls
+            and .IgnorePublicAcls
+            and .BlockPublicPolicy
+            and .RestrictPublicBuckets
+          ' <<<"$public_access" >/dev/null
+          test "$(
+            aws s3api get-bucket-policy-status \
+              --bucket "$S3_BUCKET" \
+              --query 'PolicyStatus.IsPublic' \
+              --output text
+          )" = "False"
+          test "$(
+            aws s3api get-bucket-versioning \
+              --bucket "$S3_BUCKET" \
+              --query 'Status' \
+              --output text
+          )" = "Enabled"
+          aws s3api get-bucket-encryption --bucket "$S3_BUCKET" >/dev/null
+          release_count="$(
+            aws s3api list-objects-v2 \
+              --bucket "$S3_BUCKET" \
+              --prefix "releases/${RELEASE_REF}/" \
+              --max-items 1 \
+              --query "length(Contents || \`[]\`)" \
+              --output text
+          )"
+          if [[ "$release_count" = "0" ]]; then
+            echo "new_release=true" >> "$GITHUB_OUTPUT"
+          else
+            existing_dir="$RUNNER_TEMP/existing-admin-release"
+            mkdir -p "$existing_dir"
+            aws s3 sync \
+              "s3://${S3_BUCKET}/releases/${RELEASE_REF}/" \
+              "$existing_dir/"
+            jq -e \
+              --arg release "$RELEASE_REF" \
+              --arg commit "$(git rev-parse HEAD)" \
+              '.release == $release and .commit == $commit' \
+              "$existing_dir/admin-release.json" >/dev/null
+            rm "$existing_dir/admin-release.json"
+            diff -qr apps/admin/dist "$existing_dir"
+            echo "new_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload immutable release package
+        if: steps.release_boundary.outputs.new_release == 'true'
+        shell: bash
+        run: |
+          release_prefix="s3://${S3_BUCKET}/releases/${RELEASE_REF}"
+          aws s3 sync apps/admin/dist "$release_prefix/" \
+            --exclude "assets/*" \
+            --cache-control "private,no-store,max-age=0" \
+            --metadata-directive REPLACE
+          aws s3 sync apps/admin/dist/assets "$release_prefix/assets/" \
+            --cache-control "public,max-age=31536000,immutable" \
+            --metadata-directive REPLACE
+          jq -n \
+            --arg release "$RELEASE_REF" \
+            --arg commit "$(git rev-parse HEAD)" \
+            --arg createdAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{release: $release, commit: $commit, createdAt: $createdAt}' \
+            > "$RUNNER_TEMP/admin-release.json"
+          aws s3 cp "$RUNNER_TEMP/admin-release.json" \
+            "$release_prefix/admin-release.json" \
+            --cache-control "private,no-store,max-age=0" \
+            --content-type "application/json"
+
+      - name: Deploy non-cacheable documents
+        run: |
+          aws s3 sync apps/admin/dist "s3://${S3_BUCKET}/" \
+            --delete \
+            --exclude "assets/*" \
+            --exclude "releases/*" \
+            --cache-control "private,no-store,max-age=0" \
+            --metadata-directive REPLACE
+
+      - name: Deploy immutable assets
+        run: |
+          aws s3 sync apps/admin/dist/assets "s3://${S3_BUCKET}/assets/" \
+            --delete \
+            --cache-control "public,max-age=31536000,immutable" \
+            --metadata-directive REPLACE
+
+      - name: Invalidate CloudFront documents
+        run: |
+          invalidation_id="$(
+            aws cloudfront create-invalidation \
+              --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
+              --paths "/index.html" "/robots.txt" \
+              --query "Invalidation.Id" \
+              --output text
+          )"
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
+            --id "${invalidation_id}"
+
+      - name: Record deployed release
+        shell: bash
+        run: |
+          {
+            echo "## Admin production deployment"
+            echo ""
+            echo "- Release: \`$RELEASE_REF\`"
+            echo "- Commit: \`$(git rev-parse HEAD)\`"
+            echo "- URL: https://admin.debrix.io"
+          } >> "$GITHUB_STEP_SUMMARY"

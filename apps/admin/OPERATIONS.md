@@ -1,0 +1,109 @@
+# Debrix Admin Operations
+
+This runbook covers the private Gate cohort only. Keep operator credentials,
+invitation URLs, account identifiers, and support material in the protected
+systems named below. Never copy them into this repository, GitHub issue bodies,
+Notion, analytics, Sentry, or chat.
+
+## Minimum cohort ledger
+
+The operational ledger is the combination of these server-owned records:
+
+| Purpose | Protected source | Permitted fields |
+| --- | --- | --- |
+| Applicant follow-up | MongoDB waitlist and append-only activity | applicant email, submitted product context, pipeline status, nullable demo time, version, attributed notes |
+| Invitation lifecycle | Gate Postgres | invitation UUID, state, device limit, expiry, creation/claim/revocation timestamps, operator attribution |
+| Cohort access | Gate Postgres | account UUID, normalized-email hash, state, device limit |
+| Installed devices | Gate Postgres | random installation UUID, account UUID, app/OS versions, coarse country, state, last-seen time |
+| Operator sessions | Gate Postgres | Supabase identity UUID, email hash, opaque session-token hash, expiry, state |
+
+Invitation bearer URLs are shown only in the successful creation response.
+Do not add the URL or secret to the ledger. The portal does not expose signup
+IP addresses or user-agent strings. Admin login IP addresses are retained only
+for throttling and are cleared after 30 days.
+
+## Production deployment
+
+1. Apply `infra/admin-portal.yml` in `us-east-1` with the issued Debrix wildcard
+   ACM certificate, the existing GitHub OIDC provider ARN, and the exact
+   immutable `admin-production` GitHub subject.
+2. Create `admin.debrix.io` in the existing Cloudflare zone as a CNAME to the
+   stack's `AdminDnsTarget`. Do not create a paid Route 53 hosted zone.
+3. Create the protected GitHub environment `admin-production` with deployment
+   approval, prevent administrators from bypassing protection, and limit tags
+   to `admin-v*`.
+4. Set only these environment variables:
+   `ADMIN_AWS_REGION`, `ADMIN_AWS_ROLE_ARN`, `ADMIN_S3_BUCKET`, and
+   `ADMIN_CLOUDFRONT_DISTRIBUTION_ID`. The workflow uses OIDC and requires no
+   static AWS access-key secret.
+5. Tag an exact reviewed commit as `admin-vX.Y.Z`. The workflow rebuilds and
+   validates that immutable tag, archives the build under its release prefix,
+   updates the live prefix, and invalidates only non-cacheable documents.
+
+The private bucket, versioning, encryption, block-public-access policy, OAC,
+release prefix, and CloudFront invalidation are verified by the workflow.
+
+## Portal rollback
+
+Use the **Deploy admin release to S3 + CloudFront** workflow with
+`workflow_dispatch` and select a previously accepted `admin-v*` tag. The
+workflow rebuilds the tag, verifies it byte-for-byte against its immutable S3
+release package, deploys it to the live prefix, and waits for document
+invalidation. Do not move or recreate an existing release tag.
+
+If the portal itself is unavailable, use the protected GitHub cohort workflows
+or the publisher CLI as the emergency operations surface while rollback runs.
+
+## Desktop release and feature rollback
+
+- Revoke a bad desktop release with **Change desktop release state** using the
+  release UUID and action `revoke`. Revocation preserves its audit history and
+  removes it from future policy.
+- Disable a compromised feature with **Create desktop Gate config** and the
+  smallest necessary closed feature-enum list. Confirm production bootstrap
+  returns the new immutable config version.
+- Never publish a replacement release or broad feature-disable config as an
+  unreviewed test. Draft records do not affect clients.
+
+## Account and installation response
+
+Use **Operate private desktop cohort**:
+
+- `revoke_account` for suspected account compromise or cohort removal;
+- `revoke_installation` for one lost or untrusted Mac;
+- `set_device_limit` for an explicit account exception;
+- `invite` only as the direct-email emergency fallback.
+
+Record the workflow request ID and stable result code in the protected support
+case. Do not paste access/refresh tokens, invitation links, private artifact
+URLs, or raw audit metadata.
+
+## Privacy-safe support intake
+
+Ask the user to open the desktop Support Center and provide only:
+
+- stable support code and request ID;
+- app version, release channel, and signing mode;
+- stable Gate/auth/update/recovery code;
+- policy age category and database integrity state;
+- whether retry, backup verification, or restart succeeded.
+
+Do not request prompts, trace/span content, tool arguments/results, payloads,
+database files, exported evidence, tokens, email addresses, commands, SQL,
+URLs, or local paths. If engineering needs a diagnostic export, use the
+Rust-owned sanitized export and verify its boundary before attaching it to the
+protected support case.
+
+## Recovery escalation
+
+1. Keep the desktop in recovery-only mode; do not create a new workspace.
+2. Preserve the failed source, WAL/SHM sidecars, payload root, and verified
+   backup generations.
+3. Run **Verify backup** and record only its stable result code.
+4. If verification passes, use the explicit restore action. The failed source
+   must move to quarantine and the app must restart before normal use.
+5. If verification or restore fails, stop. Retain both source and backup,
+   collect the sanitized support export, and escalate using the stable code.
+
+Backend, authentication, signing, or policy outages must never trigger local
+evidence deletion, orphan sweeping, or an empty-workspace fallback.

@@ -849,6 +849,28 @@ re-introduce them from scratch.
 **Follow-up:** Implement control API + Tauri login/config check + PostHog/
 Sentry before first invitee download.
 
+### 2026-07-30 — Admin portal is the primary Gate cohort-operations surface
+
+**Context:** Publisher API and GitHub workflows could administer releases and
+accounts, but waitlist follow-up and one-time invitation links needed one
+auditable, operator-friendly surface without distributing publisher
+credentials to a browser.
+
+**Decision:** `apps/admin` is the private React operations portal hosted at
+`admin.debrix.io`. `/login` is its sole public route; every present and future
+application route is a child of TanStack Router's pathless `_authenticated`
+layout, with a contract test enforcing that boundary. FastAPI owns Supabase
+password verification, exact `debrix-admin` role checks on every protected
+request, and opaque eight-hour cookie sessions. The portal keeps invitation
+and waitlist operations separate, shows invitation secrets only in the
+creation response, and records attributed append-only waitlist activity.
+
+The portal is the primary cohort-operations surface. Existing publisher API,
+CLI, and protected GitHub workflows remain emergency and automation
+fallbacks. Production uses a separate private S3 bucket and CloudFront
+distribution with OAC, `admin-v*` immutable releases, SPA fallback, noindex,
+non-cacheable documents, immutable hashed assets, and strict security headers.
+
 ### 2026-07-30 — Gate 0–2 production-only desktop control plane
 
 **Context:** Gate now has to support a private Apple Silicon cohort before an
