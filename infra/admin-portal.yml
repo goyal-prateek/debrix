@@ -216,7 +216,7 @@ Resources:
               - Sid: InspectPrivateBucket
                 Effect: Allow
                 Action:
-                  - s3:GetBucketEncryption
+                  - s3:GetEncryptionConfiguration
                   - s3:GetBucketPolicyStatus
                   - s3:GetBucketPublicAccessBlock
                   - s3:GetBucketVersioning

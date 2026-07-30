@@ -32,6 +32,8 @@ describe("admin production release contract", () => {
     expect(template).toContain("RestrictPublicBuckets: true");
     expect(template).toContain("SigningBehavior: always");
     expect(template).toContain("VersioningConfiguration:");
+    expect(template).toContain("s3:GetEncryptionConfiguration");
+    expect(template).not.toContain("s3:GetBucketEncryption");
     expect(template).toContain("GitHubOidcSubject:");
     expect(template).toContain("AdminDnsTarget:");
     expect(template).not.toContain("AWS::Route53");
