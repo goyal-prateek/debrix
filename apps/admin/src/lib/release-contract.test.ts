@@ -24,6 +24,9 @@ describe("admin production release contract", () => {
     expect(deploy).not.toContain("AWS_SECRET_ACCESS_KEY");
     expect(deploy).toContain("releases/${RELEASE_REF}/");
     expect(deploy).toContain("diff -qr apps/admin/dist");
+    expect(deploy).toContain('Deploy entry document last');
+    expect(deploy).toContain('--exclude "index.html"');
+    expect(deploy).toContain('"/favicon.svg"');
   });
 
   it("keeps S3 private and delegates DNS to the existing Cloudflare zone", () => {
@@ -36,6 +39,7 @@ describe("admin production release contract", () => {
     expect(template).toContain("s3:GetEncryptionConfiguration");
     expect(template).not.toContain("s3:GetBucketEncryption");
     expect(template).toContain("GitHubOidcSubject:");
+    expect(template).toContain('${AdminBucket.Arn}/favicon.svg');
     expect(template).toContain("AdminDnsTarget:");
     expect(template).not.toContain("AWS::Route53");
     expect(template).not.toContain("HostedZoneId");
