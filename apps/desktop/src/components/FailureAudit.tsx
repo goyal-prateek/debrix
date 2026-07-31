@@ -7,6 +7,7 @@ import type {
   FailureAuditReport,
   FailureId,
 } from "../lib/types";
+import { saveJsonFile } from "../lib/download";
 import { evidenceStatePresentation } from "../lib/failureStatePresentation";
 import { FailureStateSummary } from "./FailureStateSummary";
 import { Badge } from "./ui/Badge";
@@ -77,16 +78,13 @@ function FactBadges({ fact }: { fact: FailureAuditFact }) {
   );
 }
 
-function downloadAudit(result: FailureAuditExport): void {
-  const blob = new Blob([`${JSON.stringify(result, null, 2)}\n`], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `debrix-failure-audit-${result.report.subject.failureId}-${result.receipt.id}.json`;
-  anchor.click();
-  URL.revokeObjectURL(url);
+async function downloadAudit(
+  result: FailureAuditExport,
+): Promise<"saved" | "cancelled"> {
+  return saveJsonFile(
+    result,
+    `debrix-failure-audit-${result.report.subject.failureId}-${result.receipt.id}.json`,
+  );
 }
 
 export function FailureAudit({ failureId }: { failureId: FailureId }) {
@@ -125,7 +123,11 @@ export function FailureAudit({ failureId }: { failureId: FailureId }) {
         "export_failure_audit_report",
         { failureId },
       );
-      downloadAudit(result);
+      const disposition = await downloadAudit(result);
+      if (disposition === "cancelled") {
+        setAnnouncement("Audit export cancelled.");
+        return;
+      }
       setReport({
         ...result.report,
         priorExports: [...result.report.priorExports, result.receipt],
