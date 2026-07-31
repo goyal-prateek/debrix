@@ -1,0 +1,8 @@
+{
+  "bundleIdentifier": "io.debrix.app",
+  "releaseChannel": "gate",
+  "platform": "MACOS",
+  "architecture": "ARM64",
+  "apiBase": "https://api.debrix.io/www/desktop-gate/v1",
+  "updaterPublicKey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERBNTJDQTVDNjY0MThCOUQKUldTZGkwRm1YTXBTMmdwTnBSRGhJdEFkWFNCdnFiUkNrTGFnS3lIaVp4cDRBRVppZDhQdjhhM3AK"
+}

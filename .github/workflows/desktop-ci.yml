@@ -1,0 +1,106 @@
+name: Desktop CI
+
+on:
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - "packages/design-system/**"
+      - "config/desktop-release.json"
+      - "scripts/*desktop*"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/desktop-ci.yml"
+      - ".github/workflows/desktop-cohort.yml"
+      - ".github/workflows/desktop-release.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/desktop/**"
+      - "packages/design-system/**"
+      - "config/desktop-release.json"
+      - "scripts/*desktop*"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/desktop-ci.yml"
+      - ".github/workflows/desktop-cohort.yml"
+      - ".github/workflows/desktop-release.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Frontend, Rust, and release contracts
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Assert Apple Silicon runner
+        run: test "$(uname -m)" = "arm64"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+        with:
+          version: 10.12.4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22.12.0
+          cache: pnpm
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          toolchain: stable
+          target: aarch64-apple-darwin
+          components: rustfmt, clippy
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Audit frontend dependencies
+        run: pnpm audit --audit-level high
+
+      - name: Test frontend
+        run: pnpm --filter debrix-desktop test
+
+      - name: Build frontend
+        run: pnpm --filter debrix-desktop build
+
+      - name: Validate telemetry privacy boundary
+        run: scripts/validate-desktop-telemetry-privacy.sh
+
+      - name: Check Rust formatting
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all --check
+
+      - name: Lint Rust
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test Rust
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --all-targets
+
+      - name: Test signing-mode resolution
+        run: scripts/test-desktop-signing-mode.sh
+
+      - name: Validate current desktop release metadata
+        run: node scripts/validate-desktop-release.mjs "desktop-v$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
+
+      - name: Validate protected cohort operations
+        run: node scripts/validate-desktop-cohort-workflow.mjs
+
+      - name: Test private release package manifest
+        run: node scripts/test-desktop-release-manifest.mjs

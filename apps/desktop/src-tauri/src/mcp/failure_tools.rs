@@ -18,6 +18,7 @@ use super::tools::{ToolContext, ToolError};
 const TOOL_NAMES: &[&str] = &[
     "list_failures",
     "get_failure",
+    "get_failure_audit",
     "get_failure_span",
     "get_failure_payload_chunk",
     "get_failure_link",
@@ -68,6 +69,16 @@ pub fn tool_defs() -> Vec<Value> {
             ),
         ),
         tool(
+            "get_failure_audit",
+            "Get a privacy-safe chronological audit projection for a Failure. Returns stable IDs, closed states, digests, actors, and timestamps—never evidence or payload bodies.",
+            object_with_required(
+                json!({
+                    "failure_id": { "type": "string", "description": "failure_<lowercase Crockford ULID>" }
+                }),
+                &["failure_id"],
+            ),
+        ),
+        tool(
             "get_failure_span",
             "Get one span with attributes and events from a Failure's immutable evidence snapshot.",
             object_with_required(
@@ -99,7 +110,7 @@ pub fn tool_defs() -> Vec<Value> {
                     "failure_id": { "type": "string" },
                     "view": {
                         "type": "string",
-                        "enum": ["evidence", "notebook", "reproductions", "branches", "verification"],
+                        "enum": ["evidence", "notebook", "reproductions", "branches", "verification", "audit"],
                         "description": "Default evidence"
                     }
                 }),
@@ -246,6 +257,7 @@ pub fn call_tool(ctx: &ToolContext<'_>, name: &str, args: &Value) -> Result<Valu
     let result = match name {
         "list_failures" => list_failures(ctx, args),
         "get_failure" => get_failure(ctx, args),
+        "get_failure_audit" => get_failure_audit(ctx, args),
         "get_failure_span" => get_failure_span(ctx, args),
         "get_failure_payload_chunk" => get_failure_payload_chunk(ctx, args),
         "get_failure_link" => get_failure_link(ctx, args),
@@ -351,6 +363,14 @@ fn get_failure(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, FailureServ
     }))
 }
 
+fn get_failure_audit(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, FailureServiceError> {
+    let failure_id = failure_id(args)?;
+    Ok(public_value(&services::audit::get_failure_audit_report(
+        &ctx.state.db,
+        &failure_id,
+    )?))
+}
+
 fn get_failure_span(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, FailureServiceError> {
     let failure_id = failure_id(args)?;
     let span_id = required_string(args, "span_id")?;
@@ -394,11 +414,11 @@ fn get_failure_link(ctx: &ToolContext<'_>, args: &Value) -> Result<Value, Failur
     let view = optional_string(args, "view")?.unwrap_or_else(|| "evidence".into());
     if !matches!(
         view.as_str(),
-        "evidence" | "notebook" | "reproductions" | "branches" | "verification"
+        "evidence" | "notebook" | "reproductions" | "branches" | "verification" | "audit"
     ) {
         return Err(FailureServiceError::validation(
             "view",
-            "must be evidence, notebook, reproductions, branches, or verification",
+            "must be evidence, notebook, reproductions, branches, verification, or audit",
         ));
     }
     services::failures::get_failure(&ctx.state.db, &ctx.state.blobs, &failure_id)?;
@@ -893,6 +913,7 @@ mod tests {
             .collect::<Vec<_>>();
 
         assert!(names.contains(&"get_failure".to_owned()));
+        assert!(names.contains(&"get_failure_audit".to_owned()));
         assert!(names.contains(&"cancel_failure_reproduction".to_owned()));
         assert!(!names.iter().any(|name| name.contains("delete_failure")));
         assert!(!names.iter().any(|name| name.contains("delete_artifact")));
@@ -1056,6 +1077,16 @@ mod tests {
             "ide_agent"
         );
 
+        let audit = call_tool(
+            &ctx,
+            "get_failure_audit",
+            &json!({"failure_id": failure_id}),
+        )
+        .unwrap();
+        assert_eq!(audit["schema"], "debrix.failure-audit.v1");
+        assert_eq!(audit["subject"]["failure_id"], failure_id);
+        assert!(audit.get("activity").is_none());
+
         let link = call_tool(
             &ctx,
             "get_failure_link",
@@ -1075,6 +1106,16 @@ mod tests {
         assert_eq!(
             verification_link["uri"],
             format!("debrix://failure/{failure_id}?view=verification")
+        );
+        let audit_link = call_tool(
+            &ctx,
+            "get_failure_link",
+            &json!({"failure_id": failure_id, "view": "audit"}),
+        )
+        .unwrap();
+        assert_eq!(
+            audit_link["uri"],
+            format!("debrix://failure/{failure_id}?view=audit")
         );
 
         test.state.db.delete_trace(&trace_id).unwrap();

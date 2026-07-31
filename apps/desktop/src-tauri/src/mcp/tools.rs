@@ -933,6 +933,7 @@ mod tests {
         assert!(!names.iter().any(|name| name == "set_capture_policy"));
         assert!(names.iter().any(|name| name == "list_failures"));
         assert!(names.iter().any(|name| name == "get_failure"));
+        assert!(names.iter().any(|name| name == "get_failure_audit"));
         assert!(names
             .iter()
             .any(|name| name == "start_failure_reproduction"));

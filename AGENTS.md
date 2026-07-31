@@ -848,3 +848,212 @@ re-introduce them from scratch.
 
 **Follow-up:** Implement control API + Tauri login/config check + PostHog/
 Sentry before first invitee download.
+
+### 2026-07-30 — Admin portal is the primary Gate cohort-operations surface
+
+**Context:** Publisher API and GitHub workflows could administer releases and
+accounts, but waitlist follow-up and one-time invitation links needed one
+auditable, operator-friendly surface without distributing publisher
+credentials to a browser.
+
+**Decision:** `apps/admin` is the private React operations portal hosted at
+`admin.debrix.io`. `/login` is its sole public route; every present and future
+application route is a child of TanStack Router's pathless `_authenticated`
+layout, with a contract test enforcing that boundary. FastAPI owns Supabase
+password verification, exact `debrix-admin` role checks on every protected
+request, and opaque eight-hour cookie sessions. The portal keeps invitation
+and waitlist operations separate, shows invitation secrets only in the
+creation response, and records attributed append-only waitlist activity.
+
+The portal is the primary cohort-operations surface. Existing publisher API,
+CLI, and protected GitHub workflows remain emergency and automation
+fallbacks. Production uses a separate private S3 bucket and CloudFront
+distribution with OAC, `admin-v*` immutable releases, SPA fallback, noindex,
+non-cacheable documents, immutable hashed assets, and strict security headers.
+
+### 2026-07-31 — Admin authentication adds email proofs and recovery
+
+**Context:** Password-only access left no self-service recovery path, while
+Supabase’s stock confirmation emails redirected to an obsolete localhost URL
+and exposed provider sessions to the browser.
+
+**Decision:** Keep password sign-in and add email OTP plus one-click magic-link
+sign-in. Add `/forgot-password`, `/auth/confirm`, and `/reset-password` as the
+only additional public portal routes. Supabase remains a server-only proof
+provider: URL fragments are captured and scrubbed synchronously before React
+loads, retained only in memory, and exchanged for opaque Debrix cookies.
+Every password, OTP, custom token-hash, and direct Supabase proof revalidates
+the current exact `debrix-admin` role. Recovery uses a separate host-only,
+HttpOnly, Secure, SameSite=Strict ten-minute cookie; completing it changes the
+Supabase password, revokes all older Debrix admin sessions, consumes the
+capability, and creates a fresh eight-hour session. Raw email addresses, codes,
+passwords, links, provider credentials, and submitted token hashes never enter
+logs, analytics, error reporting, or audit metadata.
+
+### 2026-07-31 — Mongo owns administrator authorization
+
+**Context:** Supabase `app_metadata.role` coupled authentication to Debrix
+authorization and allowed a provider claim to decide portal access.
+
+**Decision:** Supabase now supplies authentication proofs, stable subject,
+verified normalized email, and provider ban state only. Ignore all Supabase
+metadata and JWT authorization claims. Mongo `admin_principals` is the sole
+source for the `debrix-admin` role, `OWNER | ADMIN` access level, and
+`INVITED | ACTIVE | REVOKED` state. Every proof and protected request must
+revalidate both subject and email against Mongo. Only the permanent owner sees
+the protected `/administrators` route and may invite, resend, or revoke an
+ordinary administrator; the owner cannot be revoked or transferred through the
+portal. Invitation activation occurs on the first verified Supabase proof.
+Revocation changes Mongo first, then invalidates Gate Postgres sessions and
+recovery capabilities without banning or deleting the Supabase identity.
+Mongo/Supabase outages fail closed without destroying recoverable sessions.
+
+### 2026-07-31 — Transactional email branding uses the existing private admin CDN
+
+**Context:** Supabase authentication and Resend early-access messages needed a
+consistent Debrix identity, but email clients require an anonymously readable
+HTTPS image and a public S3 bucket would weaken the existing hosting boundary.
+
+**Decision:** Store versioned email-safe PNG assets under
+`apps/admin/public/assets/email/` and serve them from `admin.debrix.io` through
+the existing CloudFront distribution and private S3 OAC origin. Never overwrite
+an asset version or make the bucket public. The provider template contract
+lives under `apps/admin/email-templates/`, uses table layout plus inline styles
+and system fonts, and keeps authentication code and link fallbacks together.
+Supabase Magic-link/OTP, Reset-password, and Invite-user templates and the
+published Resend `waitlist-confirmation` template share the same 64 px Debrix mark. Provider
+preview, live delivery, image content type, immutable caching, and responsive
+overflow are required before publication.
+
+### 2026-07-30 — Gate 0–2 production-only desktop control plane
+
+**Context:** Gate now has to support a private Apple Silicon cohort before an
+Apple Developer membership exists, without adding a staging host or a second
+backend process.
+
+**Decision:** `python-engine/apps/www` owns
+`/www/desktop-gate/v1`; the desktop talks only to
+`https://api.debrix.io`, never directly to Supabase or S3. Supabase Gate
+persistence is an optional, independently degraded dependency of the existing
+`www` process. Releases are private S3 objects and follow
+`DRAFT → PUBLISHED → REVOKED`; building never publishes.
+
+The permanent desktop identity is `io.debrix.app`. Before SQLite opens, a
+legacy-only `com.debrix.app` root is copied through SQLite's backup API,
+payload hashes and `PRAGMA quick_check` are verified, and a temporary root is
+atomically promoted. The legacy root is retained; when both roots exist the new
+root is authoritative.
+
+Release tags are `desktop-vX.Y.Z[-rc.N]` and Apple Silicon only. Tauri updater
+Ed25519 signatures are mandatory. With no Apple secrets the whole bundle is
+ad-hoc signed for the manually supported cohort; a complete secret set enables
+Developer ID signing, hardened runtime, notarization, and stapling. Partial
+Apple credentials fail. `DEBRIX_REQUIRE_DEVELOPER_ID` stays false until the
+membership exists, then changes to true without application-code changes.
+
+**Scope boundary:** Gate 0–2 fetches and caches compatibility policy but does
+not block UI or download updates. Authentication, authenticated artifacts,
+update UI/enforcement, device caps, and remaining product-hardening follow in
+later Gate phases. Notion's Gate tracker remains the accepted traceability and
+threat-model record.
+
+### 2026-07-30 — Gate 3 server-owned identity and Keychain sessions
+
+**Context:** The private desktop cohort needs replaceable invite authentication
+on Supabase's free tier without exposing Supabase or long-lived credentials to
+the webview.
+
+**Decision:** Supabase Auth is a server-only identity-proof provider behind
+`python-engine/apps/www`. The Gate backend generates and verifies six-digit
+email OTPs, sends them with the existing Debrix Resend provider, and exchanges
+successful proof for Debrix-owned opaque access/refresh credentials. Public
+signup remains closed by the Gate account allowlist. Only token hashes persist
+server-side; the desktop stores credentials only in macOS Keychain under
+`io.debrix.app.desktop-gate`, and Tauri commands expose sanitized session state
+instead of tokens.
+
+Sessions use short-lived access credentials and rotating, renewable 30-day
+refresh credentials. Replayed refresh credentials revoke the session. The
+default active installation cap is 10 with publisher-controlled account,
+installation, session, and per-account device-limit mutations. Release builds
+enforce the invite login boundary; debug builds bypass it unless
+`DEBRIX_GATE_ENABLE_IN_DEBUG=true`.
+
+### 2026-07-30 — Private cohort access uses one-time browser and Rust capabilities
+
+**Context:** Direct email allowlisting did not provide a safe recipient journey
+for private installer distribution, email correction, or returning users, and
+placing invitation or authentication secrets in query strings or the webview
+would expose them to history, referrers, logs, and browser telemetry.
+
+**Decision:** New cohort access starts at `https://debrix.io/invite#<secret>`.
+The standalone noindex page scrubs the fragment before network I/O, exchanges
+it for a 30-minute exact-origin HttpOnly cookie, and does not load telemetry or
+third-party scripts. Opening or downloading never consumes the invitation.
+Email OTP reserves it for ten minutes with at most three distinct corrections;
+successful verification atomically creates one account, claims the link, and
+issues a two-minute `debrix://auth/handoff#<code>`.
+
+Probe and handoff fragments are handled only by Rust. Rust sends typed requests,
+derives retry-stable opaque credentials, stores accepted credentials in macOS
+Keychain, and exposes only sanitized authentication state to the webview.
+Published private Gate DMGs are available through five-minute authorized links.
+Claimed users recover the current installer and an optional fresh handoff at
+the separate enumeration-safe `/recover` route; revoked accounts fail closed.
+Raw invitation, browser, probe, OTP, handoff, access, and refresh values never
+enter database rows, logs, audits, browser storage, or recipient-list APIs.
+
+### 2026-07-30 — Gate 5 uses Rust-owned, consent-first personless analytics
+
+**Context:** Gate requires product feedback before the first invitee, but the
+desktop contains private forensic evidence and cannot permit a browser SDK,
+autocapture, session replay, or free-form event properties to observe it.
+
+**Decision:** Product analytics is default-off and requires a separate explicit
+choice in Desktop Settings → Privacy. The webview may invoke only a closed,
+typed Tauri event contract. Rust validates the event and coarse enum
+properties, owns the bounded in-memory queue, and sends directly to PostHog US
+Cloud over HTTPS. Provider delivery is best-effort and never affects product
+state or local evidence.
+
+Analytics uses a random analytics-only UUID created after consent. It is never
+joined to the Gate installation, account, trace, failure, experiment, or
+payload identities. Revocation stops new egress, invalidates queued events, and
+deletes that UUID; re-grant creates a new one. Events set person-profile
+processing false and GeoIP enrichment false. PostHog project settings discard
+client IPs and disable web autocapture and session replay. The desktop ships no
+PostHog browser SDK, `identify`, screen capture, click capture, DOM capture,
+network capture, or persistent telemetry queue.
+
+Only reviewed workflow milestones and coarse app/release/route/outcome/
+duration/count dimensions are allowed. Prompts, evidence, tool activity,
+payloads, database values, email, account/installation/forensic IDs, paths,
+URLs, commands, SQL, tokens, and free-form errors are structurally
+unrepresentable. The public PostHog project token is a protected GitHub
+environment variable; management credentials never ship. The durable contract
+and exit evidence live in the Notion Gate 5–6 plan.
+
+### 2026-07-30 — Gate 6 uses separate consent and a closed crash-code channel
+
+**Context:** Automatic crash SDKs can capture exception text, stack frames,
+paths, requests, breadcrumbs, console output, browser state, and identity from
+a desktop that contains private forensic evidence.
+
+**Decision:** Crash reporting is default-off and has a choice independent from
+product analytics. The webview can submit only closed error-code, component,
+and severity enums. Rust constructs a fixed Sentry Store envelope containing a
+random event ID, stable marker, app version, production environment, coarse
+macOS label, release channel, and the three closed classifications. Arbitrary
+messages, exception objects, stacks, variables, paths, URLs, requests, users,
+attachments, diagnostics, breadcrumbs, and contexts are unrepresentable.
+
+Debrix ships no Sentry browser or automatic-capture SDK. The transport supplies
+a fixed non-routable IP sentinel because Sentry otherwise derives city-level
+geography from the connection; hosted scrubbing reduces that sentinel to null.
+A privacy-safe panic hook discards the dynamic panic payload and emits only
+`DEBRIX_UNEXPECTED_PANIC` when consent is active. Reports use a bounded
+in-memory queue, short HTTPS-only transport, one retry, and never affect local
+evidence or product state. Revocation immediately rejects new reports and
+invalidates queued work. A user-triggered diagnostic report exposes the exact
+sanitized boundary. The public DSN is a protected GitHub environment variable;
+no Sentry management token or source upload credential ships.

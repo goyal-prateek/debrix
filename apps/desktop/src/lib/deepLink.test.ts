@@ -1,9 +1,43 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   failureDeepLink,
   parseDebrixDeepLink,
   traceDeepLink,
 } from "./deepLink";
+
+describe("private deep-link capability boundary", () => {
+  it("does not grant the webview access to raw custom-scheme links", () => {
+    const capability = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../src-tauri/capabilities/default.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as {
+      permissions: Array<
+        string | { identifier: string; allow?: Array<{ url?: string }> }
+      >;
+    };
+
+    expect(capability.permissions).not.toContain("deep-link:default");
+    expect(
+      capability.permissions
+        .filter(
+          (
+            permission,
+          ): permission is {
+            identifier: string;
+            allow?: Array<{ url?: string }>;
+          } => typeof permission !== "string",
+        )
+        .flatMap((permission) => permission.allow ?? [])
+        .some((entry) => entry.url?.startsWith("debrix:")),
+    ).toBe(false);
+  });
+});
 
 describe("parseDebrixDeepLink", () => {
   it("parses debrix://trace/<id>", () => {
@@ -108,6 +142,11 @@ describe("parseDebrixDeepLink", () => {
       failureId: id,
       failureView: "verification",
     });
+    expect(parseDebrixDeepLink(`debrix://failure/${id}?view=audit`)).toEqual({
+      kind: "failure",
+      failureId: id,
+      failureView: "audit",
+    });
   });
 
   it("rejects malformed or uppercase Failure IDs", () => {
@@ -184,5 +223,8 @@ describe("traceDeepLink", () => {
     ).toBe(
       "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=verification",
     );
+    expect(
+      failureDeepLink("failure_01arz3ndektsv4rrffq69g5fav", "audit"),
+    ).toBe("debrix://failure/failure_01arz3ndektsv4rrffq69g5fav?view=audit");
   });
 });

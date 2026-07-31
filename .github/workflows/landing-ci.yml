@@ -57,5 +57,8 @@ jobs:
       - name: Build landing page
         run: pnpm --filter debrix-landing build
 
+      - name: Check private invitation contract
+        run: pnpm --filter debrix-landing check:invite
+
       - name: Check generated SEO contracts
         run: pnpm --filter debrix-landing check:seo

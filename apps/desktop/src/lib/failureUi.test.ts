@@ -43,6 +43,18 @@ describe("Failure IDs", () => {
       replace: true,
     });
     expect(
+      parseFailureSelection({
+        failureId: failure.id,
+        view: "audit",
+        branchId: null,
+        occurrenceId: null,
+      }),
+    ).toEqual({
+      failureId: failure.id,
+      failureView: "audit",
+      replace: true,
+    });
+    expect(
       parseFailureSelection({ failureId: failure.id, view: "notebook" }),
     ).toEqual({
       failureId: failure.id,

@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -512,51 +513,51 @@ export function MemoryPanel() {
       </div>
 
       {deleteAllOpen ? (
-        <div
-          className="absolute inset-0 z-20 flex items-center justify-center bg-overlay px-4"
-          role="presentation"
-          onClick={() => !busy && setDeleteAllOpen(false)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !busy) setDeleteAllOpen(false);
+        <Dialog.Root
+          open
+          onOpenChange={(next) => {
+            if (!next && !busy) setDeleteAllOpen(false);
           }}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-all-title"
-            className="w-full max-w-md rounded-lg border border-danger-border bg-bg p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <h3
-              id="delete-all-title"
-              className="text-base font-semibold text-fg"
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-[var(--z-modal)] bg-overlay" />
+            <Dialog.Content
+              className="fixed left-1/2 top-1/2 z-[calc(var(--z-modal)+1)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-danger-border bg-bg p-5 shadow-xl outline-none"
+              onEscapeKeyDown={(event) => {
+                if (busy) event.preventDefault();
+              }}
+              onPointerDownOutside={(event) => {
+                if (busy) event.preventDefault();
+              }}
             >
-              Delete everything?
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              {DELETE_EVERYTHING_CONFIRMATION}
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setDeleteAllOpen(false)}
-                className={softBtnMuted}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={confirmDeleteAll}
-                className="cursor-pointer rounded border border-danger-border bg-danger-bg px-3 py-1.5 text-sm text-danger-fg transition-colors duration-150 hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Delete everything
-              </button>
-            </div>
-          </div>
-        </div>
+              <Dialog.Title className="text-base font-semibold text-fg">
+                Delete everything?
+              </Dialog.Title>
+              <Dialog.Description className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                {DELETE_EVERYTHING_CONFIRMATION}
+              </Dialog.Description>
+              <div className="mt-5 flex justify-end gap-2">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={softBtnMuted}
+                  >
+                    Cancel
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={confirmDeleteAll}
+                  className="cursor-pointer rounded border border-danger-border bg-danger-bg px-3 py-1.5 text-sm text-danger-fg transition-colors duration-150 hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Delete everything
+                </button>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
       ) : null}
     </div>
   );

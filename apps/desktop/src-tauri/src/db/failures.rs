@@ -1317,6 +1317,7 @@ impl Db {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
+    use std::time::{Duration, Instant};
 
     use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
     use opentelemetry_proto::tonic::common::v1::any_value::Value as OtlpValue;
@@ -2854,6 +2855,157 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, FailureErrorCode::FailureNotFound);
     }
+
+    #[test]
+    fn realistic_gate_scale_envelope_meets_persistence_budgets() {
+        const SPAN_COUNT: usize = 5_000;
+        const PAYLOAD_COUNT: usize = 128;
+        const FAILURE_COUNT: usize = 100;
+        const INGEST_BUDGET: Duration = Duration::from_secs(30);
+        const PROMOTION_BUDGET: Duration = Duration::from_secs(30);
+        const FAILURE_BATCH_BUDGET: Duration = Duration::from_secs(45);
+        const READ_AND_BACKUP_BUDGET: Duration = Duration::from_secs(20);
+
+        fn assert_budget(label: &str, elapsed: Duration, budget: Duration) {
+            eprintln!("gate scale budget {label}: observed={elapsed:?}, budget={budget:?}");
+            assert!(
+                elapsed <= budget,
+                "{label} exceeded its Gate scale budget: {elapsed:?} > {budget:?}"
+            );
+        }
+
+        let blobs = TestBlobs::new();
+        let db_path = blobs.root.join("gate-scale.db");
+        let backup_path = blobs.root.join("recovery").join("gate-scale-latest.db");
+        let large_seed = 0xD6;
+        let large_trace_id = trace_id(large_seed);
+        let mut payload_shas = Vec::with_capacity(PAYLOAD_COUNT);
+        let db = Db::open(&db_path).unwrap();
+
+        for index in 0..PAYLOAD_COUNT {
+            let body = format!(
+                r#"[{{"role":"user","content":"bounded scale fixture payload {index:03}"}}]"#
+            );
+            let (sha, bytes) = blobs.store.put_uncompressed(body.as_bytes()).unwrap();
+            db.upsert_payload(PayloadUpsert {
+                sha256: &sha,
+                path: blobs.store.path_for_sha(&sha).to_str().unwrap(),
+                bytes: bytes as i64,
+                kind: Some("messages"),
+                service_name: Some("gate-scale"),
+                agent_name: Some("large-agent"),
+                trace_id: Some(&large_trace_id),
+            })
+            .unwrap();
+            payload_shas.push(sha);
+        }
+
+        let started = Instant::now();
+        db.ingest_export(&large_trace_request(large_seed, SPAN_COUNT, &payload_shas))
+            .unwrap();
+        assert_budget("5,000-span ingest", started.elapsed(), INGEST_BUDGET);
+
+        let started = Instant::now();
+        let promoted = promote(&db, &blobs.store, large_seed).unwrap();
+        assert_budget(
+            "5,000-span immutable promotion",
+            started.elapsed(),
+            PROMOTION_BUDGET,
+        );
+        let large_failure_id = promoted.failure.id;
+
+        let started = Instant::now();
+        for seed in 1..=FAILURE_COUNT as u8 {
+            db.ingest_export(&trace_request(
+                seed,
+                2,
+                "bounded failure fixture",
+                2_000 + u64::from(seed),
+                None,
+            ))
+            .unwrap();
+            promote(&db, &blobs.store, seed).unwrap();
+        }
+        assert_budget(
+            "100-Failure ingest and promotion",
+            started.elapsed(),
+            FAILURE_BATCH_BUDGET,
+        );
+
+        let started = Instant::now();
+        let page = db
+            .list_failure_summaries(ListFailuresInput {
+                limit: Some(100),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(page.items.len(), FAILURE_COUNT);
+        assert!(page.next_cursor.is_some());
+        let detail = db
+            .get_failure_detail(&blobs.store, &large_failure_id)
+            .unwrap();
+        assert_eq!(detail.snapshot.spans.len(), SPAN_COUNT);
+        assert_eq!(detail.snapshot.payload_pins.len(), PAYLOAD_COUNT);
+        let payload = db
+            .get_failure_payload_chunk(
+                &blobs.store,
+                FailurePayloadChunkInput {
+                    failure_id: large_failure_id.clone(),
+                    blob_ref: format!("sha256:{}", payload_shas[0]),
+                    offset: Some(0),
+                    limit: Some(1_024),
+                },
+            )
+            .unwrap();
+        assert!(payload.done);
+        assert!(payload.text.contains("bounded scale fixture payload 000"));
+        let audit = db.get_failure_audit_report(&large_failure_id).unwrap();
+        assert_eq!(audit.subject.failure_id, large_failure_id);
+        {
+            let conn = db.conn.lock().expect("db lock");
+            let plan = conn
+                .prepare(
+                    "EXPLAIN QUERY PLAN
+                     SELECT span_id
+                     FROM failure_evidence_spans
+                     WHERE snapshot_id = ?1
+                     ORDER BY start_time_unix_nano, span_id",
+                )
+                .unwrap()
+                .query_map(params![detail.snapshot.summary.id], |row| {
+                    row.get::<_, String>(3)
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            assert!(
+                plan.iter()
+                    .any(|step| step.contains("idx_failure_evidence_spans_time")),
+                "large snapshot query must use its ordered snapshot index: {plan:?}"
+            );
+        }
+        db.create_verified_backup(&backup_path).unwrap();
+        assert_budget(
+            "5,000-span read, audit, and verified backup",
+            started.elapsed(),
+            READ_AND_BACKUP_BUDGET,
+        );
+        drop(db);
+
+        let started = Instant::now();
+        let reopened = Db::open(&db_path).unwrap();
+        let detail = reopened
+            .get_failure_detail(&blobs.store, &large_failure_id)
+            .unwrap();
+        assert_eq!(detail.snapshot.summary.span_count, SPAN_COUNT as i64);
+        assert_eq!(detail.snapshot.summary.payload_count, PAYLOAD_COUNT as i64);
+        assert!(Db::open(&backup_path).is_ok());
+        assert_budget(
+            "restart and verified snapshot read",
+            started.elapsed(),
+            READ_AND_BACKUP_BUDGET,
+        );
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -3818,6 +3970,11 @@ impl Db {
             params![input.failure_id.as_str()],
         )
         .map_err(db_error("delete_failure_regression_attempts"))?;
+        tx.execute(
+            "DELETE FROM local_export_audit WHERE subject_type = 'failure' AND subject_id = ?1",
+            params![input.failure_id.as_str()],
+        )
+        .map_err(db_error("delete_failure_export_audit"))?;
         tx.execute(
             "DELETE FROM failures WHERE id = ?1",
             params![input.failure_id.as_str()],

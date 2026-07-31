@@ -1,0 +1,22 @@
+{
+  "apiVersion": "desktop-gate.v1",
+  "requestId": "00000000-0000-4000-8000-000000000003",
+  "serverTime": "2026-07-30T12:00:00Z",
+  "auth": {
+    "required": true,
+    "futureAuthField": "ignored"
+  },
+  "policy": {
+    "releaseChannel": "gate",
+    "latestVersion": "0.2.0",
+    "minimumSupportedVersion": "0.1.0",
+    "updatePolicy": "OPTIONAL",
+    "offlineGraceSeconds": 259200,
+    "disabledFeatures": [],
+    "configVersion": 1,
+    "futurePolicyField": {
+      "ignored": true
+    }
+  },
+  "futureResponseField": "ignored"
+}

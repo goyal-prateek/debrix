@@ -1,6 +1,11 @@
 pub mod app_icon;
+pub mod audit;
+pub mod auth;
 pub mod branches;
 pub mod control;
+pub mod control_plane;
+pub mod crash_reporting;
+pub mod data_root;
 pub mod db;
 mod failure_commands;
 pub mod failures;
@@ -10,12 +15,19 @@ pub mod mocks;
 pub mod otlp;
 pub mod payloads;
 pub mod ports;
+pub mod recovery;
 mod semconv;
 pub mod services;
 pub mod settings;
+pub mod telemetry;
+pub mod updates;
 pub mod verification;
 
 use app_icon::AppIconPreference;
+use audit::{AuditExportReceipt, FailureAuditExport, FailureAuditReport};
+use auth::{
+    DesktopAuthError, DesktopAuthSnapshot, DesktopAuthState, DesktopAuthStatus, RequestCodeResponse,
+};
 use branches::{
     ArmBranchInput, ArmExperimentSessionInput, Branch, BranchAssessment, BranchAttempt,
     BranchBoundaryPreview, BranchComparison, BranchControlView, BranchControllerResult,
@@ -26,6 +38,12 @@ use branches::{
     GetBranchWorkspaceNodeInput, GetExperimentControlInput, GetExperimentSessionInput,
     PreviewBranchBoundariesInput, PromoteExperimentSessionInput, PromoteExperimentSessionResult,
     RecordBranchAssessmentInput, ResolveBranchBreakpointInput, UpdateBranchFindingInput,
+};
+use control_plane::{
+    ControlPlaneError, DesktopGateSnapshot, DesktopGateState, GateFetchStatus, UpdatePolicy,
+};
+use crash_reporting::{
+    CaptureCrashEventInput, CrashCaptureDisposition, CrashReporterState, TestCrashDisposition,
 };
 use db::{
     Db, DiscoveredTool, MemoryConversation, MemorySummary, MockRule, MockRuleUpsert, PayloadMeta,
@@ -49,11 +67,21 @@ use payloads::{
     truncate_messages_json, truncate_response_json, BlobStore, DEFAULT_MAX_PAYLOAD_BYTES,
 };
 use ports::{pick_free_ports, validate_ports, PortsState, PortsStatus, ServerHandles};
+use recovery::{
+    backup_path_for, RecoveryBackupInspection, StartupRecoverySnapshot, StartupRecoveryState,
+    StartupRecoveryStatus,
+};
 use serde::Serialize;
 use services::status::AppStatus;
-use settings::{load_settings, save_settings, AppSettings};
-use std::sync::Arc;
-use tauri::Manager;
+use settings::{load_settings, save_settings, AppSettings, ConsentState, OnboardingStep};
+use sha2::{Digest, Sha256};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_opener::OpenerExt;
+use telemetry::{CaptureDisposition, CaptureProductEventInput, ProductAnalyticsState};
 use verification::{
     ActualChange, ArchiveRegressionInput, ArmFixVerificationInput, CancelVerificationAttemptInput,
     EvaluateTracePredicateInput, FailureRegressionDetail, FixedProof, GenerateRegressionInput,
@@ -71,6 +99,101 @@ struct MemoryOpResult {
     changed: usize,
     bytes_before: i64,
     bytes_after: i64,
+}
+
+#[derive(Default)]
+struct SafeDeepLinkState {
+    pending: Mutex<Vec<String>>,
+}
+
+impl SafeDeepLinkState {
+    fn publish(&self, app: &AppHandle, raw: String) {
+        let mut pending = self.pending.lock().expect("safe deep-link state poisoned");
+        if pending.last() == Some(&raw) {
+            return;
+        }
+        if pending.len() >= 32 {
+            pending.remove(0);
+        }
+        pending.push(raw.clone());
+        drop(pending);
+        let _ = app.emit("safe-deep-link", raw);
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.pending.lock().expect("safe deep-link state poisoned"))
+    }
+}
+
+#[tauri::command]
+fn take_safe_deep_links(state: tauri::State<'_, SafeDeepLinkState>) -> Vec<String> {
+    state.take()
+}
+
+fn is_safe_product_deep_link(url: &reqwest::Url) -> bool {
+    if url.scheme() != "debrix" {
+        return false;
+    }
+    if matches!(url.host_str(), Some("trace") | Some("failure")) {
+        return true;
+    }
+    url.host_str().is_none()
+        && matches!(
+            url.path().split('/').find(|part| !part.is_empty()),
+            Some("trace") | Some("failure")
+        )
+}
+
+#[cfg(test)]
+mod deep_link_boundary_tests {
+    use super::is_safe_product_deep_link;
+    use reqwest::Url;
+
+    #[test]
+    fn preserves_product_routes_without_forwarding_private_auth_routes() {
+        for raw in [
+            "debrix://trace/77a2460fdd6f9c2bd15a61cd0f9be2ad",
+            "debrix:///trace/77a2460fdd6f9c2bd15a61cd0f9be2ad",
+            "debrix://failure/failure_01arz3ndektsv4rrffq69g5fav",
+            "debrix:///failure/failure_01arz3ndektsv4rrffq69g5fav",
+        ] {
+            assert!(is_safe_product_deep_link(&Url::parse(raw).unwrap()));
+        }
+        for raw in [
+            "debrix://auth/handoff#secret",
+            "debrix:///auth/handoff#secret",
+            "debrix://invite/probe#secret",
+            "https://debrix.io/invite#secret",
+        ] {
+            assert!(!is_safe_product_deep_link(&Url::parse(raw).unwrap()));
+        }
+    }
+}
+
+fn dispatch_deep_link(app: &AppHandle, url: reqwest::Url) {
+    if auth::is_private_invitation_url(&url) {
+        let auth_state = app.state::<DesktopAuthState>().inner().clone();
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = auth_state.handle_private_invitation_url(&url).await;
+            let snapshot = match result {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    eprintln!(
+                        "[debrix/invitation] private link failed code={}",
+                        error.code
+                    );
+                    auth_state.snapshot().await
+                }
+            };
+            let _ = app_handle.emit("desktop-auth-changed", snapshot);
+        });
+        return;
+    }
+    if is_safe_product_deep_link(&url) {
+        app.state::<SafeDeepLinkState>()
+            .publish(app, url.to_string());
+    }
 }
 
 fn parse_blob_ref(blob_ref: &str) -> Result<String, String> {
@@ -92,6 +215,269 @@ fn otlp_stats(state: tauri::State<'_, IngestState>) -> (u64, u64) {
 fn ingest_health(state: tauri::State<'_, IngestState>) -> HealthSnapshot {
     state.refresh_disk_stats();
     state.health.snapshot()
+}
+
+#[tauri::command]
+fn get_startup_recovery_snapshot(
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> StartupRecoverySnapshot {
+    state.snapshot()
+}
+
+#[tauri::command]
+fn inspect_latest_recovery_backup(
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<RecoveryBackupInspection, String> {
+    state.inspect_latest_backup()
+}
+
+#[tauri::command]
+fn restore_latest_recovery_backup(
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<StartupRecoverySnapshot, String> {
+    state.restore_latest_backup()
+}
+
+#[tauri::command]
+fn reveal_desktop_data_folder(
+    app: AppHandle,
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<(), String> {
+    app.opener()
+        .open_path(
+            state.data_dir().to_string_lossy().into_owned(),
+            None::<String>,
+        )
+        .map_err(|_| "RECOVERY_DATA_FOLDER_OPEN_FAILED".to_string())
+}
+
+#[tauri::command]
+fn restart_desktop_after_recovery(
+    app: AppHandle,
+    state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<(), String> {
+    if !matches!(
+        state.snapshot().status,
+        StartupRecoveryStatus::RecoveryRequired | StartupRecoveryStatus::RestartRequired
+    ) {
+        return Err("RECOVERY_RESTART_NOT_READY".to_string());
+    }
+    app.restart()
+}
+
+#[tauri::command]
+async fn get_desktop_gate_snapshot(
+    state: tauri::State<'_, DesktopGateState>,
+) -> Result<DesktopGateSnapshot, String> {
+    Ok(state.snapshot().await)
+}
+
+#[tauri::command]
+async fn refresh_desktop_gate_policy(
+    state: tauri::State<'_, DesktopGateState>,
+) -> Result<DesktopGateSnapshot, ControlPlaneError> {
+    state.refresh_production().await
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopRecoveryDiagnostics {
+    app_version: String,
+    os_version: String,
+    signing_mode: String,
+    updater_key_fingerprint: String,
+    support_code: String,
+    storage_status: StartupRecoveryStatus,
+    storage_code: Option<String>,
+    backup_available: bool,
+    backup_age_seconds: Option<u64>,
+    backup_bytes: Option<u64>,
+    gate_status: GateFetchStatus,
+    auth_status: DesktopAuthStatus,
+    update_policy: Option<UpdatePolicy>,
+    policy_age_seconds: Option<i64>,
+    session_expires_at: Option<String>,
+    gate_request_id: Option<uuid::Uuid>,
+    gate_error_request_id: Option<uuid::Uuid>,
+    auth_error_request_id: Option<uuid::Uuid>,
+}
+
+fn desktop_signing_mode() -> &'static str {
+    match option_env!("DEBRIX_SIGNING_MODE") {
+        Some("DEVELOPER_ID") => "DEVELOPER_ID",
+        _ => "ADHOC",
+    }
+}
+
+fn updater_key_fingerprint() -> String {
+    let public_key = serde_json::from_str::<serde_json::Value>(include_str!("../tauri.conf.json"))
+        .ok()
+        .and_then(|config| {
+            config
+                .pointer("/plugins/updater/pubkey")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "UNAVAILABLE".to_string());
+    hex::encode(Sha256::digest(public_key.as_bytes()))
+}
+
+fn desktop_recovery_diagnostics(
+    gate: DesktopGateSnapshot,
+    auth: DesktopAuthSnapshot,
+    storage: StartupRecoverySnapshot,
+) -> DesktopRecoveryDiagnostics {
+    let support_code = storage
+        .code
+        .clone()
+        .or_else(|| gate.last_error.as_ref().map(|error| error.code.clone()))
+        .or_else(|| auth.last_error.as_ref().map(|error| error.code.clone()))
+        .unwrap_or_else(|| "DESKTOP_HEALTHY".to_string());
+    let cache = gate.last_valid_policy.as_ref();
+    let policy_age_seconds = cache.and_then(|cached| {
+        chrono::DateTime::parse_from_rfc3339(&cached.received_at)
+            .ok()
+            .map(|received_at| {
+                chrono::Utc::now()
+                    .signed_duration_since(received_at)
+                    .num_seconds()
+                    .max(0)
+            })
+    });
+    DesktopRecoveryDiagnostics {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os_version: control_plane::macos_version(),
+        signing_mode: desktop_signing_mode().to_string(),
+        updater_key_fingerprint: updater_key_fingerprint(),
+        support_code,
+        storage_status: storage.status,
+        storage_code: storage.code,
+        backup_available: storage.backup_available,
+        backup_age_seconds: storage.backup_age_seconds,
+        backup_bytes: storage.backup_bytes,
+        gate_status: gate.status,
+        auth_status: auth.status,
+        update_policy: cache.map(|cached| cached.policy.update_policy),
+        policy_age_seconds,
+        session_expires_at: auth.session_expires_at,
+        gate_request_id: cache.and_then(|cached| cached.request_id),
+        gate_error_request_id: gate.last_error.and_then(|error| error.request_id),
+        auth_error_request_id: auth.last_error.and_then(|error| error.request_id),
+    }
+}
+
+#[tauri::command]
+async fn get_desktop_recovery_diagnostics(
+    gate_state: tauri::State<'_, DesktopGateState>,
+    auth_state: tauri::State<'_, DesktopAuthState>,
+    recovery_state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<DesktopRecoveryDiagnostics, String> {
+    let gate = gate_state.snapshot().await;
+    let auth = auth_state.snapshot().await;
+    Ok(desktop_recovery_diagnostics(
+        gate,
+        auth,
+        recovery_state.snapshot(),
+    ))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopRecoveryExport {
+    report: DesktopRecoveryDiagnostics,
+    receipt: AuditExportReceipt,
+}
+
+#[tauri::command]
+async fn export_desktop_recovery_diagnostics(
+    ingest: tauri::State<'_, IngestState>,
+    gate_state: tauri::State<'_, DesktopGateState>,
+    auth_state: tauri::State<'_, DesktopAuthState>,
+    recovery_state: tauri::State<'_, StartupRecoveryState>,
+) -> Result<DesktopRecoveryExport, FailureServiceError> {
+    let report = desktop_recovery_diagnostics(
+        gate_state.snapshot().await,
+        auth_state.snapshot().await,
+        recovery_state.snapshot(),
+    );
+    let bytes = serde_json::to_vec(&report)
+        .map_err(|_| FailureServiceError::internal("serialize_recovery_export", false))?;
+    let report_digest = hex::encode(Sha256::digest(bytes));
+    let receipt = ingest
+        .db
+        .append_recovery_export_receipt(&report_digest, desktop_failure_actor())?;
+    Ok(DesktopRecoveryExport { report, receipt })
+}
+
+#[tauri::command]
+fn get_failure_audit_report(
+    state: tauri::State<'_, IngestState>,
+    failure_id: FailureId,
+) -> Result<FailureAuditReport, FailureServiceError> {
+    services::audit::get_failure_audit_report(&state.db, &failure_id)
+}
+
+#[tauri::command]
+fn export_failure_audit_report(
+    state: tauri::State<'_, IngestState>,
+    failure_id: FailureId,
+) -> Result<FailureAuditExport, FailureServiceError> {
+    services::audit::export_failure_audit_report(&state.db, &failure_id, desktop_failure_actor())
+}
+
+#[tauri::command]
+async fn get_desktop_auth_snapshot(
+    state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    Ok(state.snapshot().await)
+}
+
+#[tauri::command]
+async fn request_desktop_login_code(
+    state: tauri::State<'_, DesktopAuthState>,
+    email: String,
+) -> Result<RequestCodeResponse, DesktopAuthError> {
+    state.request_code(email).await
+}
+
+#[tauri::command]
+async fn verify_desktop_login_code(
+    state: tauri::State<'_, DesktopAuthState>,
+    email: String,
+    code: String,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    state.verify_code(email, code).await
+}
+
+#[tauri::command]
+async fn refresh_desktop_session(
+    state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    state.refresh().await
+}
+
+#[tauri::command]
+async fn logout_desktop_session(
+    state: tauri::State<'_, DesktopAuthState>,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    state.logout().await
+}
+
+#[tauri::command]
+async fn redeem_desktop_handoff_code(
+    state: tauri::State<'_, DesktopAuthState>,
+    code: String,
+) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
+    state.redeem_private_handoff_code(code.trim()).await
+}
+
+#[tauri::command]
+async fn install_desktop_update(
+    app: AppHandle,
+    auth_state: tauri::State<'_, DesktopAuthState>,
+    gate_state: tauri::State<'_, DesktopGateState>,
+) -> Result<(), updates::DesktopUpdateError> {
+    updates::install(&app, &auth_state, &gate_state).await
 }
 
 /// Recent spans from SQLite (kept for smoke / debugging).
@@ -604,6 +990,60 @@ fn truncate_agent(
 #[tauri::command]
 fn get_app_settings(state: tauri::State<'_, IngestState>) -> AppSettings {
     services::settings::get(&state.data_dir)
+}
+
+#[tauri::command]
+fn advance_desktop_onboarding(
+    state: tauri::State<'_, IngestState>,
+    next_step: OnboardingStep,
+) -> Result<AppSettings, String> {
+    services::settings::advance_onboarding(&state.data_dir, next_step)
+}
+
+#[tauri::command]
+fn complete_desktop_onboarding(
+    state: tauri::State<'_, IngestState>,
+) -> Result<AppSettings, String> {
+    services::settings::complete_onboarding(&state.data_dir)
+}
+
+#[tauri::command]
+fn set_product_analytics_consent(
+    state: tauri::State<'_, IngestState>,
+    consent: ConsentState,
+) -> Result<AppSettings, String> {
+    services::settings::set_product_analytics_consent(&state.data_dir, consent)
+}
+
+#[tauri::command]
+fn capture_product_event(
+    state: tauri::State<'_, ProductAnalyticsState>,
+    input: CaptureProductEventInput,
+) -> CaptureDisposition {
+    state.capture(input)
+}
+
+#[tauri::command]
+fn set_crash_reporting_consent(
+    state: tauri::State<'_, IngestState>,
+    consent: ConsentState,
+) -> Result<AppSettings, String> {
+    services::settings::set_crash_reporting_consent(&state.data_dir, consent)
+}
+
+#[tauri::command]
+fn capture_crash_event(
+    state: tauri::State<'_, CrashReporterState>,
+    input: CaptureCrashEventInput,
+) -> CrashCaptureDisposition {
+    state.capture(input)
+}
+
+#[tauri::command]
+async fn send_test_crash_report(
+    state: tauri::State<'_, CrashReporterState>,
+) -> Result<TestCrashDisposition, String> {
+    Ok(state.send_test_report().await)
 }
 
 #[tauri::command]
@@ -1303,6 +1743,111 @@ fn cancel_controlled_branch_attempt(
     services::branches::cancel_for_controller(&state.db, input, desktop_failure_actor())
 }
 
+struct StorageStartup {
+    runtime_data_dir: PathBuf,
+    db: Db,
+    blobs: BlobStore,
+    recovery: StartupRecoveryState,
+    recovery_only: bool,
+}
+
+fn recovery_only_storage(
+    target_data_dir: PathBuf,
+    code: &str,
+    message: &str,
+) -> Result<StorageStartup, String> {
+    let runtime_data_dir =
+        std::env::temp_dir().join(format!("debrix-recovery-runtime-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&runtime_data_dir)
+        .map_err(|_| "RECOVERY_RUNTIME_CREATE_FAILED".to_string())?;
+    let db = Db::open_in_memory().map_err(|_| "RECOVERY_RUNTIME_DB_FAILED".to_string())?;
+    let blobs = BlobStore::open(runtime_data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES)
+        .map_err(|_| "RECOVERY_RUNTIME_PAYLOADS_FAILED".to_string())?;
+    Ok(StorageStartup {
+        runtime_data_dir,
+        db,
+        blobs,
+        recovery: StartupRecoveryState::recovery_required(target_data_dir, code, message),
+        recovery_only: true,
+    })
+}
+
+fn open_storage(target_data_dir: PathBuf) -> Result<StorageStartup, String> {
+    if data_root::prepare_data_root(&target_data_dir).is_err() {
+        return recovery_only_storage(
+            target_data_dir,
+            "DATA_ROOT_UNAVAILABLE",
+            "Debrix could not prepare its local evidence directory.",
+        );
+    }
+
+    let db_path = target_data_dir.join("debrix.db");
+    let db = match Db::open(&db_path) {
+        Ok(db) => db,
+        Err(_) => {
+            return recovery_only_storage(
+                target_data_dir,
+                "DATABASE_INTEGRITY_FAILED",
+                "Debrix could not open and verify the local evidence database.",
+            )
+        }
+    };
+    let blobs = match BlobStore::open(target_data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES) {
+        Ok(blobs) => blobs,
+        Err(_) => {
+            return recovery_only_storage(
+                target_data_dir,
+                "PAYLOAD_ROOT_UNAVAILABLE",
+                "Debrix could not open the local payload object directory.",
+            )
+        }
+    };
+    let referenced_shas = match db.list_all_payload_shas() {
+        Ok(shas) => shas,
+        Err(_) => {
+            return recovery_only_storage(
+                target_data_dir,
+                "PAYLOAD_INDEX_UNAVAILABLE",
+                "Debrix could not verify the local payload index.",
+            )
+        }
+    };
+    for sha in &referenced_shas {
+        if let Err(code) = blobs.verify(sha) {
+            let message = if code == "PAYLOAD_HASH_MISMATCH" {
+                "A referenced local payload failed its content hash check."
+            } else {
+                "A referenced local payload object is unavailable."
+            };
+            return recovery_only_storage(target_data_dir, &code, message);
+        }
+    }
+
+    let recovery = match db.create_verified_backup(&backup_path_for(&target_data_dir)) {
+        Ok(()) => StartupRecoveryState::healthy(target_data_dir.clone()),
+        Err(_) => StartupRecoveryState::degraded(
+            target_data_dir.clone(),
+            "RECOVERY_BACKUP_FAILED",
+            "Local evidence is available, but a verified recovery backup could not be refreshed.",
+        ),
+    };
+
+    match blobs.sweep_orphans(&referenced_shas) {
+        Ok(removed) if removed > 0 => {
+            println!("[debrix/payloads] reclaimed {removed} orphan blob(s)")
+        }
+        Ok(_) => {}
+        Err(_) => eprintln!("[debrix/payloads] orphan sweep deferred"),
+    }
+    Ok(StorageStartup {
+        runtime_data_dir: target_data_dir,
+        db,
+        blobs,
+        recovery,
+        recovery_only: false,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -1311,17 +1856,21 @@ pub fn run() {
     // are forwarded to the running process instead of spawning a new one.
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }));
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }))
+            .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
     builder
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // Dev-friendly registration on Windows/Linux (macOS requires a bundled app).
@@ -1333,22 +1882,16 @@ pub fn run() {
                 }
             }
 
-            let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-            let db_path = data_dir.join("debrix.db");
-            println!("[debrix/db] opening {}", db_path.display());
-            let db = Db::open(&db_path).map_err(|e| e.to_string())?;
-            let payloads_dir = data_dir.join("payloads");
-            let blobs = BlobStore::open(payloads_dir, DEFAULT_MAX_PAYLOAD_BYTES)
-                .map_err(|e| e.to_string())?;
-            let referenced_shas = db.list_all_payload_shas().map_err(|e| e.to_string())?;
-            match blobs.sweep_orphans(&referenced_shas) {
-                Ok(removed) if removed > 0 => {
-                    println!("[debrix/payloads] reclaimed {removed} orphan blob(s)")
-                }
-                Ok(_) => {}
-                Err(error) => eprintln!("[debrix/payloads] orphan sweep deferred: {error}"),
-            }
+            let target_data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+            let storage = open_storage(target_data_dir)?;
+            let StorageStartup {
+                runtime_data_dir: data_dir,
+                db,
+                blobs,
+                recovery,
+                recovery_only,
+            } = storage;
+            app.manage(recovery);
             let health = Health::new();
             let ingest = IngestState::new(db.clone(), blobs.clone(), health, data_dir.clone());
             // Ensure settings file exists with defaults
@@ -1366,6 +1909,41 @@ pub fn run() {
             app.manage(ingest.clone());
             app.manage(ports.clone());
             app.manage(handles.clone());
+            let desktop_gate = DesktopGateState::load(data_dir.clone());
+            app.manage(desktop_gate.clone());
+            if !recovery_only {
+                control_plane::spawn_production_refresh(desktop_gate);
+            }
+            let desktop_auth = DesktopAuthState::production(&data_dir);
+            app.manage(desktop_auth.clone());
+            app.manage(SafeDeepLinkState::default());
+            if !recovery_only {
+                auth::spawn_session_restore(desktop_auth);
+            }
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    for url in urls {
+                        dispatch_deep_link(app.handle(), url);
+                    }
+                }
+                let app_handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    if let Some(window) = app_handle.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                    for url in event.urls() {
+                        dispatch_deep_link(&app_handle, url);
+                    }
+                });
+            }
+            app.manage(ProductAnalyticsState::production(data_dir.clone()));
+            let crash_reporter = CrashReporterState::production(data_dir.clone());
+            app.manage(crash_reporter.clone());
+            crash_reporting::install_privacy_safe_panic_hook(crash_reporter);
 
             let mcp = McpState {
                 db,
@@ -1376,13 +1954,34 @@ pub fn run() {
                 ports: ports.clone(),
             };
             app.manage(mcp.clone());
-            otlp::spawn_receiver(ingest, ports.clone(), handles.clone(), settings.otlp_port);
-            mcp::spawn_server(mcp, ports, handles, settings.mcp_port);
+            if !recovery_only {
+                otlp::spawn_receiver(ingest, ports.clone(), handles.clone(), settings.otlp_port);
+                mcp::spawn_server(mcp, ports, handles, settings.mcp_port);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             otlp_stats,
             ingest_health,
+            get_startup_recovery_snapshot,
+            inspect_latest_recovery_backup,
+            restore_latest_recovery_backup,
+            reveal_desktop_data_folder,
+            restart_desktop_after_recovery,
+            get_desktop_gate_snapshot,
+            refresh_desktop_gate_policy,
+            get_desktop_recovery_diagnostics,
+            export_desktop_recovery_diagnostics,
+            get_failure_audit_report,
+            export_failure_audit_report,
+            get_desktop_auth_snapshot,
+            take_safe_deep_links,
+            request_desktop_login_code,
+            verify_desktop_login_code,
+            refresh_desktop_session,
+            logout_desktop_session,
+            redeem_desktop_handoff_code,
+            install_desktop_update,
             list_recent_spans,
             list_traces,
             list_spans_for_trace,
@@ -1415,6 +2014,13 @@ pub fn run() {
             truncate_conversation,
             truncate_agent,
             get_app_settings,
+            advance_desktop_onboarding,
+            complete_desktop_onboarding,
+            set_product_analytics_consent,
+            capture_product_event,
+            set_crash_reporting_consent,
+            capture_crash_event,
+            send_test_crash_report,
             set_app_icon,
             restore_app_icon,
             set_mocks_enabled,
@@ -1489,4 +2095,189 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod storage_startup_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn support_diagnostics_expose_release_proof_without_identity_or_evidence() {
+        let diagnostics = desktop_recovery_diagnostics(
+            DesktopGateSnapshot {
+                status: control_plane::GateFetchStatus::Idle,
+                last_valid_policy: None,
+                last_error: None,
+            },
+            DesktopAuthSnapshot {
+                status: DesktopAuthStatus::SignedOut,
+                account_id: None,
+                installation_id: None,
+                access_expires_at: None,
+                session_expires_at: None,
+                last_error: None,
+            },
+            StartupRecoverySnapshot {
+                status: StartupRecoveryStatus::Healthy,
+                code: None,
+                message: "Local evidence storage passed startup checks.".to_string(),
+                backup_available: true,
+                backup_age_seconds: Some(30),
+                backup_bytes: Some(4096),
+                source_preserved: true,
+            },
+        );
+        let fingerprint = diagnostics.updater_key_fingerprint.as_str();
+        assert_eq!(fingerprint.len(), 64);
+        assert!(fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert!(matches!(
+            diagnostics.signing_mode.as_str(),
+            "ADHOC" | "DEVELOPER_ID"
+        ));
+        assert_eq!(diagnostics.support_code, "DESKTOP_HEALTHY");
+
+        let encoded = serde_json::to_string(&diagnostics).unwrap();
+        for forbidden in [
+            "accountId",
+            "installationId",
+            "email",
+            "token",
+            "artifactUrl",
+            "payload",
+            "prompt",
+            "evidence",
+        ] {
+            assert!(!encoded.contains(forbidden));
+        }
+    }
+
+    #[test]
+    fn corrupt_database_enters_recovery_without_touching_source_or_orphan_payloads() {
+        let root = tempdir().unwrap();
+        let data_dir = root.path().join("io.debrix.app");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let source_bytes = b"corrupt source must remain recoverable";
+        std::fs::write(data_dir.join("debrix.db"), source_bytes).unwrap();
+        let source_blobs =
+            BlobStore::open(data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        let (orphan_sha, _) = source_blobs.put_uncompressed(b"preserve orphan").unwrap();
+        let orphan_path = source_blobs.path_for_sha(&orphan_sha);
+        drop(source_blobs);
+
+        let startup = open_storage(data_dir.clone()).unwrap();
+
+        assert!(startup.recovery_only);
+        assert_ne!(startup.runtime_data_dir, data_dir);
+        assert_eq!(
+            std::fs::read(data_dir.join("debrix.db")).unwrap(),
+            source_bytes
+        );
+        assert!(orphan_path.is_file());
+        assert_eq!(
+            startup.recovery.snapshot().status,
+            StartupRecoveryStatus::RecoveryRequired
+        );
+        let runtime = startup.runtime_data_dir.clone();
+        drop(startup);
+        let _ = std::fs::remove_dir_all(runtime);
+    }
+
+    #[test]
+    fn interrupted_zero_byte_database_never_becomes_an_empty_workspace() {
+        let root = tempdir().unwrap();
+        let data_dir = root.path().join("io.debrix.app");
+        std::fs::create_dir_all(data_dir.join("payloads")).unwrap();
+        let database = data_dir.join("debrix.db");
+        std::fs::write(&database, []).unwrap();
+        let orphan = data_dir
+            .join("payloads")
+            .join(format!("{}.json.gz", "d".repeat(64)));
+        std::fs::write(&orphan, b"preserve unknown source object").unwrap();
+
+        let startup = open_storage(data_dir).unwrap();
+
+        assert!(startup.recovery_only);
+        assert_eq!(
+            startup.recovery.snapshot().code.as_deref(),
+            Some("DATABASE_INTEGRITY_FAILED")
+        );
+        assert_eq!(std::fs::metadata(database).unwrap().len(), 0);
+        assert!(orphan.is_file());
+        let runtime = startup.runtime_data_dir.clone();
+        drop(startup);
+        let _ = std::fs::remove_dir_all(runtime);
+    }
+
+    #[test]
+    fn missing_referenced_payload_blocks_startup_before_orphan_sweep() {
+        let root = tempdir().unwrap();
+        let data_dir = root.path().join("io.debrix.app");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let db = Db::open(&data_dir.join("debrix.db")).unwrap();
+        let missing_sha = "a".repeat(64);
+        db.upsert_payload(db::PayloadUpsert {
+            sha256: &missing_sha,
+            path: "/bounded/not-exposed",
+            bytes: 1,
+            kind: Some("messages"),
+            service_name: Some("recovery-fixture"),
+            agent_name: None,
+            trace_id: None,
+        })
+        .unwrap();
+        drop(db);
+        let source_blobs =
+            BlobStore::open(data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        let (orphan_sha, _) = source_blobs
+            .put_uncompressed(b"preserve until healthy")
+            .unwrap();
+        let orphan_path = source_blobs.path_for_sha(&orphan_sha);
+        drop(source_blobs);
+
+        let startup = open_storage(data_dir.clone()).unwrap();
+
+        assert!(startup.recovery_only);
+        assert_eq!(
+            startup.recovery.snapshot().code.as_deref(),
+            Some("PAYLOAD_OBJECT_UNAVAILABLE")
+        );
+        assert!(orphan_path.is_file());
+        let source = Db::open(&data_dir.join("debrix.db")).unwrap();
+        assert_eq!(source.list_all_payload_shas().unwrap(), vec![missing_sha]);
+        let runtime = startup.runtime_data_dir.clone();
+        drop(startup);
+        let _ = std::fs::remove_dir_all(runtime);
+    }
+
+    #[test]
+    fn backup_destination_failure_degrades_only_after_source_health_is_proven() {
+        let root = tempdir().unwrap();
+        let data_dir = root.path().join("io.debrix.app");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let db = Db::open(&data_dir.join("debrix.db")).unwrap();
+        drop(db);
+        let source_blobs =
+            BlobStore::open(data_dir.join("payloads"), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        let (orphan_sha, _) = source_blobs
+            .put_uncompressed(b"healthy orphan can be swept")
+            .unwrap();
+        let orphan_path = source_blobs.path_for_sha(&orphan_sha);
+        drop(source_blobs);
+        std::fs::write(data_dir.join("recovery"), b"not a directory").unwrap();
+
+        let startup = open_storage(data_dir.clone()).unwrap();
+
+        assert!(!startup.recovery_only);
+        assert_eq!(
+            startup.recovery.snapshot().status,
+            StartupRecoveryStatus::Degraded
+        );
+        assert_eq!(
+            startup.recovery.snapshot().code.as_deref(),
+            Some("RECOVERY_BACKUP_FAILED")
+        );
+        assert!(!orphan_path.exists());
+        assert_eq!(startup.runtime_data_dir, data_dir);
+    }
 }

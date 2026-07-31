@@ -1,7 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { BookOpen, X } from "lucide-react";
+import { investigationStatePresentation } from "../lib/failureStatePresentation";
 import type { FailureDetail } from "../lib/types";
 import { FailureNotebook } from "./FailureNotebook";
+import { FailureStateSummary } from "./FailureStateSummary";
 import { Button } from "./ui/Button";
 
 type Props = {
@@ -69,6 +71,12 @@ export function InvestigationDrawer({
             >
               <X size={16} aria-hidden />
             </Button>
+          </div>
+          <div className="shrink-0 border-b border-border bg-bg px-4 py-3">
+            <FailureStateSummary
+              headingId="investigation-state-heading"
+              state={investigationStatePresentation(detail.failure.status)}
+            />
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
             <FailureNotebook

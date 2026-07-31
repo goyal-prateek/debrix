@@ -1,0 +1,71 @@
+name: Create desktop Gate config
+
+on:
+  workflow_dispatch:
+    inputs:
+      minimum_supported_version:
+        description: "Minimum supported SemVer"
+        required: true
+        type: string
+      offline_grace_seconds:
+        description: "Offline grace in seconds"
+        required: true
+        default: "259200"
+        type: string
+      disabled_features_json:
+        description: 'JSON array, for example ["live-replay"]'
+        required: true
+        default: "[]"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-config-production
+  cancel-in-progress: false
+
+jobs:
+  create:
+    name: Create immutable production config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: desktop-production
+    env:
+      DESKTOP_GATE_PUBLISHER_TOKEN: ${{ secrets.DESKTOP_GATE_PUBLISHER_TOKEN }}
+      DISABLED_FEATURES_JSON: ${{ inputs.disabled_features_json }}
+      MINIMUM_SUPPORTED_VERSION: ${{ inputs.minimum_supported_version }}
+      OFFLINE_GRACE_SECONDS: ${{ inputs.offline_grace_seconds }}
+
+    steps:
+      - name: Validate and create config
+        shell: bash
+        run: |
+          test -n "$DESKTOP_GATE_PUBLISHER_TOKEN"
+          request_path="$RUNNER_TEMP/config-request.json"
+          jq -n \
+            --arg minimum "$MINIMUM_SUPPORTED_VERSION" \
+            --argjson grace "$OFFLINE_GRACE_SECONDS" \
+            --argjson disabled "$DISABLED_FEATURES_JSON" \
+            '{
+              channel: "gate",
+              minimumSupportedVersion: $minimum,
+              offlineGraceSeconds: $grace,
+              disabledFeatures: $disabled
+            }' > "$request_path"
+          jq -e '
+            .disabledFeatures | type == "array"
+            and all(.[]; type == "string")
+          ' "$request_path"
+          response_path="$RUNNER_TEMP/config-response.json"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $DESKTOP_GATE_PUBLISHER_TOKEN" \
+            --header "Idempotency-Key: config-${{ github.run_id }}-${{ github.run_attempt }}" \
+            --header "Content-Type: application/json" \
+            --data-binary "@$request_path" \
+            --output "$response_path" \
+            "https://api.debrix.io/www/desktop-gate/v1/admin/configs"
+          config_version="$(jq -er '.version' "$response_path")"
+          echo "Created immutable desktop Gate config version \`$config_version\`" >> "$GITHUB_STEP_SUMMARY"

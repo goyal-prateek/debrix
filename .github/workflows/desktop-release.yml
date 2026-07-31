@@ -1,0 +1,346 @@
+name: Build private desktop release draft
+
+run-name: Build ${{ github.ref_name }} as a private draft
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build_draft:
+    name: Validate, sign, verify, and create draft
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment:
+      name: desktop-production
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      AWS_RELEASE_ROLE_ARN: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+      DESKTOP_RELEASES_BUCKET: ${{ vars.DESKTOP_RELEASES_BUCKET }}
+      DESKTOP_GATE_PUBLISHER_TOKEN: ${{ secrets.DESKTOP_GATE_PUBLISHER_TOKEN }}
+      DEBRIX_REQUIRE_DEVELOPER_ID: ${{ vars.DEBRIX_REQUIRE_DEVELOPER_ID || 'false' }}
+      DEBRIX_POSTHOG_PROJECT_TOKEN: ${{ vars.DEBRIX_POSTHOG_PROJECT_TOKEN }}
+      DEBRIX_SENTRY_DSN: ${{ vars.DEBRIX_SENTRY_DSN }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+
+    steps:
+      - name: Check out immutable tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Assert immutable tag and Apple Silicon runner
+        shell: bash
+        run: |
+          git show-ref --verify --quiet "refs/tags/${GITHUB_REF_NAME}"
+          test "$(git rev-list -n 1 "$GITHUB_REF_NAME")" = "$(git rev-parse HEAD)"
+          test "$(uname -m)" = "arm64"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+        with:
+          version: 10.12.4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22.12.0
+          cache: pnpm
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          toolchain: stable
+          target: aarch64-apple-darwin
+          components: rustfmt, clippy
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Audit frontend dependencies
+        run: pnpm audit --audit-level high
+
+      - name: Validate release identity and versions
+        run: node scripts/validate-desktop-release.mjs "$GITHUB_REF_NAME"
+
+      - name: Require updater signing credentials
+        shell: bash
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          test -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+          test -n "$DEBRIX_POSTHOG_PROJECT_TOKEN"
+          [[ "$DEBRIX_POSTHOG_PROJECT_TOKEN" =~ ^phc_[[:alnum:]_]{12,124}$ ]]
+          test -n "$DEBRIX_SENTRY_DSN"
+          [[ "$DEBRIX_SENTRY_DSN" =~ ^https://[[:alnum:]_]{16,128}@([[:alnum:]-]+\.)?ingest(\.us)?\.sentry\.io/[[:digit:]]+$ ]]
+
+      - name: Resolve Apple signing mode
+        id: signing
+        run: scripts/resolve-desktop-signing-mode.sh
+
+      - name: Prepare signing environment
+        shell: bash
+        run: |
+          if [[ "${{ steps.signing.outputs.mode }}" == "ADHOC" ]]; then
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          certificate_path="$RUNNER_TEMP/debrix-developer-id.p12"
+          keychain_path="$RUNNER_TEMP/debrix-build.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$certificate_path"
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security import "$certificate_path" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -A \
+            -t cert \
+            -f pkcs12 \
+            -k "$keychain_path"
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s \
+            -k "$keychain_password" \
+            "$keychain_path"
+          security list-keychains -d user -s "$keychain_path"
+          security find-identity -v -p codesigning "$keychain_path" \
+            | grep -F "$APPLE_SIGNING_IDENTITY"
+
+          api_key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+          printf '%s' "$APPLE_API_PRIVATE_KEY" > "$api_key_path"
+          chmod 600 "$api_key_path"
+          echo "APPLE_API_KEY_PATH=$api_key_path" >> "$GITHUB_ENV"
+
+      - name: Test frontend
+        run: pnpm --filter debrix-desktop test
+
+      - name: Build frontend
+        run: pnpm --filter debrix-desktop build
+
+      - name: Check Rust formatting
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all --check
+
+      - name: Lint Rust
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test Rust
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --all-targets
+
+      - name: Record source cohort acceptance
+        env:
+          DEBRIX_ACCEPTANCE_OUTPUT: ${{ runner.temp }}/debrix-source-acceptance.json
+          DEBRIX_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          node scripts/run-desktop-cohort-acceptance.mjs source
+          jq -e '
+            .schemaVersion == 1
+            and .phase == "SOURCE"
+            and .overall == "PASS"
+            and (.checks | length >= 10)
+            and all(.checks[]; .outcome == "PASS")
+          ' "$DEBRIX_ACCEPTANCE_OUTPUT" >/dev/null
+          echo "DEBRIX_SOURCE_ACCEPTANCE_PATH=$DEBRIX_ACCEPTANCE_OUTPUT" >> "$GITHUB_ENV"
+
+      - name: Build signed Apple Silicon artifacts
+        shell: bash
+        env:
+          DEBRIX_SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+        run: |
+          if [[ "$DEBRIX_SIGNING_MODE" == "ADHOC" ]]; then
+            unset APPLE_CERTIFICATE
+            unset APPLE_CERTIFICATE_PASSWORD
+            unset APPLE_TEAM_ID
+            unset APPLE_API_KEY
+            unset APPLE_API_ISSUER
+            unset APPLE_API_PRIVATE_KEY
+            export APPLE_SIGNING_IDENTITY="-"
+          fi
+          pnpm --filter debrix-desktop tauri build \
+            --target aarch64-apple-darwin \
+            --bundles app,dmg
+
+      - name: Locate release artifacts
+        shell: bash
+        run: |
+          bundle_root="apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle"
+          app_path="$(find "$bundle_root/macos" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          dmg_path="$(find "$bundle_root/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          updater_path="$(find "$bundle_root/macos" -maxdepth 1 -type f -name '*.app.tar.gz' -print -quit)"
+          signature_path="${updater_path}.sig"
+          test -d "$app_path"
+          test -s "$dmg_path"
+          test -s "$updater_path"
+          test -s "$signature_path"
+          {
+            echo "DEBRIX_APP_PATH=$app_path"
+            echo "DEBRIX_DMG_PATH=$dmg_path"
+            echo "DEBRIX_UPDATER_PATH=$updater_path"
+            echo "DEBRIX_SIGNATURE_PATH=$signature_path"
+          } >> "$GITHUB_ENV"
+
+      - name: Scan app telemetry boundary and private credentials
+        run: scripts/validate-desktop-telemetry-privacy.sh "$DEBRIX_APP_PATH"
+
+      - name: Verify macOS signature
+        run: codesign --verify --deep --strict --verbose=2 "$DEBRIX_APP_PATH"
+
+      - name: Verify Developer ID notarization
+        if: steps.signing.outputs.mode == 'DEVELOPER_ID'
+        shell: bash
+        run: |
+          spctl --assess --type execute --verbose=2 "$DEBRIX_APP_PATH"
+          xcrun stapler validate "$DEBRIX_APP_PATH"
+          xcrun stapler validate "$DEBRIX_DMG_PATH"
+
+      - name: Verify updater signature and tamper rejection
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        run: |
+          cargo run --quiet --example verify_updater_signature -- \
+            "$GITHUB_WORKSPACE/$DEBRIX_UPDATER_PATH" \
+            "$GITHUB_WORKSPACE/$DEBRIX_SIGNATURE_PATH" \
+            "$GITHUB_WORKSPACE/apps/desktop/src-tauri/tauri.conf.json"
+          tampered_archive="$RUNNER_TEMP/tampered.app.tar.gz"
+          cp "$GITHUB_WORKSPACE/$DEBRIX_UPDATER_PATH" "$tampered_archive"
+          printf 'tampered' >> "$tampered_archive"
+          if cargo run --quiet --example verify_updater_signature -- \
+            "$tampered_archive" \
+            "$GITHUB_WORKSPACE/$DEBRIX_SIGNATURE_PATH" \
+            "$GITHUB_WORKSPACE/apps/desktop/src-tauri/tauri.conf.json"; then
+            echo "Tampered updater archive unexpectedly passed signature verification" >&2
+            exit 1
+          fi
+
+      - name: Record artifact cohort acceptance
+        env:
+          DEBRIX_ACCEPTANCE_OUTPUT: ${{ runner.temp }}/debrix-artifact-acceptance.json
+          DEBRIX_COMMIT_SHA: ${{ github.sha }}
+          DEBRIX_SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+        run: |
+          export DEBRIX_APP_PATH="$GITHUB_WORKSPACE/$DEBRIX_APP_PATH"
+          export DEBRIX_DMG_PATH="$GITHUB_WORKSPACE/$DEBRIX_DMG_PATH"
+          export DEBRIX_UPDATER_PATH="$GITHUB_WORKSPACE/$DEBRIX_UPDATER_PATH"
+          export DEBRIX_SIGNATURE_PATH="$GITHUB_WORKSPACE/$DEBRIX_SIGNATURE_PATH"
+          node scripts/run-desktop-cohort-acceptance.mjs artifact
+          jq -e '
+            .schemaVersion == 1
+            and .phase == "ARTIFACT"
+            and .overall == "PASS"
+            and (.checks | length >= 8)
+            and all(.checks[]; .outcome == "PASS")
+          ' "$DEBRIX_ACCEPTANCE_OUTPUT" >/dev/null
+          echo "DEBRIX_ARTIFACT_ACCEPTANCE_PATH=$DEBRIX_ACCEPTANCE_OUTPUT" >> "$GITHUB_ENV"
+
+      - name: Build machine-readable manifest
+        shell: bash
+        env:
+          DEBRIX_RELEASE_VERSION: ${{ github.ref_name }}
+          DEBRIX_RELEASE_TAG: ${{ github.ref_name }}
+          DEBRIX_COMMIT_SHA: ${{ github.sha }}
+          DEBRIX_SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          DEBRIX_ARTIFACT_DIR: ${{ runner.temp }}/debrix-release
+        run: |
+          export DEBRIX_RELEASE_VERSION="${DEBRIX_RELEASE_VERSION#desktop-v}"
+          export DEBRIX_DMG_PATH="$GITHUB_WORKSPACE/$DEBRIX_DMG_PATH"
+          export DEBRIX_UPDATER_PATH="$GITHUB_WORKSPACE/$DEBRIX_UPDATER_PATH"
+          export DEBRIX_SIGNATURE_PATH="$GITHUB_WORKSPACE/$DEBRIX_SIGNATURE_PATH"
+          node scripts/build-desktop-release-manifest.mjs
+          jq -e '
+            .artifacts.sourceAcceptance.sha256
+            and .artifacts.artifactAcceptance.sha256
+            and .artifacts.privateCohortGuide.sha256
+            and .artifacts.privateCohortOperations.sha256
+            and .artifacts.privateCohortAcceptance.sha256
+            and .artifacts.privateCohortKnownLimitations.sha256
+            and .artifacts.releaseRequest.sha256
+          ' "$DEBRIX_ARTIFACT_DIR/manifest.json" >/dev/null
+          echo "DEBRIX_ARTIFACT_DIR=$DEBRIX_ARTIFACT_DIR" >> "$GITHUB_ENV"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6
+        with:
+          role-to-assume: ${{ env.AWS_RELEASE_ROLE_ARN }}
+          role-session-name: debrix-desktop-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify private artifact bucket
+        shell: bash
+        run: |
+          test -n "$DESKTOP_RELEASES_BUCKET"
+          aws s3api get-public-access-block --bucket "$DESKTOP_RELEASES_BUCKET" \
+            | jq -e '.PublicAccessBlockConfiguration
+              | .BlockPublicAcls == true
+                and .IgnorePublicAcls == true
+                and .BlockPublicPolicy == true
+                and .RestrictPublicBuckets == true'
+          aws s3api get-bucket-policy-status --bucket "$DESKTOP_RELEASES_BUCKET" \
+            | jq -e '.PolicyStatus.IsPublic == false'
+
+      - name: Upload immutable private draft artifacts
+        shell: bash
+        run: |
+          for artifact in "$DEBRIX_ARTIFACT_DIR"/*; do
+            file_name="$(basename "$artifact")"
+            object_key="$(
+              jq -r --arg name "$file_name" '
+                .artifacts
+                | to_entries[]
+                | select(.value.fileName == $name)
+                | .value.objectKey
+              ' "$DEBRIX_ARTIFACT_DIR/manifest.json"
+            )"
+            if [[ -z "$object_key" || "$object_key" == "null" ]]; then
+              version="${GITHUB_REF_NAME#desktop-v}"
+              object_key="drafts/desktop/$version/$GITHUB_SHA/$file_name"
+            fi
+            digest="$(shasum -a 256 "$artifact" | awk '{print $1}')"
+            aws s3 cp "$artifact" "s3://$DESKTOP_RELEASES_BUCKET/$object_key" \
+              --only-show-errors \
+              --sse AES256 \
+              --metadata "sha256=$digest"
+          done
+
+      - name: Create production draft release record
+        shell: bash
+        run: |
+          test -n "$DESKTOP_GATE_PUBLISHER_TOKEN"
+          response_path="$RUNNER_TEMP/draft-response.json"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $DESKTOP_GATE_PUBLISHER_TOKEN" \
+            --header "Idempotency-Key: draft-$GITHUB_SHA" \
+            --header "Content-Type: application/json" \
+            --data-binary "@$DEBRIX_ARTIFACT_DIR/release-request.json" \
+            --output "$response_path" \
+            "https://api.debrix.io/www/desktop-gate/v1/admin/releases"
+          release_id="$(jq -er '.releaseId' "$response_path")"
+          test "$(jq -er '.state' "$response_path")" = "DRAFT"
+          {
+            echo "## Private desktop release draft"
+            echo ""
+            echo "- Tag: \`$GITHUB_REF_NAME\`"
+            echo "- Signing mode: \`${{ steps.signing.outputs.mode }}\`"
+            echo "- Release ID: \`$release_id\`"
+            echo "- State: \`DRAFT\` (not published)"
+          } >> "$GITHUB_STEP_SUMMARY"

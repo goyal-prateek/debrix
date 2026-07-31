@@ -4,12 +4,15 @@
   "packageManager": "pnpm@10.12.4",
   "scripts": {
     "dev:desktop": "pnpm --filter debrix-desktop tauri dev",
+    "dev:admin": "pnpm --filter debrix-admin dev",
     "dev:landing": "pnpm --filter debrix-landing dev",
+    "build:admin": "pnpm --filter debrix-admin build",
     "build:desktop": "pnpm --filter debrix-desktop build",
     "build:landing": "pnpm --filter debrix-landing build",
     "build": "pnpm -r --filter \"./apps/**\" run build",
-    "test": "pnpm --filter debrix-desktop test",
-    "lint": "pnpm --filter debrix-landing lint",
+    "test": "pnpm --filter debrix-desktop test && pnpm --filter debrix-admin test",
+    "lint": "pnpm --filter debrix-landing lint && pnpm --filter debrix-admin lint",
+    "preview:admin": "pnpm --filter debrix-admin preview",
     "preview:landing": "pnpm --filter debrix-landing preview"
   },
   "pnpm": {

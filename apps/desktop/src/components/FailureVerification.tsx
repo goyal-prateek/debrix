@@ -14,11 +14,16 @@ import {
 } from "../lib/failureVerification";
 import { buildFailureNarrative } from "../lib/failureNarrative";
 import {
+  compatibilityStatePresentation,
+  verificationStatePresentation,
+} from "../lib/failureStatePresentation";
+import {
   coerceFailureServiceError,
   presentFailureError,
   presentUnknownFailureError,
 } from "../lib/failureUi";
 import { scrollWithinPane } from "../lib/paneScroll";
+import { captureProductEvent } from "../lib/productAnalytics";
 import type {
   ActualChangeType,
   BranchControlView,
@@ -39,6 +44,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
 import { FailureRegressions } from "./FailureRegressions";
+import { FailureStateSummary } from "./FailureStateSummary";
 import { FailureNarrative } from "./FailureNarrative";
 import {
   ActualChangeDialog,
@@ -671,18 +677,22 @@ export function FailureVerification({
         },
       },
     );
-      setLaunch(next);
-      setCopied(false);
-      setAttempts((current) => [next.attempt, ...current]);
-      setCompletion(null);
-      setSnapshot(null);
-      setVerdict(null);
-      setNotes("");
-      setResultSummary("");
-      setAssertionRef("");
-      setExitCode("");
-      setScores("");
-      setInconclusiveReason("");
+    void captureProductEvent({
+      event: "VERIFICATION_STARTED",
+      route: "FAILURES",
+    }).catch(() => undefined);
+    setLaunch(next);
+    setCopied(false);
+    setAttempts((current) => [next.attempt, ...current]);
+    setCompletion(null);
+    setSnapshot(null);
+    setVerdict(null);
+    setNotes("");
+    setResultSummary("");
+    setAssertionRef("");
+    setExitCode("");
+    setScores("");
+    setInconclusiveReason("");
     return next;
   };
 
@@ -733,6 +743,19 @@ export function FailureVerification({
         },
       );
       setCompletion(next);
+      void captureProductEvent({
+        event:
+          next.attempt.purpose === "regression_rerun"
+            ? "REGRESSION_COMPLETED"
+            : "VERIFICATION_COMPLETED",
+        route: "FAILURES",
+        outcome:
+          next.outcomeResult.result === "passed"
+            ? "SUCCEEDED"
+            : next.outcomeResult.result === "inconclusive"
+              ? "BLOCKED"
+              : "FAILED",
+      }).catch(() => undefined);
       setFixedProof((current) =>
         next.attempt.purpose === "regression_rerun" ? current : next.fixedProof,
       );
@@ -1164,6 +1187,11 @@ export function FailureVerification({
     "Evidence frozen",
     "Result",
   ];
+  const verificationState =
+    (completion
+      ? compatibilityStatePresentation(completion.compatibility)
+      : null) ??
+    verificationStatePresentation(latestAttempt?.status ?? "ready");
   const openOptionalRegression = () => {
     const section = document.getElementById("optional-regression");
     if (!section) return;
@@ -1207,6 +1235,13 @@ export function FailureVerification({
         ) : (
           <Badge tone="neutral">User-invoked runtime</Badge>
         )}
+      </div>
+
+      <div className="mb-3">
+        <FailureStateSummary
+          headingId="verification-state-heading"
+          state={verificationState}
+        />
       </div>
 
       <ol

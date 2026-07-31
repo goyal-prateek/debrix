@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro check && astro build",
+    "check:invite": "node scripts/check-invitation.mjs",
     "check:seo": "node scripts/check-seo.mjs",
     "preview": "astro preview",
     "lint": "oxlint",

@@ -103,6 +103,16 @@ impl BlobStore {
         Ok(out)
     }
 
+    pub fn verify(&self, sha_hex: &str) -> Result<(), String> {
+        let bytes = self
+            .read_uncompressed(sha_hex)
+            .map_err(|_| "PAYLOAD_OBJECT_UNAVAILABLE".to_string())?;
+        if sha256_hex(&bytes) != sha_hex.to_ascii_lowercase() {
+            return Err("PAYLOAD_HASH_MISMATCH".to_string());
+        }
+        Ok(())
+    }
+
     pub fn read_chunk(&self, sha_hex: &str, offset: u64, len: u64) -> Result<Vec<u8>, String> {
         let data = self.read_uncompressed(sha_hex)?;
         let start = offset as usize;
@@ -275,6 +285,33 @@ mod tests {
         assert!(!store.exists(&orphaned));
         assert!(dir.join("notes.txt").exists());
         assert_eq!(store.sweep_orphans(&[kept]).unwrap(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn payload_verification_distinguishes_missing_and_tampered_objects() {
+        let dir = env::temp_dir().join(format!(
+            "debrix-blob-verify-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let store = BlobStore::open(dir.clone(), DEFAULT_MAX_PAYLOAD_BYTES).unwrap();
+        let (actual_sha, _) = store.put_uncompressed(b"actual payload").unwrap();
+        let claimed_sha = "b".repeat(64);
+        fs::copy(
+            store.path_for_sha(&actual_sha),
+            store.path_for_sha(&claimed_sha),
+        )
+        .unwrap();
+
+        assert_eq!(
+            store.verify(&claimed_sha).unwrap_err(),
+            "PAYLOAD_HASH_MISMATCH"
+        );
+        assert_eq!(
+            store.verify(&"c".repeat(64)).unwrap_err(),
+            "PAYLOAD_OBJECT_UNAVAILABLE"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
