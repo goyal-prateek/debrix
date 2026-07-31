@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { KeyRound, Mail } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useState } from "react";
 import { z } from "zod";
 
 import {
@@ -50,6 +50,21 @@ function LoginPage() {
     setEmailStep("request");
     setCode("");
     setError(null);
+  }
+
+  function submitFormOnEnter(event: KeyboardEvent<HTMLFormElement>) {
+    if (
+      event.key !== "Enter" ||
+      event.nativeEvent.isComposing ||
+      !(event.target instanceof HTMLInputElement)
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    if (!submitting) {
+      event.currentTarget.requestSubmit();
+    }
   }
 
   async function submitPassword(event: FormEvent<HTMLFormElement>) {
@@ -131,7 +146,11 @@ function LoginPage() {
       description="Use your administrator account to continue."
     >
       {mode === "password" ? (
-        <form className="stack-form" onSubmit={submitPassword}>
+        <form
+          className="stack-form"
+          onSubmit={submitPassword}
+          onKeyDown={submitFormOnEnter}
+        >
           <EmailField value={email} onChange={setEmail} autoFocus />
           <label>
             <span>Password</span>
@@ -163,7 +182,11 @@ function LoginPage() {
           </button>
         </form>
       ) : emailStep === "request" ? (
-        <form className="stack-form" onSubmit={requestEmailCode}>
+        <form
+          className="stack-form"
+          onSubmit={requestEmailCode}
+          onKeyDown={submitFormOnEnter}
+        >
           <EmailField value={email} onChange={setEmail} autoFocus />
           <p className="auth-helper">
             No password needed. We’ll email a six-digit code and a secure sign-in
@@ -184,7 +207,11 @@ function LoginPage() {
           </button>
         </form>
       ) : (
-        <form className="stack-form" onSubmit={verifyEmailCode}>
+        <form
+          className="stack-form"
+          onSubmit={verifyEmailCode}
+          onKeyDown={submitFormOnEnter}
+        >
           <AuthStatus>
             If this address can sign in, a code and link are on their way to{" "}
             <strong>{email}</strong>.
