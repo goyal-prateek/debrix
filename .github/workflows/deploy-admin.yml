@@ -170,15 +170,6 @@ jobs:
             --cache-control "private,no-store,max-age=0" \
             --content-type "application/json"
 
-      - name: Deploy non-cacheable documents
-        run: |
-          aws s3 sync apps/admin/dist "s3://${S3_BUCKET}/" \
-            --delete \
-            --exclude "assets/*" \
-            --exclude "releases/*" \
-            --cache-control "private,no-store,max-age=0" \
-            --metadata-directive REPLACE
-
       - name: Deploy immutable assets
         run: |
           aws s3 sync apps/admin/dist/assets "s3://${S3_BUCKET}/assets/" \
@@ -186,12 +177,28 @@ jobs:
             --cache-control "public,max-age=31536000,immutable" \
             --metadata-directive REPLACE
 
+      - name: Deploy non-cacheable supporting documents
+        run: |
+          aws s3 sync apps/admin/dist "s3://${S3_BUCKET}/" \
+            --delete \
+            --exclude "index.html" \
+            --exclude "assets/*" \
+            --exclude "releases/*" \
+            --cache-control "private,no-store,max-age=0" \
+            --metadata-directive REPLACE
+
+      - name: Deploy entry document last
+        run: |
+          aws s3 cp apps/admin/dist/index.html "s3://${S3_BUCKET}/index.html" \
+            --cache-control "private,no-store,max-age=0" \
+            --metadata-directive REPLACE
+
       - name: Invalidate CloudFront documents
         run: |
           invalidation_id="$(
             aws cloudfront create-invalidation \
               --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
-              --paths "/index.html" "/robots.txt" "/theme-init.js" \
+              --paths "/index.html" "/favicon.svg" "/robots.txt" "/theme-init.js" \
               --query "Invalidation.Id" \
               --output text
           )"

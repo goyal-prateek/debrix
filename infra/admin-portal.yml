@@ -229,6 +229,7 @@ Resources:
                   - s3:PutObject
                 Resource:
                   - !Sub "${AdminBucket.Arn}/index.html"
+                  - !Sub "${AdminBucket.Arn}/favicon.svg"
                   - !Sub "${AdminBucket.Arn}/robots.txt"
                   - !Sub "${AdminBucket.Arn}/theme-init.js"
                   - !Sub "${AdminBucket.Arn}/assets/*"
