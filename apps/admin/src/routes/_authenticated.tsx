@@ -1,33 +1,27 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   createFileRoute,
-  Link,
   Outlet,
   redirect,
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import {
-  Link2,
-  LogOut,
-  Monitor,
-  Moon,
-  RefreshCw,
-  Sun,
-  UserCog,
-  UsersRound,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { AdminSidebar } from "@/components/admin-sidebar";
 import { AuthGridBackground } from "@/components/auth-grid-background";
 import { adminApi, ApiError } from "@/lib/api";
-import { sessionQueryOptions } from "@/lib/session";
-import { useTheme, type ThemePreference } from "@/theme";
+import {
+  clearAdminSession,
+  getOrFetchAdminSession,
+  sessionQueryOptions,
+} from "@/lib/session";
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async ({ context, location }) => {
     try {
-      const session = await context.queryClient.ensureQueryData(sessionQueryOptions);
+      const session = await getOrFetchAdminSession(context.queryClient);
       return { session };
     } catch (error) {
       if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) {
@@ -56,13 +50,23 @@ function AdminVerificationPending() {
   );
 }
 
-function AuthenticatedError({ error, reset }: { error: Error; reset: () => void }) {
+function AuthenticatedError({
+  error,
+  reset,
+}: {
+  error: Error;
+  reset: () => void;
+}) {
   return (
     <div className="verification-page">
       <div className="error-panel" role="alert">
         <h1>Admin portal unavailable</h1>
         <p>{error.message || "The protected workspace could not be loaded."}</p>
-        <button className="button button-secondary" type="button" onClick={reset}>
+        <button
+          className="button button-secondary"
+          type="button"
+          onClick={reset}
+        >
           <RefreshCw size={16} aria-hidden="true" />
           Try again
         </button>
@@ -76,11 +80,11 @@ function AuthenticatedLayout() {
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { preference, setPreference } = useTheme();
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     const expired = () => {
+      clearAdminSession(queryClient);
       const current = `${window.location.pathname}${window.location.search}`;
       void navigate({
         to: "/login",
@@ -88,9 +92,32 @@ function AuthenticatedLayout() {
         replace: true,
       });
     };
+    const changed = () => {
+      clearAdminSession(queryClient);
+      void queryClient
+        .fetchQuery(sessionQueryOptions)
+        .then(() => router.invalidate())
+        .catch(() => undefined);
+    };
     window.addEventListener("debrix-admin-session-expired", expired);
-    return () => window.removeEventListener("debrix-admin-session-expired", expired);
-  }, [navigate]);
+    window.addEventListener("debrix-admin-session-changed", changed);
+    return () => {
+      window.removeEventListener("debrix-admin-session-expired", expired);
+      window.removeEventListener("debrix-admin-session-changed", changed);
+    };
+  }, [navigate, queryClient, router]);
+
+  useEffect(() => {
+    const expiresIn = Date.parse(session.expiresAt) - Date.now();
+    const expire = () =>
+      window.dispatchEvent(new Event("debrix-admin-session-expired"));
+    if (expiresIn <= 0) {
+      expire();
+      return;
+    }
+    const timeout = window.setTimeout(expire, expiresIn);
+    return () => window.clearTimeout(timeout);
+  }, [session.expiresAt]);
 
   async function logout() {
     setLoggingOut(true);
@@ -108,76 +135,14 @@ function AuthenticatedLayout() {
       <a className="skip-link" href="#admin-main">
         Skip to main content
       </a>
-      <header className="topbar">
-        <Link className="brand-lockup" to="/invitations" aria-label="Debrix Admin home">
-          <span className="brand-wordmark">debrix</span>
-          <span className="environment-label">Admin</span>
-        </Link>
-        <nav className="primary-nav" aria-label="Admin sections">
-          <Link to="/invitations" activeProps={{ "aria-current": "page" }}>
-            <Link2 size={16} aria-hidden="true" />
-            Invitations
-          </Link>
-          <Link to="/waitlist" activeProps={{ "aria-current": "page" }}>
-            <UsersRound size={16} aria-hidden="true" />
-            Waitlist
-          </Link>
-          {session.accessLevel === "OWNER" ? (
-            <Link to="/administrators" activeProps={{ "aria-current": "page" }}>
-              <UserCog size={16} aria-hidden="true" />
-              Administrators
-            </Link>
-          ) : null}
-        </nav>
-        <div className="admin-controls">
-          <ThemeControl preference={preference} onChange={setPreference} />
-          <span className="admin-identity" title={session.email}>
-            {session.email}
-          </span>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Sign out"
-            title="Sign out"
-            disabled={loggingOut}
-            onClick={logout}
-          >
-            <LogOut size={17} aria-hidden="true" />
-          </button>
-        </div>
-      </header>
+      <AdminSidebar
+        session={session}
+        loggingOut={loggingOut}
+        onLogout={logout}
+      />
       <main id="admin-main" className="admin-main" tabIndex={-1}>
         <Outlet />
       </main>
-    </div>
-  );
-}
-
-function ThemeControl({
-  preference,
-  onChange,
-}: {
-  preference: ThemePreference;
-  onChange: (value: ThemePreference) => void;
-}) {
-  const items = [
-    { value: "light" as const, label: "Light theme", icon: Sun },
-    { value: "dark" as const, label: "Dark theme", icon: Moon },
-    { value: "system" as const, label: "Use system theme", icon: Monitor },
-  ];
-  return (
-    <div className="theme-control" aria-label="Color theme">
-      {items.map(({ value, label, icon: Icon }) => (
-        <button
-          key={value}
-          type="button"
-          aria-label={label}
-          aria-pressed={preference === value}
-          onClick={() => onChange(value)}
-        >
-          <Icon size={15} aria-hidden="true" />
-        </button>
-      ))}
     </div>
   );
 }

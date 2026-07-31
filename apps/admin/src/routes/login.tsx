@@ -1,4 +1,10 @@
-import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  createFileRoute,
+  Link,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router";
 import { KeyRound, Mail } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useState } from "react";
 import { z } from "zod";
@@ -17,7 +23,11 @@ import {
   AdminSessionSchema,
   type AdminSession,
 } from "@/lib/contracts";
-import { safeInternalRedirect, sessionIfAvailable } from "@/lib/session";
+import {
+  primeAdminSession,
+  safeInternalRedirect,
+  sessionIfAvailable,
+} from "@/lib/session";
 
 const loginSearchSchema = z.object({
   redirect: z.string().optional().catch(undefined),
@@ -25,8 +35,8 @@ const loginSearchSchema = z.object({
 
 export const Route = createFileRoute("/login")({
   validateSearch: loginSearchSchema,
-  beforeLoad: async ({ search }) => {
-    const session = await sessionIfAvailable();
+  beforeLoad: async ({ context, search }) => {
+    const session = await sessionIfAvailable(context.queryClient);
     if (session) {
       throw redirect({ href: safeInternalRedirect(search.redirect) });
     }
@@ -36,6 +46,7 @@ export const Route = createFileRoute("/login")({
 
 function LoginPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const search = Route.useSearch();
   const [mode, setMode] = useState<"password" | "email">("password");
   const [emailStep, setEmailStep] = useState<"request" | "verify">("request");
@@ -73,7 +84,7 @@ function LoginPage() {
     setSubmitting(true);
     const form = new FormData(event.currentTarget);
     try {
-      await adminApi<AdminSession>("/auth/login", {
+      const session = await adminApi<AdminSession>("/auth/login", {
         method: "POST",
         mutation: true,
         schema: AdminSessionSchema,
@@ -82,6 +93,7 @@ function LoginPage() {
           password: form.get("password"),
         },
       });
+      primeAdminSession(queryClient, session);
       await finishSignIn();
     } catch (caught) {
       setError(messageFor(caught, "Admin sign-in could not be completed."));
@@ -119,12 +131,16 @@ function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await adminApi<AdminSession>("/auth/email-sign-in/verify", {
-        method: "POST",
-        mutation: true,
-        schema: AdminSessionSchema,
-        body: { email, code },
-      });
+      const session = await adminApi<AdminSession>(
+        "/auth/email-sign-in/verify",
+        {
+          method: "POST",
+          mutation: true,
+          schema: AdminSessionSchema,
+          body: { email, code },
+        },
+      );
+      primeAdminSession(queryClient, session);
       await finishSignIn();
     } catch (caught) {
       setError(messageFor(caught, "The email code could not be verified."));
@@ -162,7 +178,11 @@ function LoginPage() {
             />
           </label>
           <AuthError message={error} />
-          <button className="button button-primary" type="submit" disabled={submitting}>
+          <button
+            className="button button-primary"
+            type="submit"
+            disabled={submitting}
+          >
             {submitting ? "Verifying…" : "Sign in"}
           </button>
           <Link className="auth-link" to="/forgot-password">
@@ -189,11 +209,15 @@ function LoginPage() {
         >
           <EmailField value={email} onChange={setEmail} autoFocus />
           <p className="auth-helper">
-            No password needed. We’ll email a six-digit code and a secure sign-in
-            link.
+            No password needed. We’ll email a six-digit code and a secure
+            sign-in link.
           </p>
           <AuthError message={error} />
-          <button className="button button-primary" type="submit" disabled={submitting}>
+          <button
+            className="button button-primary"
+            type="submit"
+            disabled={submitting}
+          >
             {submitting ? "Sending…" : "Send me a sign-in code"}
           </button>
           <button
@@ -261,7 +285,8 @@ function LoginPage() {
         </form>
       )}
       <p className="login-footnote">
-        Access is restricted to accounts with the <code>debrix-admin</code> role.
+        Access is restricted to accounts with the <code>debrix-admin</code>{" "}
+        role.
       </p>
     </AuthPanel>
   );
