@@ -202,3 +202,46 @@ retryable degradation while unrelated non-Mongo routes remain available.
 Restore the configured Mongo replica set and restart the backend; do not
 recreate sessions, invitations, accounts, or release metadata manually.
 Supabase identities and S3 artifacts are outside a Gate-state reset.
+
+## Gate retention operations
+
+Mongo TTL cleanup is asynchronous. The backend always checks functional
+expiry before authorizing a session, proof, recovery, invitation, probe, or
+handoff; the presence of an expired document never extends access.
+
+| Data | Retention |
+| --- | --- |
+| Provider proofs, admin recovery capabilities, invitation browser sessions, desktop probes, and both handoff types | Functional expiry |
+| Installer recoveries | Later of code or recovery-session expiry |
+| Desktop sessions and refresh history | Refresh-session expiry plus 30 days |
+| Admin sessions | Eight-hour expiry plus 30 days |
+| Idempotency records | 7 days |
+| Login and invitation-rate events | 90 days; full IP removed after 30 days |
+| Admin authentication events | 180 days; full IP removed after 30 days |
+| Invitation links and claims | Invitation expiry plus 180 days |
+| Sanitized Gate audits | 365 days |
+| Accounts, installations, releases, channels, and remote configurations | No automatic deletion |
+| Admin principals and principal events | Retained indefinitely |
+
+At backend startup, verify that every expected TTL index uses
+`expireAfterSeconds: 0`. The backend idempotently backfills missing
+`delete_at` values from existing BSON dates, logs malformed source timestamps
+without modifying those documents, runs privacy scrubbing immediately, and
+repeats maintenance every 24 hours. A maintenance failure is retried and must
+not disable unrelated routes.
+
+Before a retention deployment, record production collection counts,
+`storageSize`, `totalIndexSize`, and index names without exporting document
+contents. After deployment, confirm active admin/desktop sessions and active
+invitations remain usable, then verify an expired test capability is rejected
+immediately and disappears after the TTL monitor runs. Restart the backend and
+repeat health, bootstrap, owner sign-in, session-persistence, publisher, and
+invitation create/revoke acceptance. Investigate any nonzero malformed
+backfill count; never repair or delete those records blindly.
+
+Keep the `gate_*` prefix. Mongo has a flat collection namespace, so the prefix
+is the Gate domain boundary and avoids future collisions with generic names
+such as `sessions`, `accounts`, and `audits`. Do not consolidate collections or
+split Gate into another database solely to reduce collection count: neither
+changes storage cost on the current cluster, while both add index, backup,
+access-control, and transaction complexity.
