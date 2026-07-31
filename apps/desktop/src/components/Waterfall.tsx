@@ -1,8 +1,9 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDurationNs, spanBarPercents } from "../lib/time";
 import { buildWaterfallTree, flattenWaterfall } from "../lib/tree";
 import { STATUS_ERROR, type SpanRow } from "../lib/types";
+import { virtualRowWindow } from "../lib/virtualRows";
 
 type Props = {
   spans: SpanRow[];
@@ -12,6 +13,10 @@ type Props = {
   hasSelectedTrace?: boolean;
   mode?: "live" | "recorded";
 };
+
+const WATERFALL_ROW_HEIGHT = 36;
+const WATERFALL_VIRTUALIZE_AFTER = 200;
+const WATERFALL_OVERSCAN = 12;
 
 function kindClass(kind: string | null | undefined): string {
   switch (kind) {
@@ -38,10 +43,51 @@ export function Waterfall({
   const [collapsedSpanIds, setCollapsedSpanIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(480);
   const roots = useMemo(() => buildWaterfallTree(spans), [spans]);
   const rows = useMemo(() => {
     return flattenWaterfall(roots, collapsedSpanIds);
   }, [collapsedSpanIds, roots]);
+  const virtualized = rows.length > WATERFALL_VIRTUALIZE_AFTER;
+  const rowWindow = useMemo(
+    () =>
+      virtualized
+        ? virtualRowWindow({
+            total: rows.length,
+            scrollTop,
+            viewportHeight,
+            rowHeight: WATERFALL_ROW_HEIGHT,
+            overscan: WATERFALL_OVERSCAN,
+          })
+        : {
+            start: 0,
+            end: rows.length,
+            topSpacer: 0,
+            bottomSpacer: 0,
+          },
+    [rows.length, scrollTop, viewportHeight, virtualized],
+  );
+  const selectedRowIndex = useMemo(
+    () =>
+      selectedSpanId
+        ? rows.findIndex(({ span }) => span.spanId === selectedSpanId)
+        : -1,
+    [rows, selectedSpanId],
+  );
+  const selectedRowIsVisible =
+    selectedRowIndex >= rowWindow.start && selectedRowIndex < rowWindow.end;
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const update = () => setViewportHeight(list.clientHeight || 480);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
 
   const toggleCollapsed = (spanId: string) => {
     setCollapsedSpanIds((current) => {
@@ -49,6 +95,23 @@ export function Waterfall({
       if (next.has(spanId)) next.delete(spanId);
       else next.add(spanId);
       return next;
+    });
+  };
+
+  const focusRow = (index: number) => {
+    const target = rows[Math.max(0, Math.min(rows.length - 1, index))];
+    if (!target) return;
+    onSelectSpan(target.span.spanId);
+    if (virtualized && listRef.current) {
+      listRef.current.scrollTop = index * WATERFALL_ROW_HEIGHT;
+      setScrollTop(listRef.current.scrollTop);
+    }
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document
+          .getElementById(`waterfall-span-${target.span.spanId}`)
+          ?.focus();
+      });
     });
   };
 
@@ -87,8 +150,23 @@ export function Waterfall({
         <span>Timeline</span>
         <span className="text-right">Dur</span>
       </div>
-      <ul className="min-h-0 flex-1 overflow-auto">
-        {rows.map(({ span, depth, children }) => {
+      <ul
+        aria-label={`Trace waterfall, ${rows.length} spans`}
+        className="min-h-0 flex-1 overflow-auto"
+        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        ref={listRef}
+      >
+        {rowWindow.topSpacer > 0 ? (
+          <li
+            aria-hidden
+            role="presentation"
+            style={{ height: rowWindow.topSpacer }}
+          />
+        ) : null}
+        {rows
+          .slice(rowWindow.start, rowWindow.end)
+          .map(({ span, depth, children }, visibleIndex) => {
+          const rowIndex = rowWindow.start + visibleIndex;
           const selected = span.spanId === selectedSpanId;
           const errored = span.statusCode === STATUS_ERROR;
           const canCollapse =
@@ -106,7 +184,13 @@ export function Waterfall({
             span.endTimeUnixNano === 0;
 
           return (
-            <li key={span.spanId} className="relative">
+            <li
+              aria-posinset={rowIndex + 1}
+              aria-setsize={rows.length}
+              data-waterfall-row
+              key={span.spanId}
+              className="relative min-h-9"
+            >
               {canCollapse ? (
                 <button
                   type="button"
@@ -124,9 +208,32 @@ export function Waterfall({
                 </button>
               ) : null}
               <button
+                aria-label={`${span.name}, span ${rowIndex + 1} of ${rows.length}`}
                 type="button"
                 onClick={() => onSelectSpan(span.spanId)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    focusRow(rowIndex + 1);
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    focusRow(rowIndex - 1);
+                  } else if (event.key === "Home") {
+                    event.preventDefault();
+                    focusRow(0);
+                  } else if (event.key === "End") {
+                    event.preventDefault();
+                    focusRow(rows.length - 1);
+                  }
+                }}
                 aria-current={selected ? "true" : undefined}
+                id={`waterfall-span-${span.spanId}`}
+                tabIndex={
+                  selected ||
+                  (!selectedRowIsVisible && rowIndex === rowWindow.start)
+                    ? 0
+                    : -1
+                }
                 className={
                   selected
                     ? "grid w-full grid-cols-[minmax(220px,1fr)_minmax(160px,1.2fr)_72px] items-center gap-2 border-l-2 border-ring bg-accent/15 px-3 py-1.5 text-left transition-colors duration-150"
@@ -194,6 +301,13 @@ export function Waterfall({
             </li>
           );
         })}
+        {rowWindow.bottomSpacer > 0 ? (
+          <li
+            aria-hidden
+            role="presentation"
+            style={{ height: rowWindow.bottomSpacer }}
+          />
+        ) : null}
       </ul>
     </div>
   );

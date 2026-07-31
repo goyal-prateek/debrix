@@ -43,6 +43,12 @@ const pages = [
     title: 'Early Access to the Debrix AI Agent Debugger | Debrix',
     canonical: `${siteUrl}/early-access`,
   },
+  {
+    route: '/privacy',
+    file: 'privacy/index.html',
+    title: 'Privacy | Debrix',
+    canonical: `${siteUrl}/privacy`,
+  },
 ]
 
 function assert(condition, message) {

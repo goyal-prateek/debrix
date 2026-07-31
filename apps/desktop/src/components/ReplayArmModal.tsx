@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import type {
   FailureReproductionPreviewEntry,
@@ -66,31 +67,43 @@ export function ReplayArmModal({
   const somePinned = pinnedIds.length > 0 && !allPinned;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4">
-      <div
-        className="w-full max-w-md rounded-lg border border-border-strong bg-bg shadow-xl"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="replay-arm-title"
-      >
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 id="replay-arm-title" className="text-sm font-medium text-fg">
-            {title}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded px-2 py-1 text-sm text-muted-foreground hover:bg-surface-hover hover:text-fg"
-            aria-label="Close"
-          >
-            ×
-          </button>
-        </div>
+    <Dialog.Root
+      open
+      onOpenChange={(next) => {
+        if (!next && !loading) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-overlay" />
+        <Dialog.Content
+          className="fixed left-1/2 top-1/2 z-[51] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border-strong bg-bg shadow-xl outline-none"
+          onEscapeKeyDown={(event) => {
+            if (loading) event.preventDefault();
+          }}
+          onPointerDownOutside={(event) => {
+            if (loading) event.preventDefault();
+          }}
+        >
+          <div className="flex items-center justify-between border-b border-border px-4 py-3">
+            <Dialog.Title className="text-sm font-medium text-fg">
+              {title}
+            </Dialog.Title>
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                disabled={loading}
+                className="rounded px-2 py-1 text-sm text-muted-foreground hover:bg-surface-hover hover:text-fg disabled:opacity-50"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </Dialog.Close>
+          </div>
 
-        <div className="space-y-3 px-4 py-3">
-          <p className="text-xs text-muted-foreground">
-            {description}
-          </p>
+          <div className="space-y-3 px-4 py-3">
+            <Dialog.Description className="text-xs text-muted-foreground">
+              {description}
+            </Dialog.Description>
 
           <fieldset className="space-y-2">
             <legend className="text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -203,35 +216,38 @@ export function ReplayArmModal({
               )}
             </div>
           ) : null}
-        </div>
+          </div>
 
-        <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded border border-border px-3 py-1.5 text-[11px] text-muted-foreground hover:border-border-hover hover:text-fg"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={
-              loading ||
-              (mode === "with_llm" &&
-                (llmEntries.length === 0 || pinnedIds.length === 0))
-            }
-            onClick={() =>
-              onConfirm(
-                mode,
-                mode === "with_llm" ? pinnedIds : null,
-              )
-            }
-            className="cursor-pointer rounded border border-ring/40 bg-accent/15 px-3 py-1.5 text-[11px] text-fg hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                disabled={loading}
+                className="cursor-pointer rounded border border-border px-3 py-1.5 text-[11px] text-muted-foreground hover:border-border-hover hover:text-fg disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </Dialog.Close>
+            <button
+              type="button"
+              disabled={
+                loading ||
+                (mode === "with_llm" &&
+                  (llmEntries.length === 0 || pinnedIds.length === 0))
+              }
+              onClick={() =>
+                onConfirm(
+                  mode,
+                  mode === "with_llm" ? pinnedIds : null,
+                )
+              }
+              className="cursor-pointer rounded border border-ring/40 bg-accent/15 px-3 py-1.5 text-[11px] text-fg hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {confirmLabel}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

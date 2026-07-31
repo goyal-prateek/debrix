@@ -1,0 +1,333 @@
+---
+import '@/styles/global.css'
+---
+
+<!doctype html>
+<html lang="en" data-theme="debrix" data-color-scheme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src https://api.debrix.io; font-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+    />
+    <title>Your private Debrix invitation</title>
+    <meta
+      name="description"
+      content="Install Debrix and verify the email address for your private invitation."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body class="min-h-dvh bg-background text-foreground">
+    <a
+      href="#invitation-main"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
+    >
+      Skip to invitation
+    </a>
+    <header class="border-b border-border">
+      <div class="mx-auto flex min-h-16 max-w-4xl items-center px-5 sm:px-8">
+        <a class="inline-flex min-h-11 items-center font-display text-xl font-semibold tracking-tight" href="/" aria-label="Debrix home">
+          Debrix
+        </a>
+        <span class="ml-auto font-mono text-xs tracking-wide text-muted-foreground uppercase">
+          Private invitation
+        </span>
+      </div>
+    </header>
+
+    <main id="invitation-main" class="mx-auto w-full max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
+      <div class="max-w-2xl">
+        <p class="font-mono text-xs tracking-wide text-verify uppercase">Invite-only access</p>
+        <h1 class="mt-3 font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+          Install Debrix, then verify your email.
+        </h1>
+        <p class="mt-4 leading-relaxed text-muted-foreground">
+          This private link creates one Debrix account. Downloading or opening
+          the app does not use the invitation; it is claimed only after email
+          verification succeeds.
+        </p>
+      </div>
+
+      <ol
+        class="mt-9 grid gap-3 sm:grid-cols-2"
+        aria-label="Invitation progress"
+        id="invite-progress"
+      >
+        <li
+          class="rounded-md border border-verify bg-verify/10 px-4 py-3"
+          data-progress-step="install"
+          aria-current="step"
+        >
+          <span class="block font-mono text-xs text-verify uppercase">Step 1</span>
+          <span class="mt-1 block text-sm font-medium">Install and open Debrix</span>
+        </li>
+        <li
+          class="rounded-md border border-border px-4 py-3 text-muted-foreground"
+          data-progress-step="verify"
+        >
+          <span class="block font-mono text-xs uppercase">Step 2</span>
+          <span class="mt-1 block text-sm font-medium">Verify your email</span>
+        </li>
+      </ol>
+
+      <p
+        id="invite-status"
+        class="mt-6 rounded-md border border-border bg-muted/30 px-4 py-3 text-sm"
+        role="status"
+        aria-live="polite"
+      >
+        Checking your invitation…
+      </p>
+
+      <section
+        id="invalid-invitation"
+        class="mt-6 rounded-md border border-border p-5 sm:p-6"
+        hidden
+        tabindex="-1"
+      >
+        <p class="font-mono text-xs tracking-wide text-destructive uppercase">
+          Invitation unavailable
+        </p>
+        <h2 id="invalid-title" class="mt-2 font-display text-2xl font-semibold">
+          This isn't a valid invite.
+        </h2>
+        <p id="invalid-copy" class="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Check that you opened the complete private invitation link. If you
+          still cannot continue, ask the person who invited you for a new link.
+        </p>
+        <div class="mt-5 flex flex-wrap gap-3">
+          <a
+            class="inline-flex min-h-11 items-center rounded-md border border-border px-4 text-sm font-medium hover:bg-muted"
+            href="/"
+          >
+            Return to Debrix
+          </a>
+          <a
+            class="inline-flex min-h-11 items-center px-2 text-sm font-medium underline underline-offset-4"
+            href="mailto:gprateek015@gmail.com"
+          >
+            Contact support
+          </a>
+          <a
+            id="installer-recovery-link"
+            class="inline-flex min-h-11 items-center px-2 text-sm font-medium underline underline-offset-4"
+            href="/recover"
+            hidden
+          >
+            Recover an existing account
+          </a>
+          <button
+            id="retry-invitation-button"
+            class="inline-flex min-h-11 items-center rounded-md border border-border px-4 text-sm font-medium hover:bg-muted"
+            type="button"
+            hidden
+          >
+            Retry invitation check
+          </button>
+        </div>
+      </section>
+
+      <section
+        id="install-step"
+        class="mt-6 rounded-md border border-border p-5 sm:p-6"
+        hidden
+        aria-labelledby="install-title"
+      >
+        <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">Step 1 of 2</p>
+        <h2 id="install-title" class="mt-2 font-display text-2xl font-semibold">
+          Install the private macOS build
+        </h2>
+        <div
+          id="release-metadata"
+          class="mt-5 grid gap-3 rounded-md bg-muted/30 p-4 text-sm sm:grid-cols-2"
+        >
+          <p><span class="text-muted-foreground">Version</span><br /><strong id="release-version">—</strong></p>
+          <p><span class="text-muted-foreground">Download size</span><br /><strong id="release-size">—</strong></p>
+          <p class="sm:col-span-2 break-all">
+            <span class="text-muted-foreground">SHA-256</span><br />
+            <code id="release-sha" class="text-xs">—</code>
+            <button
+              id="copy-checksum-button"
+              class="mt-2 inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              disabled
+            >
+              Copy checksum
+            </button>
+          </p>
+          <p class="sm:col-span-2">
+            <span class="text-muted-foreground">macOS signing</span><br />
+            <strong id="release-signing">—</strong>
+          </p>
+        </div>
+        <p id="install-guidance" class="mt-4 text-sm leading-relaxed text-muted-foreground"></p>
+        <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <button
+            id="download-button"
+            class="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+          >
+            Download Debrix for Apple Silicon
+          </button>
+          <button
+            id="open-button"
+            class="inline-flex min-h-11 items-center justify-center rounded-md border border-border px-5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+          >
+            I installed Debrix — open app
+          </button>
+        </div>
+        <div id="probe-panel" class="mt-5 rounded-md border border-border p-4" hidden>
+          <p id="probe-message" class="text-sm leading-relaxed">
+            Waiting for Debrix to confirm it opened…
+          </p>
+          <button
+            id="manual-continue"
+            class="mt-3 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            type="button"
+          >
+            Continue without automatic detection
+          </button>
+        </div>
+      </section>
+
+      <section
+        id="verify-step"
+        class="mt-6 rounded-md border border-border p-5 sm:p-6"
+        hidden
+        aria-labelledby="verify-title"
+      >
+        <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">Step 2 of 2</p>
+        <h2 id="verify-title" class="mt-2 font-display text-2xl font-semibold">
+          Verify your email
+        </h2>
+        <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Use the address you want attached to this Debrix account. We will send
+          one six-digit code that expires after ten minutes.
+        </p>
+
+        <form id="email-form" class="mt-6" novalidate>
+          <label for="invite-email" class="block text-sm font-medium">Email address</label>
+          <input
+            id="invite-email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            inputmode="email"
+            required
+            maxlength="320"
+            class="mt-2 min-h-11 w-full rounded-md border border-border bg-background px-3 text-base focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
+          />
+          <button
+            id="send-code-button"
+            class="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+            type="submit"
+          >
+            Send verification code
+          </button>
+        </form>
+
+        <form id="code-form" class="mt-6" hidden novalidate>
+          <p class="text-sm text-muted-foreground">
+            Code sent to <strong id="reserved-email" class="text-foreground"></strong>.
+          </p>
+          <label for="invite-code" class="mt-4 block text-sm font-medium">
+            Six-digit verification code
+          </label>
+          <input
+            id="invite-code"
+            name="code"
+            type="text"
+            autocomplete="one-time-code"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            minlength="6"
+            maxlength="6"
+            required
+            class="mt-2 min-h-12 w-full rounded-md border border-border bg-background px-3 font-mono text-xl tracking-[0.28em] focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30 sm:max-w-xs"
+          />
+          <div class="mt-4 flex flex-wrap gap-3">
+            <button
+              id="verify-code-button"
+              class="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              type="submit"
+            >
+              Verify and open Debrix
+            </button>
+            <button
+              id="resend-code-button"
+              class="inline-flex min-h-11 items-center justify-center rounded-md border border-border px-4 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+            >
+              Send another code
+            </button>
+            <button
+              id="change-email-button"
+              class="inline-flex min-h-11 items-center px-2 text-sm font-medium underline underline-offset-4"
+              type="button"
+            >
+              Change email
+            </button>
+          </div>
+          <p id="correction-copy" class="mt-3 text-xs text-muted-foreground"></p>
+          <a
+            id="existing-account-recovery-link"
+            class="mt-3 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            href="/recover"
+            hidden
+          >
+            Recover your existing account
+          </a>
+        </form>
+      </section>
+
+      <section
+        id="success-step"
+        class="mt-6 rounded-md border border-verify bg-verify/10 p-5 sm:p-6"
+        hidden
+        tabindex="-1"
+      >
+        <p class="font-mono text-xs tracking-wide text-verify uppercase">Invitation claimed</p>
+        <h2 class="mt-2 font-display text-2xl font-semibold">Debrix is opening signed in.</h2>
+        <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+          The handoff works once and expires in two minutes. If macOS did not
+          open Debrix, copy this one-time code and paste it into the private
+          handoff field on Debrix's sign-in screen.
+        </p>
+        <code
+          id="handoff-code"
+          class="mt-4 block break-all rounded-md border border-border bg-background p-3 text-xs"
+        ></code>
+        <div class="mt-5 flex flex-wrap gap-3">
+          <button
+            id="retry-handoff-button"
+            class="inline-flex min-h-11 items-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground"
+            type="button"
+          >
+            Open Debrix
+          </button>
+          <button
+            id="copy-handoff-button"
+            class="inline-flex min-h-11 items-center rounded-md border border-border px-5 text-sm font-medium hover:bg-muted"
+            type="button"
+          >
+            Copy handoff code
+          </button>
+        </div>
+      </section>
+
+      <p class="mt-8 text-xs leading-relaxed text-muted-foreground">
+        This page does not load analytics, crash reporting, session replay, or
+        third-party scripts. The invitation secret is removed from the address
+        bar before any network request.
+      </p>
+    </main>
+
+    <script>
+      import '@/lib/invitation-flow'
+    </script>
+  </body>
+</html>

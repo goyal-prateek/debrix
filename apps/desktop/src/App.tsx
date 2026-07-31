@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { ArrowLeft } from "lucide-react";
 import { PanelResizeHandle } from "./components/PanelResizeHandle";
 import {
@@ -17,8 +16,14 @@ import { Waterfall } from "./components/Waterfall";
 import { SpanDetail } from "./components/SpanDetail";
 import { AppSidebar } from "./components/AppSidebar";
 import { AppearancePanel } from "./components/AppearancePanel";
+import {
+  AnalyticsConsentPrompt,
+  CrashConsentPrompt,
+} from "./components/AnalyticsConsentPrompt";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { MemoryPanel } from "./components/MemoryPanel";
+import { PrivacyPanel } from "./components/PrivacyPanel";
+import { SupportCenter } from "./components/SupportCenter";
 import { IdeConnectionPanel } from "./components/IdeConnectionPanel";
 import { PromoteFailureDialog } from "./components/PromoteFailureDialog";
 import { FailureInbox } from "./components/FailureInbox";
@@ -38,6 +43,7 @@ import {
 } from "./app/router";
 import { viewForShortcutKey } from "./app/shortcuts";
 import { parseDebrixDeepLink } from "./lib/deepLink";
+import { captureProductEvent } from "./lib/productAnalytics";
 import {
   coerceFailureServiceError,
   failureActionState,
@@ -132,6 +138,29 @@ function boundedViewWindow(range: RelativeTimeRange): {
 function App() {
   const { route, navigate } = useHashRoute();
   const view = routeToView(route);
+  const routeFocusKey = JSON.stringify(route);
+  const previousRouteFocusKey = useRef(routeFocusKey);
+  useEffect(() => {
+    if (previousRouteFocusKey.current === routeFocusKey) return;
+    previousRouteFocusKey.current = routeFocusKey;
+    const frame = requestAnimationFrame(() => {
+      focusWorkspaceHeading(document);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [routeFocusKey]);
+  const lastOpenedFailureForAnalytics = useRef<string | null>(null);
+  useEffect(() => {
+    const failureId =
+      route.section === "failures" ? (route.failureId ?? null) : null;
+    if (!failureId || failureId === lastOpenedFailureForAnalytics.current) {
+      return;
+    }
+    lastOpenedFailureForAnalytics.current = failureId;
+    void captureProductEvent({
+      event: "FAILURE_OPENED",
+      route: "FAILURES",
+    }).catch(() => undefined);
+  }, [route]);
   const [traceReturnRoute, setTraceReturnRoute] =
     useState<AppRoute | null>(null);
   const failureLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null);
@@ -795,14 +824,14 @@ function App() {
     };
 
     let unlisten: (() => void) | undefined;
-    void getCurrent()
+    void invoke<string[]>("take_safe_deep_links")
       .then((urls) => {
         if (urls?.length) applyUrls(urls);
       })
       .catch(() => undefined);
 
-    void onOpenUrl((urls) => {
-      applyUrls(urls);
+    void listen<string>("safe-deep-link", (event) => {
+      applyUrls([event.payload]);
     })
       .then((fn) => {
         unlisten = fn;
@@ -1089,6 +1118,18 @@ function App() {
                   title: "Appearance",
                   description: "Theme and color-scheme preferences.",
                 }
+              : view === "privacy"
+                ? {
+                    title: "Privacy",
+                    description:
+                      "Consent and anonymous telemetry controls.",
+                  }
+                : view === "support"
+                  ? {
+                      title: "Diagnostics & Support",
+                      description:
+                        "Sanitized health, recovery, release, and support actions.",
+                    }
               : {
                   title: "Data & Capture",
                   description: "Local payload storage and retention controls.",
@@ -1272,6 +1313,9 @@ function App() {
           </div>
         </header>
 
+        <AnalyticsConsentPrompt onReview={() => setView("privacy")} />
+        <CrashConsentPrompt onReview={() => setView("privacy")} />
+
         {ports?.otlp.busy || ports?.mcp.busy ? (
           <div className="flex flex-wrap items-center gap-3 border-b border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger-fg">
             <span className="min-w-0 flex-1">
@@ -1369,6 +1413,14 @@ function App() {
             activeReplay={replaySession}
             onReplayStateChanged={refreshReplaySession}
           />
+        ) : view === "support" ? (
+          <section
+            id="panel-support"
+            aria-label="Diagnostics and support"
+            className="min-h-0 flex-1"
+          >
+            <SupportCenter />
+          </section>
         ) : view === "appearance" ? (
           <section
             id="panel-appearance"
@@ -1376,6 +1428,14 @@ function App() {
             className="min-h-0 flex-1"
           >
             <AppearancePanel />
+          </section>
+        ) : view === "privacy" ? (
+          <section
+            id="panel-privacy"
+            aria-label="Privacy settings"
+            className="min-h-0 flex-1"
+          >
+            <PrivacyPanel />
           </section>
         ) : view === "memory" ? (
           <div

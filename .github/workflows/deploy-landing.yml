@@ -80,6 +80,9 @@ jobs:
       - name: Build landing page
         run: pnpm --filter debrix-landing build
 
+      - name: Check private invitation contract
+        run: pnpm --filter debrix-landing check:invite
+
       - name: Check generated SEO contracts
         run: pnpm --filter debrix-landing check:seo
 
@@ -121,6 +124,19 @@ jobs:
           aws s3 sync apps/landing/dist/_astro "s3://${S3_BUCKET}/_astro/" \
             --delete \
             --cache-control "public,max-age=31536000,immutable"
+
+      - name: Enforce private invitation document caching
+        run: |
+          aws s3 cp apps/landing/dist/invite/index.html \
+            "s3://${S3_BUCKET}/invite/index.html" \
+            --cache-control "private,no-store,max-age=0" \
+            --content-type "text/html; charset=utf-8" \
+            --metadata-directive REPLACE
+          aws s3 cp apps/landing/dist/recover/index.html \
+            "s3://${S3_BUCKET}/recover/index.html" \
+            --cache-control "private,no-store,max-age=0" \
+            --content-type "text/html; charset=utf-8" \
+            --metadata-directive REPLACE
 
       - name: Invalidate CloudFront
         run: |

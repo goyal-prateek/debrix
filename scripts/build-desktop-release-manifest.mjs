@@ -14,6 +14,8 @@ const requiredEnvironment = [
   "DEBRIX_DMG_PATH",
   "DEBRIX_UPDATER_PATH",
   "DEBRIX_SIGNATURE_PATH",
+  "DEBRIX_SOURCE_ACCEPTANCE_PATH",
+  "DEBRIX_ARTIFACT_ACCEPTANCE_PATH",
 ];
 
 for (const name of requiredEnvironment) {
@@ -53,6 +55,22 @@ function copyArtifact(sourcePath) {
 const dmg = copyArtifact(process.env.DEBRIX_DMG_PATH);
 const updater = copyArtifact(process.env.DEBRIX_UPDATER_PATH);
 const signatureFile = copyArtifact(process.env.DEBRIX_SIGNATURE_PATH);
+const guide = copyArtifact(path.join(root, "docs/private-cohort-guide.md"));
+const operations = copyArtifact(
+  path.join(root, "docs/private-cohort-operations.md"),
+);
+const acceptanceChecklist = copyArtifact(
+  path.join(root, "docs/private-cohort-acceptance.md"),
+);
+const knownLimitations = copyArtifact(
+  path.join(root, "docs/private-cohort-known-limitations.md"),
+);
+const sourceAcceptance = copyArtifact(
+  process.env.DEBRIX_SOURCE_ACCEPTANCE_PATH,
+);
+const artifactAcceptance = copyArtifact(
+  process.env.DEBRIX_ARTIFACT_ACCEPTANCE_PATH,
+);
 const updaterSignature = fs
   .readFileSync(process.env.DEBRIX_SIGNATURE_PATH, "utf8")
   .trim();
@@ -79,17 +97,31 @@ const manifest = {
       ...signatureFile,
       objectKey: `${prefix}/${signatureFile.fileName}`,
     },
+    privateCohortGuide: {
+      ...guide,
+      objectKey: `${prefix}/${guide.fileName}`,
+    },
+    privateCohortOperations: {
+      ...operations,
+      objectKey: `${prefix}/${operations.fileName}`,
+    },
+    privateCohortAcceptance: {
+      ...acceptanceChecklist,
+      objectKey: `${prefix}/${acceptanceChecklist.fileName}`,
+    },
+    privateCohortKnownLimitations: {
+      ...knownLimitations,
+      objectKey: `${prefix}/${knownLimitations.fileName}`,
+    },
+    sourceAcceptance: {
+      ...sourceAcceptance,
+      objectKey: `${prefix}/${sourceAcceptance.fileName}`,
+    },
+    artifactAcceptance: {
+      ...artifactAcceptance,
+      objectKey: `${prefix}/${artifactAcceptance.fileName}`,
+    },
   },
-};
-const manifestPath = path.join(outputDirectory, "manifest.json");
-fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, {
-  mode: 0o600,
-});
-manifest.artifacts.manifest = {
-  fileName: "manifest.json",
-  bytes: fs.statSync(manifestPath).size,
-  sha256: sha256(manifestPath),
-  objectKey: `${prefix}/manifest.json`,
 };
 
 const releaseRequest = {
@@ -100,12 +132,27 @@ const releaseRequest = {
   signingMode: process.env.DEBRIX_SIGNING_MODE,
   artifactObjectKey: manifest.artifacts.updater.objectKey,
   sha256: manifest.artifacts.updater.sha256,
+  dmgObjectKey: manifest.artifacts.dmg.objectKey,
+  dmgSha256: manifest.artifacts.dmg.sha256,
+  dmgSizeBytes: manifest.artifacts.dmg.bytes,
   updaterSignature,
   notes: `Built from ${process.env.DEBRIX_RELEASE_TAG} at ${process.env.DEBRIX_COMMIT_SHA}.`,
 };
+const releaseRequestPath = path.join(outputDirectory, "release-request.json");
 fs.writeFileSync(
-  path.join(outputDirectory, "release-request.json"),
+  releaseRequestPath,
   `${JSON.stringify(releaseRequest, null, 2)}\n`,
   { mode: 0o600 },
 );
+manifest.artifacts.releaseRequest = {
+  fileName: "release-request.json",
+  bytes: fs.statSync(releaseRequestPath).size,
+  sha256: sha256(releaseRequestPath),
+  objectKey: `${prefix}/release-request.json`,
+};
+
+const manifestPath = path.join(outputDirectory, "manifest.json");
+fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, {
+  mode: 0o600,
+});
 console.log(`Desktop release manifest created for ${process.env.DEBRIX_RELEASE_TAG}`);

@@ -54,6 +54,15 @@ describe("hash routing", () => {
       failureId: "failure_01arz3ndektsv4rrffq69g5fav",
       failureView: "verification",
     });
+    expect(
+      parseHashRoute(
+        "#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=audit",
+      ),
+    ).toEqual({
+      section: "failures",
+      failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+      failureView: "audit",
+    });
     expect(parseHashRoute("#/traces/AABBCCDD00112233")).toEqual({
       section: "traces",
       traceId: "aabbccdd00112233",
@@ -79,6 +88,14 @@ describe("hash routing", () => {
     expect(parseHashRoute("#/settings/data")).toEqual({
       section: "settings",
       page: "data",
+    });
+    expect(parseHashRoute("#/settings/privacy")).toEqual({
+      section: "settings",
+      page: "privacy",
+    });
+    expect(parseHashRoute("#/settings/support")).toEqual({
+      section: "settings",
+      page: "support",
     });
   });
 
@@ -129,6 +146,13 @@ describe("hash routing", () => {
       routeToHash({
         section: "failures",
         failureId: "failure_01arz3ndektsv4rrffq69g5fav",
+        failureView: "audit",
+      }),
+    ).toBe("#/failures/failure_01arz3ndektsv4rrffq69g5fav?view=audit");
+    expect(
+      routeToHash({
+        section: "failures",
+        failureId: "failure_01arz3ndektsv4rrffq69g5fav",
         failureView: "experiments",
         experimentSection: "branches",
         branchId: "branch_01arz3ndektsv4rrffq69g5fav",
@@ -161,6 +185,8 @@ describe("hash routing", () => {
     expect(routeToView(routeForView("ide"))).toBe("ide");
     expect(routeToView(routeForView("appearance"))).toBe("appearance");
     expect(routeToView(routeForView("memory"))).toBe("memory");
+    expect(routeToView(routeForView("privacy"))).toBe("privacy");
+    expect(routeToView(routeForView("support"))).toBe("support");
     expect(
       routeToView({
         section: "failures",

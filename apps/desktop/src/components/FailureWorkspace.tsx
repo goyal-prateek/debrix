@@ -8,7 +8,14 @@ import {
   PanelRightOpen,
   RotateCcw,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import {
   canonicalFailureSpanId,
   failureEvidenceTiming,
@@ -16,7 +23,9 @@ import {
   failureEvidenceToSpanRows,
   failureWorkspaceLayout,
 } from "../lib/failureEvidence";
+import { evidenceStatePresentation } from "../lib/failureStatePresentation";
 import { formatClockNs, formatDurationNs } from "../lib/time";
+import { nextTabForKey } from "../lib/keyboardTabs";
 import type {
   FailureDetail,
   FailureId,
@@ -29,7 +38,9 @@ import type {
   FailureWorkspaceView,
 } from "../app/router";
 import { useElementWidth } from "../lib/useElementWidth";
+import { FailureAudit } from "./FailureAudit";
 import { FailureExperiments } from "./FailureExperiments";
+import { FailureStateSummary } from "./FailureStateSummary";
 import { FailureVerification } from "./FailureVerification";
 import { InvestigationDrawer } from "./InvestigationDrawer";
 import { InspectorDrawer } from "./InspectorDrawer";
@@ -57,6 +68,80 @@ type Props = {
   onOpenFailure: (failureId: FailureId) => void;
   registerBeforeLeave: (guard: (() => Promise<boolean>) | null) => void;
 };
+
+const FAILURE_WORKSPACE_TABS = [
+  "evidence",
+  "experiments",
+  "verification",
+  "audit",
+] as const satisfies readonly FailureWorkspaceView[];
+
+type FailureWorkspaceTabsProps = {
+  view: FailureWorkspaceView;
+  onActivate: (
+    view: FailureWorkspaceView,
+    focusTab?: boolean,
+    resetExperimentSection?: boolean,
+  ) => void;
+};
+
+function failureTabId(view: FailureWorkspaceView): string {
+  return `failure-tab-${view}`;
+}
+
+function failurePanelId(view: FailureWorkspaceView): string {
+  return `failure-panel-${view}`;
+}
+
+export function FailureWorkspaceTabs({
+  view,
+  onActivate,
+}: FailureWorkspaceTabsProps) {
+  const handleKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    current: FailureWorkspaceView,
+  ) => {
+    const next = nextTabForKey(FAILURE_WORKSPACE_TABS, current, event.key);
+    if (!next) return;
+    event.preventDefault();
+    onActivate(next, true);
+  };
+
+  return (
+    <div
+      className="flex border-t border-border px-4"
+      role="tablist"
+      aria-label="Failure workspace views"
+    >
+      {FAILURE_WORKSPACE_TABS.map((tab) => (
+        <button
+          aria-controls={failurePanelId(tab)}
+          key={tab}
+          id={failureTabId(tab)}
+          type="button"
+          role="tab"
+          aria-selected={view === tab}
+          tabIndex={view === tab ? 0 : -1}
+          onClick={() => onActivate(tab)}
+          onKeyDown={(event) => handleKeyDown(event, tab)}
+          className={`border-b-2 px-3 py-2 text-xs font-medium ${
+            view === tab
+              ? "border-primary text-fg"
+              : "border-transparent text-muted-foreground hover:text-fg"
+          }`}
+        >
+          {tab === "evidence"
+            ? "Evidence"
+            : tab === "experiments"
+              ? "Experiments"
+              : tab === "verification"
+                ? "Verify fix"
+                : "Audit"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function label(value: string): string {
   return value
@@ -172,7 +257,31 @@ export function FailureWorkspace({
     ["Events", snapshot.summary.eventCount],
     ["Payloads", snapshot.summary.payloadCount],
   ] as const;
-
+  const activateView = (
+    nextView: FailureWorkspaceView,
+    focusTab = false,
+    resetExperimentSection = true,
+  ) => {
+    const focus = () => {
+      if (focusTab) {
+        requestAnimationFrame(() => {
+          document.getElementById(failureTabId(nextView))?.focus();
+        });
+      }
+    };
+    if (nextView === view) {
+      focus();
+      return;
+    }
+    void onBeforeLeave().then((ready) => {
+      if (!ready) return;
+      if (nextView === "experiments" && resetExperimentSection) {
+        setRequestedExperimentSection(undefined);
+      }
+      onViewChange(nextView);
+      focus();
+    });
+  };
   return (
     <div
       ref={containerRef}
@@ -290,48 +399,27 @@ export function FailureWorkspace({
             </StatusBanner>
           </div>
         ) : null}
-        <div
-          className="flex border-t border-border px-4"
-          role="tablist"
-          aria-label="Failure workspace views"
-        >
-          {(["evidence", "experiments", "verification"] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              aria-selected={view === tab}
-              onClick={() => {
-                if (tab === view) return;
-                void onBeforeLeave().then((ready) => {
-                  if (ready) {
-                    if (tab === "experiments") {
-                      setRequestedExperimentSection(undefined);
-                    }
-                    onViewChange(tab);
-                  }
-                });
-              }}
-              className={`border-b-2 px-3 py-2 text-xs font-medium ${
-                view === tab
-                  ? "border-primary text-fg"
-                  : "border-transparent text-muted-foreground hover:text-fg"
-              }`}
-            >
-              {tab === "evidence"
-                ? "Evidence"
-                : tab === "experiments"
-                  ? "Experiments"
-                  : "Verify fix"}
-            </button>
-          ))}
-        </div>
+        <FailureWorkspaceTabs view={view} onActivate={activateView} />
       </header>
 
-      {view === "verification" ? (
+      {view === "audit" ? (
         <div
-          className="min-h-0 flex-1 overscroll-contain overflow-y-auto bg-bg"
+          aria-labelledby={failureTabId("audit")}
+          className="min-h-0 flex-1 overflow-y-auto bg-bg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          id={failurePanelId("audit")}
+          role="tabpanel"
+          tabIndex={0}
+        >
+          <FailureAudit failureId={failure.id} />
+        </div>
+      ) : view === "verification" ? (
+        <div
+          aria-labelledby={failureTabId("verification")}
+          className="min-h-0 flex-1 overscroll-contain overflow-y-auto bg-bg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           data-verification-scroll-container
+          id={failurePanelId("verification")}
+          role="tabpanel"
+          tabIndex={0}
         >
           <div className="mx-auto max-w-[96rem] p-4 sm:p-5">
             <FailureVerification
@@ -342,7 +430,13 @@ export function FailureWorkspace({
           </div>
         </div>
       ) : view === "experiments" ? (
-        <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-bg">
+        <div
+          aria-labelledby={failureTabId("experiments")}
+          className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-bg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          id={failurePanelId("experiments")}
+          role="tabpanel"
+          tabIndex={0}
+        >
           <FailureExperiments
             detail={detail}
             initialSection={requestedExperimentSection ?? experimentSection}
@@ -357,7 +451,19 @@ export function FailureWorkspace({
           />
         </div>
       ) : (
-        <>
+        <div
+          aria-labelledby={failureTabId("evidence")}
+          className="flex min-h-0 flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          id={failurePanelId("evidence")}
+          role="tabpanel"
+          tabIndex={0}
+        >
+          <div className="shrink-0 border-b border-border bg-bg px-4 py-3">
+            <FailureStateSummary
+              headingId="evidence-state-heading"
+              state={evidenceStatePresentation(snapshot.summary.completeness)}
+            />
+          </div>
           <section
             className="shrink-0 border-b border-border bg-panel px-4 py-3"
             aria-labelledby="evidence-next-action-heading"
@@ -382,7 +488,7 @@ export function FailureWorkspace({
                 <Button
                   onClick={() => {
                     setRequestedExperimentSection("baseline");
-                    onViewChange("experiments");
+                    activateView("experiments", false, false);
                   }}
                 >
                   <RotateCcw size={14} aria-hidden />
@@ -392,7 +498,7 @@ export function FailureWorkspace({
                   variant="primary"
                   onClick={() => {
                     setRequestedExperimentSection("setup");
-                    onViewChange("experiments");
+                    activateView("experiments", false, false);
                   }}
                 >
                   <FlaskConical size={14} aria-hidden />
@@ -537,7 +643,7 @@ export function FailureWorkspace({
               onEvidenceError={onEvidenceError}
             />
           ) : null}
-        </>
+        </div>
       )}
       <InvestigationDrawer
         open={investigationDrawerOpen}

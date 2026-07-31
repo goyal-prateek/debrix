@@ -2,7 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { isBranchId, isOccurrenceId } from "../lib/branchIds";
 import { parseTraceTimeWindow } from "../lib/traceFocus";
 
-export type FailureWorkspaceView = "evidence" | "experiments" | "verification";
+export type FailureWorkspaceView =
+  | "evidence"
+  | "experiments"
+  | "verification"
+  | "audit";
 export type FailureExperimentSection = "baseline" | "branches";
 
 export type AppRoute =
@@ -23,10 +27,20 @@ export type AppRoute =
     }
   | { section: "mocks" }
   | { section: "connections" }
-  | { section: "settings"; page: "appearance" | "data" };
+  | {
+      section: "settings";
+      page: "appearance" | "data" | "privacy" | "support";
+    };
 
 export type AppView =
-  "failures" | "observe" | "mocks" | "ide" | "appearance" | "memory";
+  | "failures"
+  | "observe"
+  | "mocks"
+  | "ide"
+  | "appearance"
+  | "memory"
+  | "privacy"
+  | "support";
 
 const DEFAULT_ROUTE: AppRoute = { section: "failures" };
 
@@ -58,7 +72,8 @@ export function parseHashRoute(hash: string): AppRoute {
     const legacyBranches = requestedView === "branches";
     const view =
       requestedView === "experiments" ||
-      requestedView === "verification"
+      requestedView === "verification" ||
+      requestedView === "audit"
         ? requestedView
         : legacyReproductions || legacyBranches
           ? "experiments"
@@ -114,6 +129,12 @@ export function parseHashRoute(hash: string): AppRoute {
   if (section === "settings" && idOrPage === "data") {
     return { section: "settings", page: "data" };
   }
+  if (section === "settings" && idOrPage === "privacy") {
+    return { section: "settings", page: "privacy" };
+  }
+  if (section === "settings" && idOrPage === "support") {
+    return { section: "settings", page: "support" };
+  }
 
   return DEFAULT_ROUTE;
 }
@@ -124,6 +145,9 @@ export function routeToHash(route: AppRoute): string {
       if (!route.failureId) return "#/failures";
       if (route.failureView === "verification") {
         return `#/failures/${encodeURIComponent(route.failureId)}?view=verification`;
+      }
+      if (route.failureView === "audit") {
+        return `#/failures/${encodeURIComponent(route.failureId)}?view=audit`;
       }
       if (route.failureView === "experiments") {
         const params = new URLSearchParams({ view: "experiments" });
@@ -171,7 +195,13 @@ export function routeToView(route: AppRoute): AppView {
     case "connections":
       return "ide";
     case "settings":
-      return route.page === "appearance" ? "appearance" : "memory";
+      return route.page === "appearance"
+        ? "appearance"
+        : route.page === "privacy"
+          ? "privacy"
+          : route.page === "support"
+            ? "support"
+            : "memory";
     case "failures":
       return "failures";
     case "traces":
@@ -191,6 +221,10 @@ export function routeForView(view: AppView): AppRoute {
       return { section: "settings", page: "appearance" };
     case "memory":
       return { section: "settings", page: "data" };
+    case "privacy":
+      return { section: "settings", page: "privacy" };
+    case "support":
+      return { section: "settings", page: "support" };
     case "observe":
       return { section: "traces" };
   }

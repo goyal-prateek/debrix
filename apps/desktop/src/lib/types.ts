@@ -178,6 +178,88 @@ export type FailureActor = {
   label: string;
 };
 
+export type AuditProvenance =
+  | "RECORDED"
+  | "EDITED"
+  | "LIVE"
+  | "NOT_APPLICABLE";
+export type AuditOutcome =
+  | "ACCEPTED"
+  | "REJECTED"
+  | "PASSED"
+  | "FAILED"
+  | "INCONCLUSIVE"
+  | "CANCELLED"
+  | "CONTROL_FAILED";
+export type AuditBoundaryKind =
+  | "INPUT"
+  | "RESULT"
+  | "ERROR"
+  | "MESSAGES"
+  | "MODEL_OUTPUT";
+export type AuditExportKind = "FAILURE_AUDIT" | "RECOVERY_DIAGNOSTICS";
+export type AuditExportDisposition = "ACCEPTED" | "REJECTED";
+
+export type AuditValidatorSummary = {
+  validatorKind: string;
+  executionOwner: string | null;
+  producerDigest: string | null;
+  runIdDigest: string | null;
+  artifactRefDigest: string | null;
+  modelDigest: string | null;
+  sampleCount: number | null;
+};
+
+export type FailureAuditFact = {
+  sequence: number;
+  eventKind: string;
+  subjectType: string;
+  subjectId: string;
+  provenance: AuditProvenance | null;
+  outcome: AuditOutcome | null;
+  boundaryKind: AuditBoundaryKind | null;
+  decisionKind: string | null;
+  payloadDigest: string | null;
+  revision: number | null;
+  noOverrideVerified: boolean | null;
+  validator: AuditValidatorSummary | null;
+  actor: FailureActor;
+  occurredAt: string;
+};
+
+export type AuditExportReceipt = {
+  id: string;
+  exportKind: AuditExportKind;
+  subjectType: string;
+  subjectId: string | null;
+  schemaVersion: 1;
+  disposition: AuditExportDisposition;
+  reportDigest: string | null;
+  failureCode: string | null;
+  actor: FailureActor;
+  createdAt: string;
+};
+
+export type FailureAuditReport = {
+  schema: "debrix.failure-audit.v1";
+  schemaVersion: 1;
+  generatedAt: string;
+  subject: {
+    failureId: FailureId;
+    failureStatus: string;
+    failureVersion: number;
+    evidenceDigest: string;
+    evidenceCompleteness: EvidenceCompleteness;
+  };
+  facts: FailureAuditFact[];
+  priorExports: AuditExportReceipt[];
+};
+
+export type FailureAuditExport = {
+  report: FailureAuditReport;
+  receipt: AuditExportReceipt;
+};
+
 export type OutcomeContractType =
   | "deterministic_test"
   | "trace_predicate"
@@ -1337,6 +1419,14 @@ export type MemoryConversation = {
 };
 
 export type AppIconPreference = "light" | "dark";
+export type ConsentState = "UNSET" | "GRANTED" | "DENIED";
+export type OnboardingStep =
+  | "PRIVACY"
+  | "CONSENT"
+  | "PYTHON_SDK"
+  | "MCP"
+  | "DIAGNOSTICS"
+  | "READY";
 
 export type AppSettings = {
   /** Desktop app icon shown in the macOS Dock. */
@@ -1346,6 +1436,14 @@ export type AppSettings = {
   mocksEnabled?: boolean;
   /** When false, Replay UI only offers tools_only (Mode A). */
   advancedReplayEnabled?: boolean;
+  /** Explicit, default-off anonymous product analytics consent. */
+  productAnalyticsConsent?: ConsentState;
+  /** Explicit, default-off privacy-safe crash reporting consent. */
+  crashReportingConsent?: ConsentState;
+  /** Latest onboarding contract completed on this installation. */
+  onboardingCompletedVersion?: number;
+  /** Furthest safe, resumable step in the active onboarding contract. */
+  onboardingStep?: OnboardingStep;
   otlpPort?: number;
   mcpPort?: number;
 };
