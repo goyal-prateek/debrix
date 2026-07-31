@@ -19,6 +19,7 @@ describe("design token policy", () => {
   it("keeps raw UI colors inside the shared token package", () => {
     const workspace = resolve(import.meta.dirname, "../../../..");
     const roots = [
+      resolve(workspace, "apps/admin/src"),
       resolve(workspace, "apps/desktop/src"),
       resolve(workspace, "apps/landing/src"),
     ];

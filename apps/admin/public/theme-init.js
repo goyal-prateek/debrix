@@ -10,11 +10,11 @@
         ? "PASSWORD_RECOVERY"
         : requestedFlow === "ADMIN_INVITE" || providerType === "invite"
           ? "ADMIN_INVITE"
-        : requestedFlow === "SIGN_IN" ||
-            providerType === "magiclink" ||
-            providerType === "email"
-          ? "SIGN_IN"
-          : null;
+          : requestedFlow === "SIGN_IN" ||
+              providerType === "magiclink" ||
+              providerType === "email"
+            ? "SIGN_IN"
+            : null;
 
     if (flow && (providerProof || tokenHash)) {
       window.__DEBRIX_ADMIN_AUTH_PROOF__ = {
@@ -33,7 +33,11 @@
     );
   }
 
-  const preference = localStorage.getItem("debrix.admin.theme") || "system";
+  const storedPreference = localStorage.getItem("debrix.admin.theme");
+  const preference =
+    storedPreference === "light" || storedPreference === "dark"
+      ? storedPreference
+      : "system";
   const dark =
     preference === "dark" ||
     (preference === "system" &&

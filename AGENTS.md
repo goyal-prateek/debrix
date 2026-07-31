@@ -205,6 +205,25 @@ artifacts, third-party agents only need:
 
 ## Decision log
 
+### 2026-07-31 — Admin portal uses sidebar navigation and one in-memory session gate
+
+**Context:** The cohort-operations portal placed Invitations, Waitlist, and
+Administrators in a top tab bar. Its pathless authenticated route also discarded
+the React Query session result immediately, so ordinary child-route navigation
+could call `/auth/session` again and replace the workspace with a full-screen
+verification state even though every protected API request already revalidates
+Supabase identity and Mongo authorization.
+
+**Decision:** Use the shared Debrix collapsible labelled sidebar pattern for the
+admin portal, with Appearance, identity, role, and sign-out in its footer and a
+focus-managed drawer below 48rem. Validate `/auth/session` once on cold protected
+entry, cache only its non-secret response in memory through `expiresAt`, seed the
+cache from session-issuing authentication responses, and reuse it across client
+route changes. Protected `401` or `ADMIN_ACCESS_REQUIRED` responses end the
+session; `ADMIN_OWNER_REQUIRED` refreshes role state. Backend authorization for
+every protected request, HttpOnly cookie handling, route URLs, and public-route
+boundaries remain unchanged.
+
 ### 2026-07-28 — Landing SEO uses one category page and a focused guide cluster
 
 **Context:** The homepage is newly indexed for “AI agent debugger,” but the

@@ -74,7 +74,9 @@ export async function adminApi<T>(
   if (!response.ok) {
     let envelope: z.infer<typeof ErrorEnvelopeSchema> | null = null;
     try {
-      const parsed = ErrorEnvelopeSchema.safeParse(await readBoundedJson(response));
+      const parsed = ErrorEnvelopeSchema.safeParse(
+        await readBoundedJson(response),
+      );
       envelope = parsed.success ? parsed.data : null;
     } catch {
       // The stable fallback below intentionally ignores untrusted upstream text.
@@ -85,12 +87,18 @@ export async function adminApi<T>(
       envelope?.error.message ?? "The admin request could not be completed.",
       envelope?.error.retryable ?? false,
     );
-    if (
-      response.status === 401 &&
-      !PUBLIC_AUTH_PATHS.has(path) &&
-      typeof window !== "undefined"
-    ) {
-      window.dispatchEvent(new Event("debrix-admin-session-expired"));
+    if (!PUBLIC_AUTH_PATHS.has(path) && typeof window !== "undefined") {
+      if (
+        response.status === 401 ||
+        (response.status === 403 && error.code === "ADMIN_ACCESS_REQUIRED")
+      ) {
+        window.dispatchEvent(new Event("debrix-admin-session-expired"));
+      } else if (
+        response.status === 403 &&
+        error.code === "ADMIN_OWNER_REQUIRED"
+      ) {
+        window.dispatchEvent(new Event("debrix-admin-session-changed"));
+      }
     }
     throw error;
   }

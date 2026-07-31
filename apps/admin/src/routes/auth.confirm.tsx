@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
 
@@ -11,7 +12,9 @@ import {
 import {
   AdminRecoveryCapabilitySchema,
   AdminSessionSchema,
+  type AdminSession,
 } from "@/lib/contracts";
+import { primeAdminSession } from "@/lib/session";
 
 export const Route = createFileRoute("/auth/confirm")({
   component: ConfirmEmailLinkPage,
@@ -19,6 +22,7 @@ export const Route = createFileRoute("/auth/confirm")({
 
 function ConfirmEmailLinkPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [proof, setProof] = useState(() => peekAdminAuthProof());
   const [initialFlow] = useState(() => proof?.flow);
   const [captureFailed] = useState(() => authProofCaptureFailed());
@@ -43,12 +47,16 @@ function ConfirmEmailLinkPage() {
           : { providerProof: proof.value }),
       };
       if (proof.flow !== "PASSWORD_RECOVERY") {
-        await adminApi("/auth/email-link/verify", {
-          method: "POST",
-          mutation: true,
-          schema: AdminSessionSchema,
-          body,
-        });
+        const session = await adminApi<AdminSession>(
+          "/auth/email-link/verify",
+          {
+            method: "POST",
+            mutation: true,
+            schema: AdminSessionSchema,
+            body,
+          },
+        );
+        primeAdminSession(queryClient, session);
       } else {
         await adminApi("/auth/email-link/verify", {
           method: "POST",
@@ -97,7 +105,11 @@ function ConfirmEmailLinkPage() {
             once.
           </p>
           <AuthError message={error} />
-          <button className="button button-primary" type="submit" disabled={submitting}>
+          <button
+            className="button button-primary"
+            type="submit"
+            disabled={submitting}
+          >
             {submitting ? "Confirming…" : "Continue"}
           </button>
           <Link className="auth-link" to="/login">
@@ -109,7 +121,8 @@ function ConfirmEmailLinkPage() {
           <p className="form-error" role="alert">
             {captureFailed
               ? "This confirmation link is malformed or incomplete."
-              : error ?? "This confirmation link is missing, expired, or already used."}
+              : (error ??
+                "This confirmation link is missing, expired, or already used.")}
           </p>
           <Link
             className="button button-primary"

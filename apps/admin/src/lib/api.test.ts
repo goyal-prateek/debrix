@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import {
-  adminApi,
-  ApiError,
-  MAX_ADMIN_RESPONSE_BYTES,
-} from "@/lib/api";
+import { adminApi, ApiError, MAX_ADMIN_RESPONSE_BYTES } from "@/lib/api";
 
 const PayloadSchema = z.object({
   value: z.string(),
@@ -25,9 +21,9 @@ describe("admin API response boundary", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(
-      adminApi("/test", { schema: PayloadSchema }),
-    ).resolves.toEqual({ value: "accepted" });
+    await expect(adminApi("/test", { schema: PayloadSchema })).resolves.toEqual(
+      { value: "accepted" },
+    );
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
@@ -37,7 +33,9 @@ describe("admin API response boundary", () => {
       vi.fn().mockResolvedValue(Response.json({ value: 42 })),
     );
 
-    await expect(adminApi("/test", { schema: PayloadSchema })).rejects.toMatchObject({
+    await expect(
+      adminApi("/test", { schema: PayloadSchema }),
+    ).rejects.toMatchObject({
       code: "ADMIN_RESPONSE_INVALID",
       status: 502,
     });
@@ -54,17 +52,23 @@ describe("admin API response boundary", () => {
         }),
       ),
     );
-    await expect(adminApi("/test", { schema: PayloadSchema })).rejects.toMatchObject({
+    await expect(
+      adminApi("/test", { schema: PayloadSchema }),
+    ).rejects.toMatchObject({
       code: "ADMIN_RESPONSE_TOO_LARGE",
     });
 
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(`"${"x".repeat(MAX_ADMIN_RESPONSE_BYTES)}"`),
-      ),
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(`"${"x".repeat(MAX_ADMIN_RESPONSE_BYTES)}"`),
+        ),
     );
-    await expect(adminApi("/test", { schema: z.string() })).rejects.toMatchObject({
+    await expect(
+      adminApi("/test", { schema: z.string() }),
+    ).rejects.toMatchObject({
       code: "ADMIN_RESPONSE_TOO_LARGE",
     });
   });
@@ -72,9 +76,11 @@ describe("admin API response boundary", () => {
   it("never exposes an invalid upstream error body", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response("private upstream detail", { status: 500 }),
-      ),
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response("private upstream detail", { status: 500 }),
+        ),
     );
 
     try {
@@ -122,5 +128,40 @@ describe("admin API response boundary", () => {
       adminApi("/protected", { schema: PayloadSchema }),
     ).rejects.toMatchObject({ status: 401 });
     expect(dispatchEvent).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes terminated access, owner changes, and contextual forbidden errors", async () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal("window", { dispatchEvent });
+    const forbidden = (code: string) =>
+      Response.json(
+        { error: { code, message: "Forbidden." } },
+        { status: 403 },
+      );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(forbidden("ADMIN_ACCESS_REQUIRED"))
+      .mockResolvedValueOnce(forbidden("ADMIN_OWNER_REQUIRED"))
+      .mockResolvedValueOnce(forbidden("ADMIN_ORIGIN_REJECTED"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      adminApi("/protected", { schema: PayloadSchema }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(dispatchEvent.mock.calls[0]?.[0]).toMatchObject({
+      type: "debrix-admin-session-expired",
+    });
+
+    await expect(
+      adminApi("/admins", { schema: PayloadSchema }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(dispatchEvent.mock.calls[1]?.[0]).toMatchObject({
+      type: "debrix-admin-session-changed",
+    });
+
+    await expect(
+      adminApi("/protected", { schema: PayloadSchema }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(dispatchEvent).toHaveBeenCalledTimes(2);
   });
 });
