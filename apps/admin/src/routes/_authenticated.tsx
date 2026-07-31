@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { AuthGridBackground } from "@/components/auth-grid-background";
 import { adminApi, ApiError } from "@/lib/api";
 import { sessionQueryOptions } from "@/lib/session";
 import { useTheme, type ThemePreference } from "@/theme";
@@ -48,6 +49,7 @@ export const Route = createFileRoute("/_authenticated")({
 function AdminVerificationPending() {
   return (
     <div className="verification-page" role="status" aria-live="polite">
+      <AuthGridBackground />
       <span className="verification-mark" aria-hidden="true" />
       <p>Verifying admin session…</p>
     </div>

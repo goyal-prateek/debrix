@@ -995,11 +995,10 @@ tbody tr:last-child td {
 }
 
 .verification-page {
-  background:
-    linear-gradient(var(--border) 1px, transparent 1px),
-    linear-gradient(90deg, var(--border) 1px, transparent 1px),
-    var(--background);
-  background-size: 3rem 3rem;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--background);
 }
 
 .auth-grid-background,
