@@ -904,9 +904,25 @@ revalidate both subject and email against Mongo. Only the permanent owner sees
 the protected `/administrators` route and may invite, resend, or revoke an
 ordinary administrator; the owner cannot be revoked or transferred through the
 portal. Invitation activation occurs on the first verified Supabase proof.
-Revocation changes Mongo first, then invalidates Gate Postgres sessions and
+Revocation changes Mongo first, then invalidates Mongo-owned Gate sessions and
 recovery capabilities without banning or deleting the Supabase identity.
 Mongo/Supabase outages fail closed without destroying recoverable sessions.
+
+### 2026-07-31 — Mongo owns all Debrix Gate state
+
+**Context:** Direct Gate Postgres persistence duplicated infrastructure even
+though the existing `python_engine` Mongo replica set already provides
+transactions, conditional updates, and indexed uniqueness. Supabase is needed
+for managed authentication, not as a second Debrix data store.
+
+**Decision:** This supersedes every earlier Gate Postgres persistence decision.
+All Debrix-owned release, policy, account, installation, session, invitation,
+throttle, idempotency, replay-proof, recovery, and audit records live in
+MongoDB `gate_*` collections. Supabase supplies authentication proofs only and
+S3 supplies private artifacts only. Existing Gate state is intentionally reset;
+Supabase identities, Mongo administrator principals/events and waitlist data,
+and private S3 objects remain intact. There is no dual-write, compatibility
+adapter, SQL migration, or legacy read path.
 
 ### 2026-07-31 — Transactional email branding uses the existing private admin CDN
 

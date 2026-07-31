@@ -12,16 +12,17 @@ The operational ledger is the combination of these server-owned records:
 | Purpose | Protected source | Permitted fields |
 | --- | --- | --- |
 | Applicant follow-up | MongoDB waitlist and append-only activity | applicant email, submitted product context, pipeline status, nullable demo time, version, attributed notes |
-| Invitation lifecycle | Gate Postgres | invitation UUID, state, device limit, expiry, creation/claim/revocation timestamps, operator attribution |
-| Cohort access | Gate Postgres | account UUID, normalized-email hash, state, device limit |
-| Installed devices | Gate Postgres | random installation UUID, account UUID, app/OS versions, coarse country, state, last-seen time |
-| Operator sessions | Gate Postgres | Supabase identity UUID, email hash, opaque session-token hash, expiry, state |
+| Invitation lifecycle | MongoDB `gate_*` collections | invitation UUID, state, device limit, expiry, creation/claim/revocation timestamps, operator attribution |
+| Cohort access | MongoDB `gate_*` collections | account UUID, normalized-email hash, state, device limit |
+| Installed devices | MongoDB `gate_*` collections | random installation UUID, account UUID, app/OS versions, coarse country, state, last-seen time |
+| Operator sessions | MongoDB `gate_*` collections | Supabase identity UUID, email hash, opaque session-token hash, expiry, state |
 | Administrator authorization | MongoDB | Supabase identity UUID, protected normalized email and hash, role, access level, state, version, lifecycle timestamps |
 
 Invitation bearer URLs are shown only in the successful creation response.
 Do not add the URL or secret to the ledger. The portal does not expose signup
-IP addresses or user-agent strings. Admin login IP addresses are retained only
-for throttling and are cleared after 30 days.
+IP addresses or user-agent strings. Admin and desktop login IP addresses are
+retained only for throttling and are cleared after 30 days; coarse regions are
+cleared after 90 days.
 
 ## Administrator authentication and recovery
 
@@ -188,3 +189,16 @@ protected support case.
 
 Backend, authentication, signing, or policy outages must never trigger local
 evidence deletion, orphan sweeping, or an empty-workspace fallback.
+
+## Gate persistence recovery
+
+MongoDB is the only Debrix persistence dependency for Gate and the admin
+portal. Supabase remains the authentication provider, and private S3 remains
+the release-artifact provider. There is no SQL migration, Postgres fallback,
+dual write, or legacy read path.
+
+If Mongo is unavailable, expect Gate and protected admin routes to return a
+retryable degradation while unrelated non-Mongo routes remain available.
+Restore the configured Mongo replica set and restart the backend; do not
+recreate sessions, invitations, accounts, or release metadata manually.
+Supabase identities and S3 artifacts are outside a Gate-state reset.
