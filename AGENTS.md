@@ -214,10 +214,10 @@ as an AI agent debugger.
 
 **Decision:** Keep **“the interactive debugger for AI agents”** as the public
 identity and category language, but lead the homepage hero with **“Turn one
-failed run into a verified fix.”** The support line names the workflow as
-replaying the failure, testing multiple hypotheses in controlled branches, and
-verifying the real fix before recurrence. Keep the waitlist CTA and existing
-claim discipline unchanged.
+failed run into a verified fix.”** The eyebrow names the category as **“agent
+debugger,”** and the support line explicitly names a failed agent run before
+describing multiple controlled branches and real-fix verification. Keep the
+waitlist CTA and existing claim discipline unchanged.
 
 ### 2026-07-31 — Admin portal uses sidebar navigation and one in-memory session gate
 
