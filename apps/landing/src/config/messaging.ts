@@ -4,9 +4,9 @@
 export const messaging = {
   brand: "Debrix",
   identity: "the interactive debugger for AI agents",
-  headline: "The interactive debugger for AI agents",
+  headline: "Turn one failed run into a verified fix",
   subhead:
-    "Open a failed run. Hold the evidence constant. Test one change at a time. Then verify the real fix with no overrides and save it as a regression.",
+    "Replay the failure, test multiple hypotheses in controlled branches, and verify the real fix before it fails again.",
   antiLine:
     "Keep the tools that detect and monitor issues. Use Debrix when one failure needs a controlled local investigation.",
   offer:
