@@ -205,6 +205,20 @@ artifacts, third-party agents only need:
 
 ## Decision log
 
+### 2026-08-02 — Landing hero leads with the verified-fix outcome
+
+**Context:** The category-led hero repeated “debugger” without first naming the
+engineer's desired outcome, while the investigation visual already explains the
+mechanism. The public identity and homepage SEO still need to establish Debrix
+as an AI agent debugger.
+
+**Decision:** Keep **“the interactive debugger for AI agents”** as the public
+identity and category language, but lead the homepage hero with **“Turn one
+failed run into a verified fix.”** The support line names the workflow as
+replaying the failure, testing multiple hypotheses in controlled branches, and
+verifying the real fix before recurrence. Keep the waitlist CTA and existing
+claim discipline unchanged.
+
 ### 2026-07-31 — Admin portal uses sidebar navigation and one in-memory session gate
 
 **Context:** The cohort-operations portal placed Invitations, Waitlist, and
