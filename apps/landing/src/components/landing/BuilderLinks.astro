@@ -1,5 +1,6 @@
 ---
 import { siteConfig } from '@/config/site'
+import SkillsInstall from '@/components/landing/SkillsInstall.astro'
 ---
 
 <section id="builders" class="scroll-mt-20 border-b border-border">
@@ -14,7 +15,7 @@ import { siteConfig } from '@/config/site'
       </p>
     </div>
 
-    <ul class="mt-12 max-w-2xl space-y-8">
+    <ul class="mt-12 max-w-4xl space-y-8">
       <li>
         <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
           Python SDK
@@ -35,20 +36,13 @@ import { siteConfig } from '@/config/site'
       </li>
       <li>
         <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
-          IDE skills &amp; MCP
+          Agent skills
         </p>
         <p class="mt-2 text-base text-muted-foreground text-pretty">
-          Cursor, Claude Code, and Codex skills for instrumentation and
-          debugging via MCP.
+          Add Debrix instrumentation and debugging workflows to Cursor, Claude
+          Code, Codex, and other compatible coding agents.
         </p>
-        <a
-          href={siteConfig.links.githubPlugin}
-          class="mt-2 inline-flex text-sm font-medium text-verify transition-opacity hover:opacity-80"
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          github.com/goyal-prateek/debrix-plugin
-        </a>
+        <SkillsInstall />
       </li>
       <li>
         <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
