@@ -46,9 +46,14 @@ if ! matches 'deny_unknown_fields' \
   exit 1
 fi
 
-if ! matches 'process_person_profile: false' \
+if ! matches 'process_person_profile: row\.attribution_kind == "account"' \
   "$desktop_root/src-tauri/src/telemetry.rs"; then
-  echo "Personless analytics enforcement is missing" >&2
+  echo "Identified account analytics enforcement is missing" >&2
+  exit 1
+fi
+
+if ! matches '\$set_once' "$desktop_root/src-tauri/src/telemetry.rs"; then
+  echo "PostHog identify does not use set-once person properties" >&2
   exit 1
 fi
 
@@ -75,9 +80,27 @@ crash_envelope="$(
     "$desktop_root/src-tauri/src/crash_reporting.rs"
 )"
 if matches -i \
-  'exception|stack|path|url|request|breadcrumb|context|attachment|diagnostic|email|identity' \
+  'exception|stack|path|url|request|breadcrumb|context|attachment|diagnostic' \
   <<<"$crash_envelope"; then
   echo "A forbidden field entered the serialized crash envelope" >&2
+  exit 1
+fi
+
+sentry_user="$({ sed -n '/^struct SentryUser {$/,/^}$/p' \
+  "$desktop_root/src-tauri/src/crash_reporting.rs"; })"
+if ! matches 'id: Option<Uuid>' <<<"$sentry_user" \
+  || ! matches 'email: Option<String>' <<<"$sentry_user" \
+  || matches -i 'failure|installation|trace|span' <<<"$sentry_user"; then
+  echo "Sentry user identity is outside the reviewed account ID/email shape" >&2
+  exit 1
+fi
+
+outbox_schema="$({ sed -n '/^pub const MIGRATION_V18:/,/^"#;/p' \
+  "$desktop_root/src-tauri/src/db/analytics.rs"; })"
+if matches -i \
+  '^[[:space:]]+(email|trace_id|span_id|prompt|payload|url|path|free_form_error)[[:space:]]' \
+  <<<"$outbox_schema"; then
+  echo "Forensic or person content entered the durable analytics outbox" >&2
   exit 1
 fi
 

@@ -23,7 +23,6 @@ import {
   presentUnknownFailureError,
 } from "../lib/failureUi";
 import { scrollWithinPane } from "../lib/paneScroll";
-import { captureProductEvent } from "../lib/productAnalytics";
 import type {
   ActualChangeType,
   BranchControlView,
@@ -677,10 +676,6 @@ export function FailureVerification({
         },
       },
     );
-    void captureProductEvent({
-      event: "VERIFICATION_STARTED",
-      route: "FAILURES",
-    }).catch(() => undefined);
     setLaunch(next);
     setCopied(false);
     setAttempts((current) => [next.attempt, ...current]);
@@ -743,19 +738,6 @@ export function FailureVerification({
         },
       );
       setCompletion(next);
-      void captureProductEvent({
-        event:
-          next.attempt.purpose === "regression_rerun"
-            ? "REGRESSION_COMPLETED"
-            : "VERIFICATION_COMPLETED",
-        route: "FAILURES",
-        outcome:
-          next.outcomeResult.result === "passed"
-            ? "SUCCEEDED"
-            : next.outcomeResult.result === "inconclusive"
-              ? "BLOCKED"
-              : "FAILED",
-      }).catch(() => undefined);
       setFixedProof((current) =>
         next.attempt.purpose === "regression_rerun" ? current : next.fixedProof,
       );

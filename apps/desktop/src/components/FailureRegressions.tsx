@@ -10,7 +10,6 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { regressionRecurrenceCopy } from "../lib/failureVerification";
 import { regressionStatePresentation } from "../lib/failureStatePresentation";
-import { captureProductEvent } from "../lib/productAnalytics";
 import {
   coerceFailureServiceError,
   presentFailureError,
@@ -273,10 +272,6 @@ export function FailureRegressions({
         },
       );
       await onStarted(next);
-      void captureProductEvent({
-        event: "REGRESSION_STARTED",
-        route: "FAILURES",
-      }).catch(() => undefined);
       setMessage(
         "One-time regression bindings created. Invoke the stored recipe in your own terminal or coding agent.",
       );

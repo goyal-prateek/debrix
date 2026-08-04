@@ -1042,7 +1042,7 @@ impl Db {
             });
         }
 
-        if input.mark_failed_if_needed {
+        let manual_failure_marking = if input.mark_failed_if_needed {
             tx.execute(
                 r#"
                 UPDATE traces
@@ -1056,8 +1056,11 @@ impl Db {
                 "#,
                 params![trace_id],
             )
-            .map_err(db_error("mark_trace_failed_for_promotion"))?;
-        }
+            .map_err(db_error("mark_trace_failed_for_promotion"))?
+                == 1
+        } else {
+            false
+        };
 
         let (source, title) = capture_source_evidence(&tx, blobs, trace_id)?;
 
@@ -1261,6 +1264,19 @@ impl Db {
                 occurred_at: &now,
             },
         )?;
+        let mut analytics_event = super::analytics::AnalyticsEvent::new(
+            super::analytics::AnalyticsEventName::FailurePromoted,
+            failure_id.as_str(),
+        );
+        analytics_event.failure_id = Some(failure_id.as_str().to_string());
+        analytics_event.actor_channel = Some(match actor.kind {
+            ActorKind::DesktopUser => "desktop",
+            ActorKind::IdeAgent => "mcp",
+            ActorKind::System => "system",
+        });
+        analytics_event.manual_failure_marking = Some(manual_failure_marking);
+        self.enqueue_analytics_tx(&tx, &analytics_event)
+            .map_err(db_error("enqueue_failure_promoted_analytics"))?;
         tx.commit().map_err(db_error("commit_promote_trace"))?;
 
         Ok(PromoteTraceResult {
@@ -1720,6 +1736,9 @@ mod tests {
             trace_id: Some(&trace_id(0xA1)),
         })
         .unwrap();
+        db.configure_telemetry_identity(crate::telemetry_identity::TelemetryIdentityState::new(
+            Some(uuid::Uuid::new_v4()),
+        ));
 
         let first = promote(&db, &blobs.store, 0xA1).unwrap();
         assert!(!first.already_existed);
@@ -1740,6 +1759,13 @@ mod tests {
         assert_eq!(
             repeated.snapshot.digest_sha256,
             first.snapshot.digest_sha256
+        );
+        let analytics = db.due_analytics(10).unwrap();
+        assert_eq!(analytics.len(), 1);
+        assert_eq!(analytics[0].event_name, "failure_promoted");
+        assert_eq!(
+            analytics[0].failure_id.as_deref(),
+            Some(first.failure.id.as_str())
         );
 
         let detail = db
@@ -3891,6 +3917,21 @@ impl Db {
                 occurred_at: &now,
             },
         )?;
+        if event_kind == "failure_reopened" {
+            let mut analytics_event = super::analytics::AnalyticsEvent::new(
+                super::analytics::AnalyticsEventName::FailureReopened,
+                format!("{}:{}", input.failure_id.as_str(), after.version),
+            );
+            analytics_event.failure_id = Some(input.failure_id.as_str().to_string());
+            analytics_event.outcome = Some("reopened");
+            analytics_event.actor_channel = Some(match actor.kind {
+                ActorKind::DesktopUser => "desktop",
+                ActorKind::IdeAgent => "mcp",
+                ActorKind::System => "system",
+            });
+            self.enqueue_analytics_tx(&tx, &analytics_event)
+                .map_err(db_error("enqueue_failure_reopened_analytics"))?;
+        }
         tx.commit().map_err(db_error("commit_update_failure"))?;
         Ok(FailureMutationResult {
             value: after,

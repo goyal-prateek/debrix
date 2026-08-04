@@ -20,8 +20,10 @@ security or forensic-data guarantees.
 - Python SDK and IDE MCP setup can be deferred during onboarding. Debrix reports
   the resulting listener state as `NEEDS_ATTENTION`; it does not create fake
   traces or mark the connection successful.
-- Product analytics and crash reporting are optional, separate, default off,
-  and limited to their documented sanitized schemas. Session replay is disabled.
+- Product analytics and sanitized crash reporting are separate, enabled by
+  default, independently optional, and limited to their documented schemas.
+  Analytics uses Gate account ID/email and reviewed exact Failure IDs; Sentry
+  uses account ID/email only. Session replay and browser autocapture are disabled.
 - Final friend acceptance is a human release gate owned by Prateek Goyal.
 - Developer ID signing, notarization, and stapling become mandatory only after
   the complete Apple membership credentials are available and

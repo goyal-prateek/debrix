@@ -16,10 +16,6 @@ import { Waterfall } from "./components/Waterfall";
 import { SpanDetail } from "./components/SpanDetail";
 import { AppSidebar } from "./components/AppSidebar";
 import { AppearancePanel } from "./components/AppearancePanel";
-import {
-  AnalyticsConsentPrompt,
-  CrashConsentPrompt,
-} from "./components/AnalyticsConsentPrompt";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { PrivacyPanel } from "./components/PrivacyPanel";
@@ -43,7 +39,6 @@ import {
 } from "./app/router";
 import { viewForShortcutKey } from "./app/shortcuts";
 import { parseDebrixDeepLink } from "./lib/deepLink";
-import { captureProductEvent } from "./lib/productAnalytics";
 import {
   coerceFailureServiceError,
   failureActionState,
@@ -152,14 +147,9 @@ function App() {
   useEffect(() => {
     const failureId =
       route.section === "failures" ? (route.failureId ?? null) : null;
-    if (!failureId || failureId === lastOpenedFailureForAnalytics.current) {
-      return;
-    }
+    if (!failureId || failureId === lastOpenedFailureForAnalytics.current) return;
     lastOpenedFailureForAnalytics.current = failureId;
-    void captureProductEvent({
-      event: "FAILURE_OPENED",
-      route: "FAILURES",
-    }).catch(() => undefined);
+    void invoke("record_failure_opened", { failureId }).catch(() => undefined);
   }, [route]);
   const [traceReturnRoute, setTraceReturnRoute] =
     useState<AppRoute | null>(null);
@@ -1312,9 +1302,6 @@ function App() {
             ) : null}
           </div>
         </header>
-
-        <AnalyticsConsentPrompt onReview={() => setView("privacy")} />
-        <CrashConsentPrompt onReview={() => setView("privacy")} />
 
         {ports?.otlp.busy || ports?.mcp.busy ? (
           <div className="flex flex-wrap items-center gap-3 border-b border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger-fg">

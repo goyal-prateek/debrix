@@ -2,8 +2,10 @@
 //!
 //! Schema: `traces`, `spans`, `attributes`, `events`. Migrations run on open.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::RwLock;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -14,9 +16,11 @@ use rusqlite::backup::Backup;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::semconv;
 
+pub(crate) mod analytics;
 pub(crate) mod audit;
 pub(crate) mod branches;
 mod failures;
@@ -25,7 +29,7 @@ pub(crate) mod verification;
 
 /// OTel StatusCode::Error (proto enum value).
 const STATUS_ERROR: i32 = 2;
-const LATEST_SCHEMA_VERSION: i64 = 17;
+const LATEST_SCHEMA_VERSION: i64 = 18;
 
 #[derive(Debug, Clone, Copy)]
 pub struct PayloadUpsert<'a> {
@@ -265,6 +269,7 @@ CREATE UNIQUE INDEX uq_branch_one_live_claim
 pub struct Db {
     conn: Arc<Mutex<Connection>>,
     aggregate_delete_authorized: Arc<AtomicBool>,
+    telemetry_identity: Arc<RwLock<Option<crate::telemetry_identity::TelemetryIdentityState>>>,
 }
 
 pub(super) struct AggregateDeleteAuthorization<'a> {
@@ -744,7 +749,31 @@ impl Db {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             aggregate_delete_authorized,
+            telemetry_identity: Arc::new(RwLock::new(None)),
         })
+    }
+
+    pub fn configure_telemetry_identity(
+        &self,
+        identity: crate::telemetry_identity::TelemetryIdentityState,
+    ) {
+        *self
+            .telemetry_identity
+            .write()
+            .expect("telemetry identity lock poisoned") = Some(identity);
+    }
+
+    pub(crate) fn telemetry_identity(&self) -> crate::telemetry_identity::TelemetryIdentity {
+        self.telemetry_identity
+            .read()
+            .expect("telemetry identity lock poisoned")
+            .as_ref()
+            .map(crate::telemetry_identity::TelemetryIdentityState::snapshot)
+            .unwrap_or(crate::telemetry_identity::TelemetryIdentity {
+                account_id: None,
+                installation_id: None,
+                email: None,
+            })
     }
 
     pub(super) fn authorize_aggregate_delete(&self) -> AggregateDeleteAuthorization<'_> {
@@ -1069,8 +1098,21 @@ impl Db {
             tx.execute("INSERT INTO schema_migrations (version) VALUES (17)", [])?;
             tx.commit()?;
         }
+        let applied_v18: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 18",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if applied_v18.is_none() {
+            let tx = conn.transaction()?;
+            tx.execute_batch(analytics::MIGRATION_V18)?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES (18)", [])?;
+            tx.commit()?;
+        }
         conn.execute_batch(RECORDS_VIEW)?;
-        println!("[debrix/db] migrations ok (v1–v17 + records view)");
+        println!("[debrix/db] migrations ok (v1–v18 + records view)");
         Ok(())
     }
 
@@ -1082,6 +1124,8 @@ impl Db {
         let mut conn = self.conn.lock().expect("db lock");
         let tx = conn.transaction()?;
         let mut written = 0u64;
+        let mut new_trace_ids = HashSet::new();
+        let mut new_span_ids = Vec::new();
 
         for resource_spans in &request.resource_spans {
             let service_name = resource_attr_string(&resource_spans.resource, "service.name");
@@ -1092,6 +1136,22 @@ impl Db {
                     let span_id = bytes_to_hex(&span.span_id);
                     if trace_id.is_empty() || span_id.is_empty() {
                         continue;
+                    }
+                    let trace_exists: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM traces WHERE trace_id = ?1)",
+                        params![trace_id],
+                        |row| row.get(0),
+                    )?;
+                    if !trace_exists {
+                        new_trace_ids.insert(trace_id.clone());
+                    }
+                    let span_exists: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM spans WHERE span_id = ?1)",
+                        params![span_id],
+                        |row| row.get(0),
+                    )?;
+                    if !span_exists {
+                        new_span_ids.push(span_id.clone());
                     }
 
                     let parent_span_id = if span.parent_span_id.is_empty() {
@@ -1110,7 +1170,7 @@ impl Db {
                     tx.execute(
                         r#"
                         INSERT INTO traces (trace_id, service_name, started_at_ns, ended_at_ns, span_count)
-                        VALUES (?1, ?2, ?3, ?4, 1)
+                        VALUES (?1, ?2, ?3, ?4, ?5)
                         ON CONFLICT(trace_id) DO UPDATE SET
                           service_name = COALESCE(excluded.service_name, traces.service_name),
                           started_at_ns = CASE
@@ -1119,13 +1179,14 @@ impl Db {
                           ended_at_ns = CASE
                             WHEN traces.ended_at_ns IS NULL OR excluded.ended_at_ns > traces.ended_at_ns
                             THEN excluded.ended_at_ns ELSE traces.ended_at_ns END,
-                          span_count = traces.span_count + 1
+                          span_count = traces.span_count + excluded.span_count
                         "#,
                         params![
                             trace_id,
                             service_name,
                             span.start_time_unix_nano as i64,
                             span.end_time_unix_nano as i64,
+                            if span_exists { 0 } else { 1 },
                         ],
                     )?;
 
@@ -1212,6 +1273,23 @@ impl Db {
             }
         }
 
+        if !new_trace_ids.is_empty() || !new_span_ids.is_empty() {
+            new_span_ids.sort();
+            let mut digest = Sha256::new();
+            digest.update(b"otlp-ingest-v1\0");
+            for span_id in &new_span_ids {
+                digest.update(span_id.as_bytes());
+                digest.update(b"\0");
+            }
+            let mut event = analytics::AnalyticsEvent::new(
+                analytics::AnalyticsEventName::TracesRecorded,
+                hex::encode(digest.finalize()),
+            );
+            event.trace_count = Some(new_trace_ids.len() as u64);
+            event.span_count = Some(new_span_ids.len() as u64);
+            event.actor_channel = Some("system");
+            let _ = self.enqueue_analytics_tx(&tx, &event)?;
+        }
         tx.commit()?;
         Ok(written)
     }
@@ -3670,6 +3748,24 @@ mod tests {
     }
 
     #[test]
+    fn reexport_does_not_increment_trace_or_span_analytics_counts() {
+        let db = Db::open_in_memory().unwrap();
+        db.configure_telemetry_identity(crate::telemetry_identity::TelemetryIdentityState::new(
+            Some(uuid::Uuid::new_v4()),
+        ));
+        db.ingest_export(&sample_request()).unwrap();
+        db.ingest_export(&sample_request()).unwrap();
+
+        let rows = db.due_analytics(10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].event_name, "traces_recorded");
+        assert_eq!(rows[0].trace_count, Some(1));
+        assert_eq!(rows[0].span_count, Some(1));
+        let traces = db.list_traces(10, TraceListFilter::default()).unwrap();
+        assert_eq!(traces[0].span_count, 1);
+    }
+
+    #[test]
     fn migration_v10_installs_the_complete_branch_kernel_atomically() {
         let db = Db::open_in_memory().unwrap();
         let conn = db.conn.lock().expect("db lock");
@@ -3911,13 +4007,11 @@ mod tests {
             assert_eq!(foreign_keys, 1);
             assert_eq!(synchronous, 2);
             conn.execute_batch(
-                "DROP TRIGGER local_export_audit_no_update;
-                 DROP TRIGGER local_export_audit_no_delete;
-                 DROP INDEX idx_local_export_audit_subject;
-                 DROP TABLE local_export_audit;",
+                "DROP INDEX idx_analytics_outbox_due;
+                 DROP TABLE analytics_outbox;",
             )
             .unwrap();
-            conn.execute("DELETE FROM schema_migrations WHERE version = 17", [])
+            conn.execute("DELETE FROM schema_migrations WHERE version = 18", [])
                 .unwrap();
         }
         drop(db);
@@ -3927,7 +4021,7 @@ mod tests {
         let backup = root
             .path()
             .join("recovery")
-            .join("debrix-pre-migration-v16.db");
+            .join("debrix-pre-migration-v17.db");
         assert!(backup.is_file());
         verify_database_file(&backup).unwrap();
         let backup_conn =
@@ -3939,7 +4033,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(backup_version, 16);
+        assert_eq!(backup_version, 17);
     }
 
     #[test]

@@ -1,11 +1,13 @@
-//! Consent-first, privacy-bounded product analytics.
+//! Default-on, privacy-bounded product analytics with a durable SQLite outbox.
 //!
-//! The webview can select only closed enums. It cannot supply strings, IDs,
-//! URLs, paths, payloads, prompts, or arbitrary properties.
+//! Callers select closed enums only. Trace/span IDs, prompts, payloads, URLs,
+//! paths, and free-form errors have no representation in this contract.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::{redirect::Policy, Client, StatusCode};
@@ -13,11 +15,14 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::settings::{load_settings, ConsentState};
+use crate::db::analytics::{AnalyticsEvent, AnalyticsEventName, AnalyticsOutboxRow};
+use crate::db::Db;
+use crate::settings::load_settings;
+use crate::telemetry_identity::TelemetryIdentityState;
 
 const POSTHOG_CAPTURE_URL: &str = "https://us.i.posthog.com/capture/";
-const ANALYTICS_QUEUE_CAPACITY: usize = 32;
-const MAX_ENVELOPE_BYTES: usize = 2_048;
+const ANALYTICS_WAKE_CAPACITY: usize = 8;
+const MAX_ENVELOPE_BYTES: usize = 4_096;
 const PRODUCT_ANALYTICS_TOKEN: Option<&str> = option_env!("DEBRIX_POSTHOG_PROJECT_TOKEN");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,33 +30,19 @@ const PRODUCT_ANALYTICS_TOKEN: Option<&str> = option_env!("DEBRIX_POSTHOG_PROJEC
 pub enum ProductAnalyticsEventName {
     AppOpened,
     AuthCompleted,
-    FailureOpened,
-    ExperimentStarted,
-    ExperimentCompleted,
-    VerificationStarted,
-    VerificationCompleted,
-    RegressionStarted,
-    RegressionCompleted,
     UpdatePrompted,
     UpdateInstalled,
     DiagnosticsExported,
 }
 
 impl ProductAnalyticsEventName {
-    fn as_posthog_name(self) -> &'static str {
+    fn outbox_name(self) -> AnalyticsEventName {
         match self {
-            Self::AppOpened => "app_opened",
-            Self::AuthCompleted => "auth_completed",
-            Self::FailureOpened => "failure_opened",
-            Self::ExperimentStarted => "experiment_started",
-            Self::ExperimentCompleted => "experiment_completed",
-            Self::VerificationStarted => "verification_started",
-            Self::VerificationCompleted => "verification_completed",
-            Self::RegressionStarted => "regression_started",
-            Self::RegressionCompleted => "regression_completed",
-            Self::UpdatePrompted => "update_prompted",
-            Self::UpdateInstalled => "update_installed",
-            Self::DiagnosticsExported => "diagnostics_exported",
+            Self::AppOpened => AnalyticsEventName::AppOpened,
+            Self::AuthCompleted => AnalyticsEventName::AuthCompleted,
+            Self::UpdatePrompted => AnalyticsEventName::UpdatePrompted,
+            Self::UpdateInstalled => AnalyticsEventName::UpdateInstalled,
+            Self::DiagnosticsExported => AnalyticsEventName::DiagnosticsExported,
         }
     }
 }
@@ -181,83 +172,134 @@ pub enum CaptureDisposition {
 
 #[derive(Debug, Clone, Serialize)]
 struct AnalyticsProperties {
-    distinct_id: Uuid,
+    distinct_id: String,
+    #[serde(rename = "$insert_id")]
+    insert_id: String,
     #[serde(rename = "$process_person_profile")]
     process_person_profile: bool,
     #[serde(rename = "$geoip_disable")]
     geoip_disable: bool,
+    #[serde(rename = "$time")]
+    occurred_at: String,
     app_version: &'static str,
     os_family: &'static str,
     release_channel: &'static str,
+    unattributed_installation: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    route: Option<&'static str>,
+    failure_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    outcome: Option<&'static str>,
+    actor_channel: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    duration_bucket: Option<&'static str>,
+    manual_failure_marking: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    count_bucket: Option<&'static str>,
+    trace_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    span_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attempt_ordinal: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outcome: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_bucket: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    route: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    count_bucket: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 struct AnalyticsEnvelope {
-    event: &'static str,
+    event: String,
     properties: AnalyticsProperties,
 }
 
-impl AnalyticsEnvelope {
-    fn new(input: CaptureProductEventInput, telemetry_id: Uuid) -> Self {
+impl From<AnalyticsOutboxRow> for AnalyticsEnvelope {
+    fn from(row: AnalyticsOutboxRow) -> Self {
         Self {
-            event: input.event.as_posthog_name(),
+            event: row.event_name,
             properties: AnalyticsProperties {
-                distinct_id: telemetry_id,
-                process_person_profile: false,
+                distinct_id: row.distinct_id,
+                insert_id: row.event_id,
+                process_person_profile: row.attribution_kind == "account",
                 geoip_disable: true,
+                occurred_at: row.occurred_at,
                 app_version: env!("CARGO_PKG_VERSION"),
                 os_family: "macos",
                 release_channel: "gate",
-                route: input.route.map(AnalyticsRoute::as_property),
-                outcome: input.outcome.map(AnalyticsOutcome::as_property),
-                duration_bucket: input.duration_bucket.map(DurationBucket::as_property),
-                count_bucket: input.count_bucket.map(CountBucket::as_property),
+                unattributed_installation: row.attribution_kind == "installation",
+                failure_id: row.failure_id,
+                actor_channel: row.actor_channel,
+                manual_failure_marking: row.manual_failure_marking,
+                trace_count: row.trace_count,
+                span_count: row.span_count,
+                attempt_ordinal: row.attempt_ordinal,
+                outcome: row.outcome,
+                duration_bucket: row.duration_bucket,
+                route: row.route,
+                count_bucket: row.count_bucket,
             },
         }
     }
+}
 
+impl AnalyticsEnvelope {
     fn validate_size(&self) -> Result<(), TransportError> {
-        let bytes = serde_json::to_vec(self).map_err(|_| TransportError::permanent())?;
+        let bytes = serde_json::to_vec(self).map_err(|_| TransportError::provider())?;
         if bytes.len() > MAX_ENVELOPE_BYTES {
-            return Err(TransportError::permanent());
+            return Err(TransportError::provider());
         }
         Ok(())
     }
 }
 
 #[derive(Debug, Serialize)]
-struct PosthogCaptureRequest<'a> {
+struct PosthogCaptureRequest<'a, T> {
     api_key: &'a str,
-    event: &'static str,
-    properties: &'a AnalyticsProperties,
+    event: &'a str,
+    properties: &'a T,
+}
+
+#[derive(Debug, Serialize)]
+struct IdentifyProperties<'a> {
+    distinct_id: &'a str,
+    #[serde(rename = "$process_person_profile")]
+    process_person_profile: bool,
+    #[serde(rename = "$geoip_disable")]
+    geoip_disable: bool,
+    #[serde(rename = "$set_once")]
+    set_once: IdentifySetOnce<'a>,
+}
+
+#[derive(Debug, Serialize)]
+struct IdentifySetOnce<'a> {
+    email: &'a str,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct TransportError {
-    retryable: bool,
+    code: &'static str,
 }
 
 impl TransportError {
-    fn permanent() -> Self {
-        Self { retryable: false }
+    fn transport() -> Self {
+        Self { code: "transport" }
     }
 
-    fn retryable() -> Self {
-        Self { retryable: true }
+    fn rate_limited() -> Self {
+        Self {
+            code: "rate_limited",
+        }
+    }
+
+    fn provider() -> Self {
+        Self { code: "provider" }
     }
 }
 
 #[async_trait]
 trait AnalyticsTransport: Send + Sync {
     async fn send(&self, envelope: &AnalyticsEnvelope) -> Result<(), TransportError>;
+    async fn identify(&self, account_id: &str, email: &str) -> Result<(), TransportError>;
 }
 
 struct PosthogTransport {
@@ -282,31 +324,51 @@ impl PosthogTransport {
             project_token: project_token.to_owned(),
         })
     }
+
+    async fn post<T: Serialize + Sync>(
+        &self,
+        event: &str,
+        properties: &T,
+    ) -> Result<(), TransportError> {
+        let response = self
+            .client
+            .post(POSTHOG_CAPTURE_URL)
+            .json(&PosthogCaptureRequest {
+                api_key: &self.project_token,
+                event,
+                properties,
+            })
+            .send()
+            .await
+            .map_err(|_| TransportError::transport())?;
+        if response.status().is_success() {
+            Ok(())
+        } else if response.status() == StatusCode::TOO_MANY_REQUESTS {
+            Err(TransportError::rate_limited())
+        } else {
+            Err(TransportError::provider())
+        }
+    }
 }
 
 #[async_trait]
 impl AnalyticsTransport for PosthogTransport {
     async fn send(&self, envelope: &AnalyticsEnvelope) -> Result<(), TransportError> {
         envelope.validate_size()?;
-        let response = self
-            .client
-            .post(POSTHOG_CAPTURE_URL)
-            .json(&PosthogCaptureRequest {
-                api_key: &self.project_token,
-                event: envelope.event,
-                properties: &envelope.properties,
-            })
-            .send()
-            .await
-            .map_err(|_| TransportError::retryable())?;
-        if response.status().is_success() {
-            return Ok(());
-        }
-        if response.status() == StatusCode::TOO_MANY_REQUESTS || response.status().is_server_error()
-        {
-            return Err(TransportError::retryable());
-        }
-        Err(TransportError::permanent())
+        self.post(&envelope.event, &envelope.properties).await
+    }
+
+    async fn identify(&self, account_id: &str, email: &str) -> Result<(), TransportError> {
+        self.post(
+            "$identify",
+            &IdentifyProperties {
+                distinct_id: account_id,
+                process_person_profile: true,
+                geoip_disable: true,
+                set_once: IdentifySetOnce { email },
+            },
+        )
+        .await
     }
 }
 
@@ -320,98 +382,189 @@ fn valid_project_token(value: &str) -> bool {
 
 #[derive(Clone)]
 pub struct ProductAnalyticsState {
-    sender: Option<mpsc::Sender<QueuedEvent>>,
+    wake: Option<mpsc::Sender<()>>,
     data_dir: PathBuf,
-}
-
-#[derive(Debug)]
-struct QueuedEvent {
-    telemetry_id: Uuid,
-    envelope: AnalyticsEnvelope,
+    db: Db,
+    session_id: Uuid,
+    opened_failures: Arc<Mutex<HashSet<String>>>,
 }
 
 impl ProductAnalyticsState {
-    pub fn production(data_dir: PathBuf) -> Self {
+    pub fn production(data_dir: PathBuf, db: Db, identity: TelemetryIdentityState) -> Self {
         let Some(transport) = PosthogTransport::from_build_configuration() else {
             return Self {
-                sender: None,
+                wake: None,
                 data_dir,
+                db,
+                session_id: Uuid::new_v4(),
+                opened_failures: Arc::new(Mutex::new(HashSet::new())),
             };
         };
-        Self::with_transport(data_dir, Arc::new(transport))
+        Self::with_transport(data_dir, db, identity, Arc::new(transport))
     }
 
-    fn with_transport(data_dir: PathBuf, transport: Arc<dyn AnalyticsTransport>) -> Self {
-        let (sender, mut receiver) = mpsc::channel::<QueuedEvent>(ANALYTICS_QUEUE_CAPACITY);
+    fn with_transport(
+        data_dir: PathBuf,
+        db: Db,
+        identity: TelemetryIdentityState,
+        transport: Arc<dyn AnalyticsTransport>,
+    ) -> Self {
+        let (wake, mut receiver) = mpsc::channel::<()>(ANALYTICS_WAKE_CAPACITY);
         let worker_data_dir = data_dir.clone();
+        let worker_db = db.clone();
         tauri::async_runtime::spawn(async move {
-            while let Some(queued) = receiver.recv().await {
-                if !queued_event_is_still_authorized(&worker_data_dir, queued.telemetry_id) {
-                    continue;
-                }
-                if let Err(error) = transport.send(&queued.envelope).await {
-                    if error.retryable
-                        && queued_event_is_still_authorized(&worker_data_dir, queued.telemetry_id)
-                    {
-                        tokio::time::sleep(retry_jitter()).await;
-                        let _ = transport.send(&queued.envelope).await;
+            let mut identified_accounts = HashSet::new();
+            loop {
+                drain_outbox(
+                    &worker_data_dir,
+                    &worker_db,
+                    &identity,
+                    transport.as_ref(),
+                    &mut identified_accounts,
+                )
+                .await;
+                tokio::select! {
+                    value = receiver.recv() => {
+                        if value.is_none() { break; }
                     }
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                 }
             }
         });
-        Self {
-            sender: Some(sender),
+        let state = Self {
+            wake: Some(wake),
             data_dir,
-        }
+            db,
+            session_id: Uuid::new_v4(),
+            opened_failures: Arc::new(Mutex::new(HashSet::new())),
+        };
+        state.wake_worker();
+        state
     }
 
     pub fn capture(&self, input: CaptureProductEventInput) -> CaptureDisposition {
-        let settings = load_settings(&self.data_dir);
-        if settings.product_analytics_consent != ConsentState::Granted {
+        if !load_settings(&self.data_dir).product_analytics_enabled {
+            let _ = self.db.purge_analytics();
             return CaptureDisposition::NotConsented;
         }
-        let Some(telemetry_id) = settings.telemetry_id else {
+        let mut event = AnalyticsEvent::new(input.event.outbox_name(), Uuid::new_v4().to_string());
+        event.route = input.route.map(AnalyticsRoute::as_property);
+        event.outcome = input.outcome.map(AnalyticsOutcome::as_property);
+        event.duration_bucket = input.duration_bucket.map(DurationBucket::as_property);
+        event.count_bucket = input.count_bucket.map(CountBucket::as_property);
+        match self.db.enqueue_analytics(event) {
+            Ok(true) => {
+                self.wake_worker();
+                if self.wake.is_some() {
+                    CaptureDisposition::Queued
+                } else {
+                    CaptureDisposition::ProviderDisabled
+                }
+            }
+            Ok(false) | Err(_) => CaptureDisposition::QueueFull,
+        }
+    }
+
+    pub fn wake_worker(&self) {
+        if let Some(wake) = &self.wake {
+            let _ = wake.try_send(());
+        }
+    }
+
+    pub fn failure_opened(&self, failure_id: &str) -> CaptureDisposition {
+        if !load_settings(&self.data_dir).product_analytics_enabled {
             return CaptureDisposition::NotConsented;
-        };
-        let Some(sender) = &self.sender else {
-            return CaptureDisposition::ProviderDisabled;
-        };
-        let queued = QueuedEvent {
-            telemetry_id,
-            envelope: AnalyticsEnvelope::new(input, telemetry_id),
-        };
-        match sender.try_send(queued) {
-            Ok(()) => CaptureDisposition::Queued,
-            Err(mpsc::error::TrySendError::Full(_)) | Err(mpsc::error::TrySendError::Closed(_)) => {
+        }
+        let mut opened = self
+            .opened_failures
+            .lock()
+            .expect("opened Failure analytics lock poisoned");
+        if !opened.insert(failure_id.to_string()) {
+            return CaptureDisposition::Queued;
+        }
+        let mut event = AnalyticsEvent::new(
+            AnalyticsEventName::FailureOpened,
+            format!("{}:{failure_id}", self.session_id),
+        );
+        event.failure_id = Some(failure_id.to_string());
+        event.actor_channel = Some("desktop");
+        event.route = Some("failures");
+        match self.db.enqueue_analytics(event) {
+            Ok(true) => {
+                drop(opened);
+                self.wake_worker();
+                CaptureDisposition::Queued
+            }
+            Ok(false) | Err(_) => {
+                opened.remove(failure_id);
                 CaptureDisposition::QueueFull
             }
         }
     }
 }
 
-fn queued_event_is_still_authorized(data_dir: &Path, telemetry_id: Uuid) -> bool {
-    let settings = load_settings(data_dir);
-    settings.product_analytics_consent == ConsentState::Granted
-        && settings.telemetry_id == Some(telemetry_id)
+async fn drain_outbox(
+    data_dir: &Path,
+    db: &Db,
+    identity: &TelemetryIdentityState,
+    transport: &dyn AnalyticsTransport,
+    identified_accounts: &mut HashSet<String>,
+) {
+    if !load_settings(data_dir).product_analytics_enabled {
+        let _ = db.purge_analytics();
+        return;
+    }
+    let Ok(rows) = db.due_analytics(64) else {
+        return;
+    };
+    for row in rows {
+        if !load_settings(data_dir).product_analytics_enabled {
+            let _ = db.purge_analytics();
+            return;
+        }
+        if row.attribution_kind == "account" && !identified_accounts.contains(&row.distinct_id) {
+            let current = identity.snapshot();
+            if current.account_id.map(|id| id.to_string()).as_deref()
+                == Some(row.distinct_id.as_str())
+            {
+                if let Some(email) = current.email.as_deref() {
+                    if transport.identify(&row.distinct_id, email).await.is_ok() {
+                        identified_accounts.insert(row.distinct_id.clone());
+                    }
+                }
+            }
+        }
+        let retry_count = row.retry_count;
+        let event_id = row.event_id.clone();
+        match transport.send(&row.into()).await {
+            Ok(()) => {
+                let _ = db.accept_analytics(&event_id);
+            }
+            Err(error) => {
+                let next_retry = retry_count.saturating_add(1);
+                let delay = retry_delay_seconds(next_retry);
+                let _ = db.retry_analytics(&event_id, next_retry, delay, error.code);
+            }
+        }
+    }
 }
 
-fn retry_jitter() -> Duration {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.subsec_nanos() as u64)
-        .unwrap_or(0);
-    Duration::from_millis(100 + (nanos % 101))
+fn retry_delay_seconds(retry_count: u32) -> u64 {
+    2u64.saturating_pow(retry_count.min(12)).min(21_600)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+    use std::sync::{Arc, Mutex};
+
     use super::{
-        queued_event_is_still_authorized, valid_project_token, AnalyticsEnvelope,
-        CaptureDisposition, CaptureProductEventInput, ProductAnalyticsEventName,
-        ProductAnalyticsState,
+        retry_delay_seconds, valid_project_token, CaptureDisposition, CaptureProductEventInput,
+        ProductAnalyticsEventName, ProductAnalyticsState,
     };
-    use crate::services::settings::set_product_analytics_consent;
-    use crate::settings::ConsentState;
+    use crate::db::Db;
+    use crate::services::settings::set_product_analytics_enabled;
+    use crate::telemetry_identity::TelemetryIdentityState;
     use serde_json::json;
     use tempfile::tempdir;
     use uuid::Uuid;
@@ -440,52 +593,37 @@ mod tests {
     }
 
     #[test]
-    fn envelope_is_personless_and_contains_only_reviewed_properties() {
-        let telemetry_id = Uuid::new_v4();
-        let value =
-            serde_json::to_value(AnalyticsEnvelope::new(app_opened(), telemetry_id)).unwrap();
-        assert_eq!(value["event"], "app_opened");
-        assert_eq!(value["properties"]["distinct_id"], telemetry_id.to_string());
-        assert_eq!(value["properties"]["$process_person_profile"], false);
-        assert_eq!(value["properties"]["$geoip_disable"], true);
-        assert_eq!(value["properties"]["os_family"], "macos");
-        assert_eq!(value["properties"]["release_channel"], "gate");
-        assert!(value["properties"].get("email").is_none());
-        assert!(value["properties"].get("installation_id").is_none());
-        assert!(value["properties"].get("trace_id").is_none());
-        assert!(value["properties"].get("url").is_none());
-        assert!(value["properties"].get("path").is_none());
-        assert!(value["properties"].get("prompt").is_none());
-    }
-
-    #[test]
-    fn no_event_is_queued_before_consent_or_without_provider_configuration() {
+    fn default_on_capture_is_durable_even_when_provider_is_disabled() {
         let dir = tempdir().unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let identity = TelemetryIdentityState::new(Some(Uuid::new_v4()));
+        db.configure_telemetry_identity(identity);
         let state = ProductAnalyticsState {
-            sender: None,
+            wake: None,
             data_dir: dir.path().to_path_buf(),
+            db: db.clone(),
+            session_id: Uuid::new_v4(),
+            opened_failures: Arc::new(Mutex::new(HashSet::new())),
         };
-        assert_eq!(
-            state.capture(app_opened()),
-            CaptureDisposition::NotConsented
-        );
-
-        set_product_analytics_consent(dir.path(), ConsentState::Granted).unwrap();
         assert_eq!(
             state.capture(app_opened()),
             CaptureDisposition::ProviderDisabled
         );
+        assert_eq!(db.analytics_outbox_health().unwrap().pending, 1);
+
+        set_product_analytics_enabled(dir.path(), false).unwrap();
+        assert_eq!(
+            state.capture(app_opened()),
+            CaptureDisposition::NotConsented
+        );
+        assert_eq!(db.analytics_outbox_health().unwrap().pending, 0);
     }
 
     #[test]
-    fn revocation_invalidates_already_queued_identity() {
-        let dir = tempdir().unwrap();
-        let granted = set_product_analytics_consent(dir.path(), ConsentState::Granted).unwrap();
-        let telemetry_id = granted.telemetry_id.unwrap();
-        assert!(queued_event_is_still_authorized(dir.path(), telemetry_id));
-
-        set_product_analytics_consent(dir.path(), ConsentState::Denied).unwrap();
-        assert!(!queued_event_is_still_authorized(dir.path(), telemetry_id));
+    fn retry_backoff_is_bounded() {
+        assert_eq!(retry_delay_seconds(1), 2);
+        assert_eq!(retry_delay_seconds(2), 4);
+        assert_eq!(retry_delay_seconds(99), 4_096);
     }
 
     #[test]

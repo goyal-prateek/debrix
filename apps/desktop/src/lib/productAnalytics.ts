@@ -3,13 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 export type ProductAnalyticsEventName =
   | "APP_OPENED"
   | "AUTH_COMPLETED"
-  | "FAILURE_OPENED"
-  | "EXPERIMENT_STARTED"
-  | "EXPERIMENT_COMPLETED"
-  | "VERIFICATION_STARTED"
-  | "VERIFICATION_COMPLETED"
-  | "REGRESSION_STARTED"
-  | "REGRESSION_COMPLETED"
   | "UPDATE_PROMPTED"
   | "UPDATE_INSTALLED"
   | "DIAGNOSTICS_EXPORTED";

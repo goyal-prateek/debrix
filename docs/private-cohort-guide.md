@@ -48,8 +48,9 @@ and contact support.
    creation succeed.
 7. Review the local-data promise. Prompts, evidence, payloads, experiments,
    audit history, and Fixed proof remain on the Mac.
-8. Choose product-analytics and crash-report consent separately. Both are
-   optional and default off.
+8. Product analytics and sanitized crash reporting are enabled by default and
+   have separate opt-outs under **Settings → Privacy**. Review the privacy
+   notice before continuing.
 9. Connect the Python SDK:
 
    ```python
@@ -97,6 +98,11 @@ Open **Settings → Diagnostics & Support** for:
 
 The report excludes prompts, payloads, evidence, paths, email, account and
 installation IDs, tokens, and artifact URLs.
+
+Product analytics is separate from diagnostics. It uses the Gate account ID
+and email, includes exact Failure IDs on reviewed Failure events, and records
+exact trace/Failure/experiment counts. Sentry receives account ID and email but
+never a Failure or installation ID. Neither provider receives forensic content.
 
 If Debrix opens in recovery-only mode:
 

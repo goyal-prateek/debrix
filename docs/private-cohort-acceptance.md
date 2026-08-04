@@ -8,8 +8,9 @@
 Date: ____________________
 
 The machine acceptance result and this human checklist contain states and
-stable codes only. Do not paste prompts, payloads, trace/Failure IDs, email,
-paths, tokens, OTPs, or private URLs.
+stable codes only. Do not paste prompts, payloads, email, paths, tokens, OTPs,
+or private URLs. Exact Failure IDs belong only in the reviewed PostHog Failure
+event contract, not this checklist.
 
 ## Automated evidence
 
@@ -37,11 +38,16 @@ paths, tokens, OTPs, or private URLs.
       the current DMG, and can issue a fresh handoff.
 - [ ] Revoked-account installer recovery cannot download or authenticate.
 - [ ] Onboarding resumes correctly after one deliberate restart.
-- [ ] Both consent choices are explicit and remain changeable.
+- [ ] Onboarding has five steps with no consent gate.
+- [ ] Product analytics and crash reporting start on and have independent,
+      accessible Privacy opt-outs; a prior explicit opt-out remains off.
 - [ ] Python SDK sends a real local trace.
 - [ ] IDE MCP connection reports listening and can read the trace.
 - [ ] A real failed trace is promoted to a Failure.
 - [ ] One controlled experiment records its decision and live transition.
+- [ ] Hosted analytics shows exact deduplicated trace/span counts, one Failure
+      promotion, multiple experiment attempts for that Failure ID, and one
+      resolution after an offline/restart retry rehearsal.
 - [ ] A real source change is recorded.
 - [ ] No-override verification produces pass/fail/inconclusive correctly.
 - [ ] Only no-override pass produces Fixed proof.
@@ -53,6 +59,8 @@ paths, tokens, OTPs, or private URLs.
 - [ ] Recovery rehearsal preserves the failed source, restores a verified
       backup, and requires restart.
 - [ ] No console/log/report contains a privacy canary.
+- [ ] Sentry receives account ID/email and no Failure ID, installation ID,
+      prompt, payload, path, request, stack, or free-form error.
 
 ## Support escalation template
 

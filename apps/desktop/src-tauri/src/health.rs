@@ -12,6 +12,9 @@ pub struct HealthSnapshot {
     pub pending_ingest: u64,
     pub payloads_bytes: u64,
     pub db_bytes: u64,
+    pub analytics_outbox_pending: u64,
+    pub analytics_outbox_retrying: u64,
+    pub analytics_outbox_full: bool,
 }
 
 #[derive(Clone, Default)]

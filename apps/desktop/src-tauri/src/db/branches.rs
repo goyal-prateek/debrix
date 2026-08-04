@@ -2574,6 +2574,7 @@ impl Db {
         session: Option<ExperimentSessionCreate>,
     ) -> Result<Branch, FailureServiceError> {
         let actor = actor.validate()?;
+        let analytics_session_id = session.as_ref().map(|value| value.id.as_str().to_string());
         input.title = normalize_required(&input.title, 200, "title")?;
         input.hypothesis = normalize_required(&input.hypothesis, 50_000, "hypothesis")?;
         input.change_summary = normalize_optional(input.change_summary, 50_000, "changeSummary")?;
@@ -2827,6 +2828,20 @@ impl Db {
                 occurred_at: &now,
             },
         )?;
+        if let Some(session_id) = analytics_session_id {
+            let mut analytics_event = super::analytics::AnalyticsEvent::new(
+                super::analytics::AnalyticsEventName::ExperimentCreated,
+                session_id,
+            );
+            analytics_event.failure_id = Some(input.failure_id.as_str().to_string());
+            analytics_event.actor_channel = Some(match actor.kind {
+                ActorKind::DesktopUser => "desktop",
+                ActorKind::IdeAgent => "mcp",
+                ActorKind::System => "system",
+            });
+            self.enqueue_analytics_tx(&tx, &analytics_event)
+                .map_err(db_error("enqueue_experiment_created_analytics"))?;
+        }
         tx.commit().map_err(db_error("commit_create_branch"))?;
         Ok(branch)
     }
@@ -3777,6 +3792,28 @@ impl Db {
                 occurred_at: &now,
             },
         )?;
+        let is_experiment: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM failure_experiment_sessions WHERE branch_id = ?1)",
+                params![input.branch_id.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(db_error("read_arm_experiment_analytics"))?;
+        if is_experiment {
+            let mut analytics_event = super::analytics::AnalyticsEvent::new(
+                super::analytics::AnalyticsEventName::ExperimentRunStarted,
+                id.as_str(),
+            );
+            analytics_event.failure_id = Some(failure_id.as_str().to_string());
+            analytics_event.attempt_ordinal = Some(attempt_number as u32);
+            analytics_event.actor_channel = Some(match actor.kind {
+                ActorKind::DesktopUser => "desktop",
+                ActorKind::IdeAgent => "mcp",
+                ActorKind::System => "system",
+            });
+            self.enqueue_analytics_tx(&tx, &analytics_event)
+                .map_err(db_error("enqueue_experiment_started_analytics"))?;
+        }
         tx.commit().map_err(db_error("commit_arm_branch"))?;
         Ok(attempt)
     }
@@ -3959,6 +3996,39 @@ impl Db {
                 occurred_at: &now,
             },
         )?;
+        if terminal {
+            let is_experiment: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM failure_experiment_sessions WHERE branch_id = ?1)",
+                    params![before.branch_id.as_str()],
+                    |row| row.get(0),
+                )
+                .map_err(db_error("read_terminal_experiment_analytics"))?;
+            if is_experiment {
+                let mut analytics_event = super::analytics::AnalyticsEvent::new(
+                    super::analytics::AnalyticsEventName::ExperimentRunCompleted,
+                    input.attempt_id.as_str(),
+                );
+                analytics_event.failure_id = Some(failure_id.as_str().to_string());
+                analytics_event.attempt_ordinal = Some(before.attempt_number as u32);
+                analytics_event.outcome = Some(match input.next_status {
+                    BranchAttemptStatus::Cancelled => "cancelled",
+                    BranchAttemptStatus::Failed => "failed",
+                    _ => "failed",
+                });
+                analytics_event.duration_bucket = Some(super::analytics::duration_bucket_between(
+                    &before.created_at,
+                    &now,
+                ));
+                analytics_event.actor_channel = Some(match actor.kind {
+                    ActorKind::DesktopUser => "desktop",
+                    ActorKind::IdeAgent => "mcp",
+                    ActorKind::System => "system",
+                });
+                self.enqueue_analytics_tx(&tx, &analytics_event)
+                    .map_err(db_error("enqueue_terminal_experiment_analytics"))?;
+            }
+        }
         tx.commit()
             .map_err(db_error("commit_transition_branch_attempt"))?;
         Ok(after)
@@ -5580,6 +5650,13 @@ impl Db {
                 |row| row.get(0),
             )
             .map_err(db_error("read_complete_experiment_session"))?;
+        let is_experiment: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM failure_experiment_sessions WHERE branch_id = ?1)",
+                params![before.branch_id.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(db_error("read_complete_experiment_analytics"))?;
         if before.status != BranchAttemptStatus::RunningLive
             && !(guided_session && before.status == BranchAttemptStatus::Replaying)
         {
@@ -5741,6 +5818,26 @@ impl Db {
                 occurred_at: &now,
             },
         )?;
+        if is_experiment {
+            let mut analytics_event = super::analytics::AnalyticsEvent::new(
+                super::analytics::AnalyticsEventName::ExperimentRunCompleted,
+                input.attempt_id.as_str(),
+            );
+            analytics_event.failure_id = Some(failure_id.as_str().to_string());
+            analytics_event.attempt_ordinal = Some(before.attempt_number as u32);
+            analytics_event.outcome = Some("succeeded");
+            analytics_event.duration_bucket = Some(super::analytics::duration_bucket_between(
+                &before.created_at,
+                &now,
+            ));
+            analytics_event.actor_channel = Some(match actor.kind {
+                ActorKind::DesktopUser => "desktop",
+                ActorKind::IdeAgent => "mcp",
+                ActorKind::System => "system",
+            });
+            self.enqueue_analytics_tx(&tx, &analytics_event)
+                .map_err(db_error("enqueue_experiment_completed_analytics"))?;
+        }
         tx.commit()
             .map_err(db_error("commit_complete_branch_attempt"))?;
         Ok(snapshot)
@@ -6209,6 +6306,9 @@ mod tests {
     #[test]
     fn draft_experiment_session_is_durable_and_hidden_from_branch_graph() {
         let db = Db::open_in_memory().unwrap();
+        db.configure_telemetry_identity(crate::telemetry_identity::TelemetryIdentityState::new(
+            Some(uuid::Uuid::new_v4()),
+        ));
         let failure_id = seed_failure(&db, 'a');
         let mut second = rule();
         second.operation_name = "summarize".into();
@@ -6255,6 +6355,13 @@ mod tests {
                 .sessions
                 .len(),
             1
+        );
+        let analytics = db.due_analytics(10).unwrap();
+        assert_eq!(analytics.len(), 1);
+        assert_eq!(analytics[0].event_name, "experiment_created");
+        assert_eq!(
+            analytics[0].failure_id.as_deref(),
+            Some(failure_id.as_str())
         );
     }
 
