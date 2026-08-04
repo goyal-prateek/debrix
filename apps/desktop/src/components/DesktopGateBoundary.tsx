@@ -204,14 +204,30 @@ export function DesktopLogin({
           stay on this Mac.
         </p>
 
+        <div className="mt-5 rounded border border-border bg-muted/30 p-4">
+          <p className="text-sm font-medium text-foreground">
+            Installing from a new invitation?
+          </p>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            Return to the invitation page, verify your email there, then choose
+            <span className="font-medium text-foreground">
+              {" "}Open signed in
+            </span>
+            . The email form below is for an account you already verified.
+          </p>
+        </div>
+
+        <h2 className="mt-6 text-sm font-semibold text-foreground">
+          Already verified?
+        </h2>
         {step === "email" ? (
-          <form className="mt-6 space-y-4" onSubmit={requestCode}>
+          <form className="mt-4 space-y-4" onSubmit={requestCode}>
             <div>
               <label
                 className="mb-1.5 block text-sm font-medium text-foreground"
                 htmlFor="desktop-auth-email"
               >
-                Invited email
+                Verified account email
               </label>
               <input
                 autoComplete="email"
