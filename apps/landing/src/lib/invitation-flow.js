@@ -1,3 +1,5 @@
+import { mountUnsignedMacInstall } from './unsigned-macos-install.js'
+
 const API_BASE = 'https://api.debrix.io/www/desktop-gate/v1'
 const invitationSecret = window.location.hash.startsWith('#')
   ? window.location.hash.slice(1)
@@ -66,6 +68,8 @@ function setStatus(message, tone = 'neutral') {
   statusNode.classList.toggle('text-destructive', tone === 'error')
   statusNode.hidden = false
 }
+
+const unsignedMacInstall = mountUnsignedMacInstall('invite', setStatus)
 
 function showUnavailable(code = 'INVALID_INVITATION') {
   const presentations = {
@@ -204,6 +208,7 @@ async function initialize() {
         : current.release
           ? 'Open the DMG and drag Debrix into Applications. Because this private build is not notarized, macOS may require System Settings → Privacy & Security → Open Anyway.'
           : 'A verified desktop build has not been published yet. You can return to this private link later.'
+    unsignedMacInstall.showFor(current.release)
     downloadButton.disabled = !current.release
     setStatus(
       'Invitation accepted. Complete installation before verifying your email.',

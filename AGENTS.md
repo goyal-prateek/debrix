@@ -205,6 +205,23 @@ artifacts, third-party agents only need:
 
 ## Decision log
 
+### 2026-08-04 — Ad-hoc desktop releases include a scoped Terminal fallback
+
+**Context:** The private Apple Silicon cohort must be able to install Debrix
+before Developer ID membership and notarization are available. The release
+pipeline already produces and verifies an ad-hoc-signed DMG, but macOS can
+quarantine the downloaded app and the invitation flow previously mentioned
+only the System Settings override.
+
+**Decision:** A reviewed `ADHOC` release may be published to the private cohort
+without an Apple Developer account. Invitation and installer-recovery pages
+show a copyable Terminal fallback only for ad-hoc releases, after the user has
+dragged Debrix into Applications and checked the published SHA-256. The command
+removes `com.apple.quarantine` only from `/Applications/Debrix.app` and then
+opens that app. Debrix must never instruct users to disable Gatekeeper or SIP
+globally. Developer ID releases continue to use the normal launch path without
+this fallback.
+
 ### 2026-08-02 — Landing hero leads with the verified-fix outcome
 
 **Context:** The category-led hero repeated “debugger” without first naming the
