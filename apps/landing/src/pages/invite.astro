@@ -1,5 +1,6 @@
 ---
 import UnsignedMacInstall from '@/components/UnsignedMacInstall.astro'
+import BrandMark from '@/components/landing/BrandMark.astro'
 import '@/styles/global.css'
 ---
 
@@ -30,8 +31,8 @@ import '@/styles/global.css'
     </a>
     <header class="border-b border-border">
       <div class="mx-auto flex min-h-16 max-w-4xl items-center px-5 sm:px-8">
-        <a class="inline-flex min-h-11 items-center font-display text-xl font-semibold tracking-tight" href="/" aria-label="Debrix home">
-          Debrix
+        <a class="inline-flex min-h-11 items-center" href="/" aria-label="Debrix home">
+          <BrandMark size="sm" />
         </a>
         <span class="ml-auto font-mono text-xs tracking-wide text-muted-foreground uppercase">
           Private invitation
@@ -157,8 +158,10 @@ import '@/styles/global.css'
             <code id="release-sha" class="text-xs">—</code>
             <button
               id="copy-checksum-button"
-              class="mt-2 inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
+              class="mt-2 inline-flex min-h-11 cursor-pointer items-center text-xs font-medium underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
               type="button"
+              aria-live="polite"
+              aria-atomic="true"
               disabled
             >
               Copy checksum
@@ -306,8 +309,10 @@ import '@/styles/global.css'
           </button>
           <button
             id="copy-handoff-button"
-            class="inline-flex min-h-11 items-center rounded-md border border-border px-5 text-sm font-medium hover:bg-muted"
+            class="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border px-5 text-sm font-medium hover:bg-muted"
             type="button"
+            aria-live="polite"
+            aria-atomic="true"
           >
             Copy handoff code
           </button>
