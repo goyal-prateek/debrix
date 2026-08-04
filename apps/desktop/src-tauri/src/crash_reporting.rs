@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::settings::{load_settings, ConsentState};
+use crate::settings::load_settings;
+use crate::telemetry_identity::{TelemetryIdentity, TelemetryIdentityState};
 
 const CRASH_QUEUE_CAPACITY: usize = 16;
 const MAX_CRASH_EVENT_BYTES: usize = 2_048;
@@ -167,16 +168,20 @@ struct SentryEvent {
     release: String,
     environment: &'static str,
     tags: BTreeMap<&'static str, &'static str>,
-    user: SentryIpSuppression,
+    user: SentryUser,
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct SentryIpSuppression {
+struct SentryUser {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<String>,
     ip_address: &'static str,
 }
 
 impl SentryEvent {
-    fn new(input: CaptureCrashEventInput) -> Self {
+    fn new(input: CaptureCrashEventInput, identity: &TelemetryIdentity) -> Self {
         let mut tags = BTreeMap::new();
         tags.insert("component", input.component.as_tag());
         tags.insert("error_code", input.error_code.as_tag());
@@ -195,7 +200,9 @@ impl SentryEvent {
             // Sentry otherwise derives city-level geography from the transport
             // address even when raw IP storage is disabled. This fixed
             // non-routable sentinel is scrubbed to null by the hosted project.
-            user: SentryIpSuppression {
+            user: SentryUser {
+                id: identity.account_id,
+                email: identity.email.clone(),
                 ip_address: "0.0.0.0",
             },
         }
@@ -331,21 +338,27 @@ pub struct CrashReporterState {
     transport: Option<Arc<dyn CrashTransport>>,
     sender: Option<mpsc::Sender<SentryEvent>>,
     data_dir: PathBuf,
+    identity: TelemetryIdentityState,
 }
 
 impl CrashReporterState {
-    pub fn production(data_dir: PathBuf) -> Self {
+    pub fn production(data_dir: PathBuf, identity: TelemetryIdentityState) -> Self {
         let Some(transport) = SentryTransport::from_build_configuration() else {
             return Self {
                 transport: None,
                 sender: None,
                 data_dir,
+                identity,
             };
         };
-        Self::with_transport(data_dir, Arc::new(transport))
+        Self::with_transport(data_dir, identity, Arc::new(transport))
     }
 
-    fn with_transport(data_dir: PathBuf, transport: Arc<dyn CrashTransport>) -> Self {
+    fn with_transport(
+        data_dir: PathBuf,
+        identity: TelemetryIdentityState,
+        transport: Arc<dyn CrashTransport>,
+    ) -> Self {
         let (sender, mut receiver) = mpsc::channel::<SentryEvent>(CRASH_QUEUE_CAPACITY);
         let worker_data_dir = data_dir.clone();
         let worker_transport = transport.clone();
@@ -366,6 +379,7 @@ impl CrashReporterState {
             transport: Some(transport),
             sender: Some(sender),
             data_dir,
+            identity,
         }
     }
 
@@ -376,7 +390,7 @@ impl CrashReporterState {
         let Some(sender) = &self.sender else {
             return CrashCaptureDisposition::ProviderDisabled;
         };
-        match sender.try_send(SentryEvent::new(input)) {
+        match sender.try_send(SentryEvent::new(input, &self.identity.snapshot())) {
             Ok(()) => CrashCaptureDisposition::Queued,
             Err(mpsc::error::TrySendError::Full(_)) | Err(mpsc::error::TrySendError::Closed(_)) => {
                 CrashCaptureDisposition::QueueFull
@@ -391,11 +405,14 @@ impl CrashReporterState {
         let Some(transport) = &self.transport else {
             return TestCrashDisposition::ProviderDisabled;
         };
-        let event = SentryEvent::new(CaptureCrashEventInput {
-            error_code: CrashErrorCode::DiagnosticTest,
-            component: CrashComponent::Diagnostics,
-            severity: CrashSeverity::Warning,
-        });
+        let event = SentryEvent::new(
+            CaptureCrashEventInput {
+                error_code: CrashErrorCode::DiagnosticTest,
+                component: CrashComponent::Diagnostics,
+                severity: CrashSeverity::Warning,
+            },
+            &self.identity.snapshot(),
+        );
         match transport.send(&event).await {
             Ok(()) => TestCrashDisposition::Sent,
             Err(error) if error.retryable && crash_reporting_is_authorized(&self.data_dir) => {
@@ -424,7 +441,7 @@ pub fn install_privacy_safe_panic_hook(state: CrashReporterState) {
 }
 
 fn crash_reporting_is_authorized(data_dir: &Path) -> bool {
-    load_settings(data_dir).crash_reporting_consent == ConsentState::Granted
+    load_settings(data_dir).crash_reporting_enabled
 }
 
 fn retry_jitter() -> Duration {
@@ -442,10 +459,10 @@ mod tests {
         CrashComponent, CrashErrorCode, CrashReporterState, CrashSeverity, ParsedSentryDsn,
         SentryEvent,
     };
-    use crate::services::settings::set_crash_reporting_consent;
-    use crate::settings::ConsentState;
+    use crate::services::settings::set_crash_reporting_enabled;
     use serde_json::json;
     use tempfile::tempdir;
+    use uuid::Uuid;
 
     fn diagnostic_input() -> CaptureCrashEventInput {
         CaptureCrashEventInput {
@@ -482,20 +499,28 @@ mod tests {
 
     #[test]
     fn sentry_event_has_only_stable_sanitized_fields() {
-        let value = serde_json::to_value(SentryEvent::new(diagnostic_input())).unwrap();
+        let identity = crate::telemetry_identity::TelemetryIdentityState::new(Some(Uuid::new_v4()));
+        identity.identify(
+            Uuid::parse_str("00000000-0000-4000-8000-000000000123").unwrap(),
+            Some("person@example.com".to_string()),
+        );
+        let value =
+            serde_json::to_value(SentryEvent::new(diagnostic_input(), &identity.snapshot()))
+                .unwrap();
         assert_eq!(value["message"], "DEBRIX_DIAGNOSTIC_TEST");
         assert_eq!(value["tags"]["component"], "diagnostics");
         assert_eq!(value["tags"]["error_code"], "diagnostic_test");
         assert_eq!(value["tags"]["os_family"], "macos");
         assert!(value.get("exception").is_none());
         assert_eq!(value["user"]["ip_address"], "0.0.0.0");
-        assert_eq!(value["user"].as_object().unwrap().len(), 1);
+        assert_eq!(value["user"]["id"], "00000000-0000-4000-8000-000000000123");
+        assert_eq!(value["user"]["email"], "person@example.com");
+        assert_eq!(value["user"].as_object().unwrap().len(), 3);
         assert!(value.get("request").is_none());
         assert!(value.get("breadcrumbs").is_none());
         assert!(value.get("contexts").is_none());
         let raw = serde_json::to_string(&value).unwrap();
         for forbidden in [
-            "person@example.com",
             "secret-token",
             "private prompt",
             "/Users/private",
@@ -527,18 +552,14 @@ mod tests {
     }
 
     #[test]
-    fn no_crash_is_queued_before_consent_or_without_provider_configuration() {
+    fn default_on_crash_reporting_reaches_provider_boundary() {
         let dir = tempdir().unwrap();
         let state = CrashReporterState {
             transport: None,
             sender: None,
             data_dir: dir.path().to_path_buf(),
+            identity: crate::telemetry_identity::TelemetryIdentityState::new(Some(Uuid::new_v4())),
         };
-        assert_eq!(
-            state.capture(diagnostic_input()),
-            CrashCaptureDisposition::NotConsented
-        );
-        set_crash_reporting_consent(dir.path(), ConsentState::Granted).unwrap();
         assert_eq!(
             state.capture(diagnostic_input()),
             CrashCaptureDisposition::ProviderDisabled
@@ -548,9 +569,8 @@ mod tests {
     #[test]
     fn revocation_invalidates_queued_crash_work() {
         let dir = tempdir().unwrap();
-        set_crash_reporting_consent(dir.path(), ConsentState::Granted).unwrap();
         assert!(crash_reporting_is_authorized(dir.path()));
-        set_crash_reporting_consent(dir.path(), ConsentState::Denied).unwrap();
+        set_crash_reporting_enabled(dir.path(), false).unwrap();
         assert!(!crash_reporting_is_authorized(dir.path()));
     }
 }

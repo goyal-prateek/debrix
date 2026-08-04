@@ -149,6 +149,9 @@ export type HealthSnapshot = {
   pendingIngest: number;
   payloadsBytes: number;
   dbBytes: number;
+  analyticsOutboxPending?: number;
+  analyticsOutboxRetrying?: number;
+  analyticsOutboxFull?: boolean;
 };
 
 export type PayloadMeta = {
@@ -1419,10 +1422,8 @@ export type MemoryConversation = {
 };
 
 export type AppIconPreference = "light" | "dark";
-export type ConsentState = "UNSET" | "GRANTED" | "DENIED";
 export type OnboardingStep =
   | "PRIVACY"
-  | "CONSENT"
   | "PYTHON_SDK"
   | "MCP"
   | "DIAGNOSTICS"
@@ -1436,10 +1437,10 @@ export type AppSettings = {
   mocksEnabled?: boolean;
   /** When false, Replay UI only offers tools_only (Mode A). */
   advancedReplayEnabled?: boolean;
-  /** Explicit, default-off anonymous product analytics consent. */
-  productAnalyticsConsent?: ConsentState;
-  /** Explicit, default-off privacy-safe crash reporting consent. */
-  crashReportingConsent?: ConsentState;
+  /** Default-on product analytics; the user can opt out independently. */
+  productAnalyticsEnabled: boolean;
+  /** Default-on sanitized crash reporting; the user can opt out independently. */
+  crashReportingEnabled: boolean;
   /** Latest onboarding contract completed on this installation. */
   onboardingCompletedVersion?: number;
   /** Furthest safe, resumable step in the active onboarding contract. */

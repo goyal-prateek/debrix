@@ -20,6 +20,7 @@ mod semconv;
 pub mod services;
 pub mod settings;
 pub mod telemetry;
+pub mod telemetry_identity;
 pub mod updates;
 pub mod verification;
 
@@ -73,7 +74,7 @@ use recovery::{
 };
 use serde::Serialize;
 use services::status::AppStatus;
-use settings::{load_settings, save_settings, AppSettings, ConsentState, OnboardingStep};
+use settings::{load_settings, save_settings, AppSettings, OnboardingStep};
 use sha2::{Digest, Sha256};
 use std::{
     path::PathBuf,
@@ -81,7 +82,11 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
-use telemetry::{CaptureDisposition, CaptureProductEventInput, ProductAnalyticsState};
+use telemetry::{
+    AnalyticsOutcome, AnalyticsRoute, CaptureDisposition, CaptureProductEventInput,
+    ProductAnalyticsEventName, ProductAnalyticsState,
+};
+use telemetry_identity::TelemetryIdentityState;
 use verification::{
     ActualChange, ArchiveRegressionInput, ArmFixVerificationInput, CancelVerificationAttemptInput,
     EvaluateTracePredicateInput, FailureRegressionDetail, FixedProof, GenerateRegressionInput,
@@ -214,7 +219,13 @@ fn otlp_stats(state: tauri::State<'_, IngestState>) -> (u64, u64) {
 #[tauri::command]
 fn ingest_health(state: tauri::State<'_, IngestState>) -> HealthSnapshot {
     state.refresh_disk_stats();
-    state.health.snapshot()
+    let mut snapshot = state.health.snapshot();
+    if let Ok(outbox) = state.db.analytics_outbox_health() {
+        snapshot.analytics_outbox_pending = outbox.pending;
+        snapshot.analytics_outbox_retrying = outbox.retrying;
+        snapshot.analytics_outbox_full = outbox.full;
+    }
+    snapshot
 }
 
 #[tauri::command]
@@ -442,11 +453,20 @@ async fn request_desktop_login_code(
 
 #[tauri::command]
 async fn verify_desktop_login_code(
-    state: tauri::State<'_, DesktopAuthState>,
+    auth: tauri::State<'_, DesktopAuthState>,
+    analytics: tauri::State<'_, ProductAnalyticsState>,
     email: String,
     code: String,
 ) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
-    state.verify_code(email, code).await
+    let snapshot = auth.verify_code(email, code).await?;
+    let _ = analytics.capture(CaptureProductEventInput {
+        event: ProductAnalyticsEventName::AuthCompleted,
+        route: Some(AnalyticsRoute::Auth),
+        outcome: Some(AnalyticsOutcome::Succeeded),
+        duration_bucket: None,
+        count_bucket: None,
+    });
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -465,10 +485,19 @@ async fn logout_desktop_session(
 
 #[tauri::command]
 async fn redeem_desktop_handoff_code(
-    state: tauri::State<'_, DesktopAuthState>,
+    auth: tauri::State<'_, DesktopAuthState>,
+    analytics: tauri::State<'_, ProductAnalyticsState>,
     code: String,
 ) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
-    state.redeem_private_handoff_code(code.trim()).await
+    let snapshot = auth.redeem_private_handoff_code(code.trim()).await?;
+    let _ = analytics.capture(CaptureProductEventInput {
+        event: ProductAnalyticsEventName::AuthCompleted,
+        route: Some(AnalyticsRoute::Auth),
+        outcome: Some(AnalyticsOutcome::Succeeded),
+        duration_bucket: None,
+        count_bucket: None,
+    });
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1008,11 +1037,20 @@ fn complete_desktop_onboarding(
 }
 
 #[tauri::command]
-fn set_product_analytics_consent(
-    state: tauri::State<'_, IngestState>,
-    consent: ConsentState,
+fn set_product_analytics_enabled(
+    ingest: tauri::State<'_, IngestState>,
+    analytics: tauri::State<'_, ProductAnalyticsState>,
+    enabled: bool,
 ) -> Result<AppSettings, String> {
-    services::settings::set_product_analytics_consent(&state.data_dir, consent)
+    let settings = services::settings::set_product_analytics_enabled(&ingest.data_dir, enabled)?;
+    if !enabled {
+        ingest
+            .db
+            .purge_analytics()
+            .map_err(|_| "ANALYTICS_OUTBOX_PURGE_FAILED".to_string())?;
+    }
+    analytics.wake_worker();
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -1024,11 +1062,19 @@ fn capture_product_event(
 }
 
 #[tauri::command]
-fn set_crash_reporting_consent(
+fn record_failure_opened(
+    state: tauri::State<'_, ProductAnalyticsState>,
+    failure_id: FailureId,
+) -> CaptureDisposition {
+    state.failure_opened(failure_id.as_str())
+}
+
+#[tauri::command]
+fn set_crash_reporting_enabled(
     state: tauri::State<'_, IngestState>,
-    consent: ConsentState,
+    enabled: bool,
 ) -> Result<AppSettings, String> {
-    services::settings::set_crash_reporting_consent(&state.data_dir, consent)
+    services::settings::set_crash_reporting_enabled(&state.data_dir, enabled)
 }
 
 #[tauri::command]
@@ -1914,7 +1960,14 @@ pub fn run() {
             if !recovery_only {
                 control_plane::spawn_production_refresh(desktop_gate);
             }
-            let desktop_auth = DesktopAuthState::production(&data_dir);
+            let telemetry_identity = TelemetryIdentityState::new(
+                control_plane::load_or_create_installation_id(&data_dir).ok(),
+            );
+            ingest
+                .db
+                .configure_telemetry_identity(telemetry_identity.clone());
+            app.manage(telemetry_identity.clone());
+            let desktop_auth = DesktopAuthState::production(&data_dir, telemetry_identity.clone());
             app.manage(desktop_auth.clone());
             app.manage(SafeDeepLinkState::default());
             if !recovery_only {
@@ -1940,8 +1993,21 @@ pub fn run() {
                     }
                 });
             }
-            app.manage(ProductAnalyticsState::production(data_dir.clone()));
-            let crash_reporter = CrashReporterState::production(data_dir.clone());
+            let product_analytics = ProductAnalyticsState::production(
+                data_dir.clone(),
+                ingest.db.clone(),
+                telemetry_identity.clone(),
+            );
+            let _ = product_analytics.capture(CaptureProductEventInput {
+                event: ProductAnalyticsEventName::AppOpened,
+                route: Some(AnalyticsRoute::Failures),
+                outcome: None,
+                duration_bucket: None,
+                count_bucket: None,
+            });
+            app.manage(product_analytics);
+            let crash_reporter =
+                CrashReporterState::production(data_dir.clone(), telemetry_identity);
             app.manage(crash_reporter.clone());
             crash_reporting::install_privacy_safe_panic_hook(crash_reporter);
 
@@ -2016,9 +2082,10 @@ pub fn run() {
             get_app_settings,
             advance_desktop_onboarding,
             complete_desktop_onboarding,
-            set_product_analytics_consent,
+            set_product_analytics_enabled,
             capture_product_event,
-            set_crash_reporting_consent,
+            record_failure_opened,
+            set_crash_reporting_enabled,
             capture_crash_event,
             send_test_crash_report,
             set_app_icon,

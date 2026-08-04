@@ -14,6 +14,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::control_plane::{load_or_create_installation_id, macos_version};
+use crate::telemetry_identity::TelemetryIdentityState;
 
 const PRODUCTION_AUTH_BASE_URL: &str = "https://api.debrix.io/www/desktop-gate/v1/";
 const KEYCHAIN_SERVICE: &str = "io.debrix.app.desktop-gate";
@@ -27,6 +28,8 @@ const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 struct StoredCredentials {
     account_id: Uuid,
     installation_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    email: Option<String>,
     access_token: String,
     access_expires_at: String,
     refresh_token: String,
@@ -42,6 +45,14 @@ impl StoredCredentials {
                 "AUTH_INSTALLATION_MISMATCH",
                 "The stored sign-in session belongs to another installation.",
             ));
+        }
+        if let Some(email) = &self.email {
+            if normalize_email(email.clone())? != *email {
+                return Err(DesktopAuthError::safety(
+                    "AUTH_EMAIL_INVALID",
+                    "The stored sign-in identity is invalid.",
+                ));
+            }
         }
         validate_expiry_range(&self.access_expires_at, &self.session_expires_at)
     }
@@ -323,6 +334,8 @@ struct RefreshSessionRequest<'a> {
 struct SessionTokensResponse {
     account_id: Uuid,
     installation_id: Uuid,
+    #[serde(default)]
+    email: Option<String>,
     access_token: String,
     access_expires_at: String,
     refresh_token: String,
@@ -333,10 +346,16 @@ impl SessionTokensResponse {
     fn into_credentials(
         self,
         expected_installation_id: Uuid,
+        fallback_email: Option<String>,
     ) -> Result<StoredCredentials, DesktopAuthError> {
         let credentials = StoredCredentials {
             account_id: self.account_id,
             installation_id: self.installation_id,
+            email: self
+                .email
+                .or(fallback_email)
+                .map(normalize_email)
+                .transpose()?,
             access_token: self.access_token,
             access_expires_at: self.access_expires_at,
             refresh_token: self.refresh_token,
@@ -777,10 +796,11 @@ pub struct DesktopAuthState {
     installation_id: Option<Uuid>,
     store: Arc<dyn CredentialStore>,
     client: Option<Arc<dyn AuthClient>>,
+    telemetry_identity: TelemetryIdentityState,
 }
 
 impl DesktopAuthState {
-    pub fn production(data_root: &Path) -> Self {
+    pub fn production(data_root: &Path, telemetry_identity: TelemetryIdentityState) -> Self {
         if cfg!(debug_assertions)
             && std::env::var("DEBRIX_GATE_ENABLE_IN_DEBUG").as_deref() != Ok("true")
         {
@@ -790,6 +810,7 @@ impl DesktopAuthState {
                 installation_id: None,
                 store: Arc::new(KeychainCredentialStore),
                 client: None,
+                telemetry_identity,
             };
         }
         let installation =
@@ -834,12 +855,16 @@ impl DesktopAuthState {
                 (None, DesktopAuthSnapshot::degraded(installation_id, error))
             }
         };
+        if let Some(credentials) = credentials.as_ref() {
+            telemetry_identity.identify(credentials.account_id, credentials.email.clone());
+        }
         Self {
             snapshot: Arc::new(RwLock::new(snapshot)),
             credentials: Arc::new(RwLock::new(credentials)),
             installation_id,
             store,
             client: client.ok(),
+            telemetry_identity,
         }
     }
 
@@ -890,9 +915,10 @@ impl DesktopAuthState {
             snapshot.status = DesktopAuthStatus::Authenticating;
             snapshot.last_error = None;
         }
+        let email = normalize_email(email)?;
         let response = client
             .verify_code(&VerifyCodeRequest {
-                email: normalize_email(email)?,
+                email: email.clone(),
                 code,
                 installation: InstallationRequest::production(installation_id),
             })
@@ -907,7 +933,7 @@ impl DesktopAuthState {
                 return Err(error);
             }
         };
-        self.accept_credentials(response.into_credentials(installation_id)?)
+        self.accept_credentials(response.into_credentials(installation_id, Some(email))?)
             .await
     }
 
@@ -925,8 +951,10 @@ impl DesktopAuthState {
             .await;
         match response {
             Ok(response) => {
-                self.accept_credentials(response.into_credentials(installation_id)?)
-                    .await
+                self.accept_credentials(
+                    response.into_credentials(installation_id, credentials.email.clone())?,
+                )
+                .await
             }
             Err(error) if error.is_invalid_session() => {
                 self.clear_credentials().await?;
@@ -1003,7 +1031,7 @@ impl DesktopAuthState {
                         return Err(error);
                     }
                 };
-                self.accept_credentials(response.into_credentials(installation_id)?)
+                self.accept_credentials(response.into_credentials(installation_id, None)?)
                     .await
             }
         }
@@ -1074,6 +1102,8 @@ impl DesktopAuthState {
             return Err(error);
         }
         *self.credentials.write().await = Some(credentials.clone());
+        self.telemetry_identity
+            .identify(credentials.account_id, credentials.email.clone());
         let snapshot = DesktopAuthSnapshot::authenticated(&credentials);
         *self.snapshot.write().await = snapshot.clone();
         Ok(snapshot)
@@ -1082,6 +1112,7 @@ impl DesktopAuthState {
     async fn clear_credentials(&self) -> Result<(), DesktopAuthError> {
         self.store.delete()?;
         *self.credentials.write().await = None;
+        self.telemetry_identity.sign_out();
         *self.snapshot.write().await = DesktopAuthSnapshot::signed_out(self.installation_id);
         Ok(())
     }
@@ -1141,6 +1172,7 @@ mod tests {
             SessionTokensResponse {
                 account_id: Uuid::new_v4(),
                 installation_id: self.installation_id,
+                email: Some("person@example.com".to_string()),
                 access_token: "a".repeat(43),
                 access_expires_at: "2026-07-30T03:00:00Z".to_string(),
                 refresh_token: "r".repeat(43),
@@ -1222,6 +1254,7 @@ mod tests {
             installation_id: Some(installation_id),
             store,
             client: Some(Arc::new(FixtureAuthClient { installation_id })),
+            telemetry_identity: TelemetryIdentityState::new(Some(installation_id)),
         }
     }
 
@@ -1299,6 +1332,7 @@ mod tests {
         let serialized = serde_json::to_string(&snapshot).unwrap();
         assert!(!serialized.contains(&"a".repeat(43)));
         assert!(!serialized.contains(&"r".repeat(43)));
+        assert!(!serialized.contains("person@example.com"));
         assert!(store.value.lock().unwrap().is_some());
     }
 
@@ -1327,6 +1361,7 @@ mod tests {
         let credentials = StoredCredentials {
             account_id: Uuid::new_v4(),
             installation_id: Uuid::new_v4(),
+            email: Some("person@example.com".to_string()),
             access_token: "a".repeat(43),
             access_expires_at: "2026-07-30T04:00:00Z".to_string(),
             refresh_token: "r".repeat(43),
@@ -1344,6 +1379,7 @@ mod tests {
         );
         assert!(!serialized.contains(&credentials.access_token));
         assert!(!serialized.contains(&credentials.refresh_token));
+        assert!(!serialized.contains(credentials.email.as_deref().unwrap()));
     }
 
     #[test]

@@ -69,12 +69,13 @@ function sourceAcceptance() {
   assertContract(
     settings.includes("CURRENT_ONBOARDING_VERSION")
       && service.includes("ONBOARDING_TRANSITION_INVALID")
-      && service.includes("ONBOARDING_CONSENT_REQUIRED"),
+      && service.includes("ONBOARDING_NOT_READY")
+      && settings.includes("product_analytics_enabled")
+      && settings.includes("crash_reporting_enabled"),
     "VERSIONED_RESUMABLE_ONBOARDING_PRESENT",
   );
   for (const step of [
     "PRIVACY",
-    "CONSENT",
     "PYTHON_SDK",
     "MCP",
     "DIAGNOSTICS",

@@ -2312,6 +2312,7 @@ fn outcome_evidence(
 
 #[allow(clippy::too_many_arguments)]
 fn complete_outcome_transaction(
+    db: &Db,
     tx: &Transaction<'_>,
     before: &VerificationAttempt,
     result: OutcomeResultValue,
@@ -2491,6 +2492,41 @@ fn complete_outcome_transaction(
             params![now, before.failure_id.as_str()],
         )
         .map_err(db_error("touch_outcome_failure"))?;
+    }
+    let analytics_name = if before.purpose == VerificationPurpose::RegressionRerun {
+        super::analytics::AnalyticsEventName::RegressionCompleted
+    } else {
+        super::analytics::AnalyticsEventName::VerificationCompleted
+    };
+    let mut analytics_event =
+        super::analytics::AnalyticsEvent::new(analytics_name, before.id.as_str());
+    analytics_event.failure_id = Some(before.failure_id.as_str().to_string());
+    analytics_event.outcome = Some(result.as_str());
+    analytics_event.duration_bucket = Some(super::analytics::duration_bucket_between(
+        &before.created_at,
+        now,
+    ));
+    analytics_event.actor_channel = Some(match actor.kind {
+        ActorKind::DesktopUser => "desktop",
+        ActorKind::IdeAgent => "mcp",
+        ActorKind::System => "system",
+    });
+    db.enqueue_analytics_tx(tx, &analytics_event)
+        .map_err(db_error("enqueue_verification_completed_analytics"))?;
+    if before.purpose == VerificationPurpose::FixVerification
+        && result == OutcomeResultValue::Passed
+        && compatibility == VerificationCompatibility::Current
+    {
+        let mut resolved = super::analytics::AnalyticsEvent::new(
+            super::analytics::AnalyticsEventName::FailureResolved,
+            before.id.as_str(),
+        );
+        resolved.failure_id = Some(before.failure_id.as_str().to_string());
+        resolved.outcome = Some("fixed");
+        resolved.duration_bucket = analytics_event.duration_bucket;
+        resolved.actor_channel = analytics_event.actor_channel;
+        db.enqueue_analytics_tx(tx, &resolved)
+            .map_err(db_error("enqueue_failure_resolved_analytics"))?;
     }
     read_verification_completion(tx, &before.id)?
         .ok_or_else(|| FailureServiceError::internal("read_outcome_completion", false))
@@ -3865,6 +3901,18 @@ impl Db {
                 occurred_at: &now,
             },
         )?;
+        let mut analytics_event = super::analytics::AnalyticsEvent::new(
+            super::analytics::AnalyticsEventName::RegressionStarted,
+            attempt_id.as_str(),
+        );
+        analytics_event.failure_id = Some(regression.failure_id.as_str().to_string());
+        analytics_event.actor_channel = Some(match actor.kind {
+            ActorKind::DesktopUser => "desktop",
+            ActorKind::IdeAgent => "mcp",
+            ActorKind::System => "system",
+        });
+        self.enqueue_analytics_tx(&tx, &analytics_event)
+            .map_err(db_error("enqueue_regression_started_analytics"))?;
         tx.execute(
             "UPDATE failures SET last_activity_at = ?1 WHERE id = ?2",
             params![now, regression.failure_id.as_str()],
@@ -4079,6 +4127,18 @@ impl Db {
                 occurred_at: &now,
             },
         )?;
+        let mut analytics_event = super::analytics::AnalyticsEvent::new(
+            super::analytics::AnalyticsEventName::VerificationStarted,
+            attempt_id.as_str(),
+        );
+        analytics_event.failure_id = Some(input.failure_id.as_str().to_string());
+        analytics_event.actor_channel = Some(match actor.kind {
+            ActorKind::DesktopUser => "desktop",
+            ActorKind::IdeAgent => "mcp",
+            ActorKind::System => "system",
+        });
+        self.enqueue_analytics_tx(&tx, &analytics_event)
+            .map_err(db_error("enqueue_verification_started_analytics"))?;
         tx.commit()
             .map_err(db_error("commit_arm_fix_verification"))?;
         Ok(VerificationLaunch {
@@ -4854,6 +4914,7 @@ impl Db {
             compatibility,
         );
         let completion = complete_outcome_transaction(
+            self,
             &tx,
             &before,
             input.verdict,
@@ -4922,6 +4983,7 @@ impl Db {
             compatibility,
         );
         let completion = complete_outcome_transaction(
+            self,
             &tx,
             &before,
             draft.result,
@@ -5038,6 +5100,7 @@ impl Db {
             compatibility,
         );
         let completion = complete_outcome_transaction(
+            self,
             &tx,
             &before,
             evaluated.result,

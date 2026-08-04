@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ShieldCheck, ShieldOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { sendTestCrashReport } from "../lib/crashReporting";
-import type { AppSettings, ConsentState } from "../lib/types";
+import type { AppSettings } from "../lib/types";
 import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
 import { cn } from "./ui/cn";
@@ -11,25 +11,25 @@ import { cn } from "./ui/cn";
 const PRIVACY_NOTICE_URL = "https://debrix.io/privacy";
 
 type PrivacyChoicesProps = {
-  consent: ConsentState;
+  analyticsEnabled: boolean;
   busy?: boolean;
   error?: string | null;
   status?: string | null;
-  onChange: (consent: Exclude<ConsentState, "UNSET">) => void;
-  crashConsent: ConsentState;
+  onAnalyticsChange: (enabled: boolean) => void;
+  crashEnabled: boolean;
   crashTestBusy?: boolean;
-  onCrashChange: (consent: Exclude<ConsentState, "UNSET">) => void;
+  onCrashChange: (enabled: boolean) => void;
   onOpenNotice: () => void;
   onSendTestCrash: () => void;
 };
 
 export function PrivacyChoices({
-  consent,
+  analyticsEnabled,
   busy = false,
   error,
   status,
-  onChange,
-  crashConsent,
+  onAnalyticsChange,
+  crashEnabled,
   crashTestBusy = false,
   onCrashChange,
   onOpenNotice,
@@ -38,7 +38,7 @@ export function PrivacyChoices({
   return (
     <div className="space-y-6">
       <section
-        aria-labelledby="analytics-consent-heading"
+        aria-labelledby="analytics-preference-heading"
         className="rounded-lg border border-border bg-card p-5 shadow-low"
       >
         <div className="flex items-start gap-3">
@@ -48,50 +48,50 @@ export function PrivacyChoices({
           <div className="min-w-0 flex-1">
             <h3
               className="text-sm font-semibold text-foreground"
-              id="analytics-consent-heading"
+              id="analytics-preference-heading"
             >
-              Anonymous product analytics
+              Product analytics
             </h3>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              Share coarse workflow milestones so Debrix can learn which parts
-              of the debugger are useful. This never includes prompts,
-              evidence, payloads, tool activity, trace or failure IDs, file
-              paths, email, account data, or session replay.
+              Debrix measures trace ingestion and the Failure lifecycle so we
+              can improve the product. Events use your Gate account ID; email
+              is set on the analytics person, and reviewed Failure events can
+              include the exact Failure ID.
             </p>
             <ul className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
-              <li>Closed event names and coarse outcome buckets only</li>
-              <li>Random analytics-only identity; no person profile</li>
+              <li>Exact counts for traces, Failures, and experiment attempts</li>
+              <li>Account identity and email; signed-out activity stays unattributed</li>
               <li>No click, screen, DOM, URL, or text capture</li>
-              <li>Revoke at any time; queued work is invalidated</li>
+              <li>No prompts, payloads, trace/span IDs, paths, or free-form errors</li>
             </ul>
             <div
-              aria-label="Anonymous product analytics preference"
+              aria-label="Product analytics preference"
               className="mt-4 flex flex-wrap gap-2"
               role="group"
             >
               <Button
-                aria-pressed={consent === "GRANTED"}
+                aria-pressed={analyticsEnabled}
                 disabled={busy}
-                onClick={() => onChange("GRANTED")}
+                onClick={() => onAnalyticsChange(true)}
                 variant="secondary"
               >
-                {consent === "GRANTED" ? (
+                {analyticsEnabled ? (
                   <Check size={14} aria-hidden />
                 ) : null}
-                Share anonymous usage
+                Analytics on
               </Button>
               <Button
-                aria-pressed={consent === "DENIED"}
+                aria-pressed={!analyticsEnabled}
                 disabled={busy}
-                onClick={() => onChange("DENIED")}
+                onClick={() => onAnalyticsChange(false)}
                 variant="secondary"
               >
-                {consent === "DENIED" ? (
+                {!analyticsEnabled ? (
                   <Check size={14} aria-hidden />
                 ) : (
                   <ShieldOff size={14} aria-hidden />
                 )}
-                Don&apos;t share
+                Analytics off
               </Button>
             </div>
           </div>
@@ -99,7 +99,7 @@ export function PrivacyChoices({
       </section>
 
       <section
-        aria-labelledby="crash-consent-heading"
+        aria-labelledby="crash-preference-heading"
         className="rounded-lg border border-border bg-card p-5 shadow-low"
       >
         <div className="flex items-start gap-3">
@@ -109,18 +109,19 @@ export function PrivacyChoices({
           <div className="min-w-0 flex-1">
             <h3
               className="text-sm font-semibold text-foreground"
-              id="crash-consent-heading"
+              id="crash-preference-heading"
             >
               Sanitized crash reports
             </h3>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Share stable error, component, and severity codes with the app
               version and coarse platform. Reports never include exception
-              text, stack variables, breadcrumbs, requests, URLs, paths, user
-              identity, diagnostics, prompts, evidence, payloads, or tool data.
+              text, stack variables, breadcrumbs, requests, URLs, paths,
+              diagnostics, prompts, evidence, payloads, or tool data. The user
+              is limited to Gate account ID and email.
             </p>
             <ul className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
-              <li>Separate consent; no account or analytics identity</li>
+              <li>Separate opt-out from product analytics</li>
               <li>Fixed panic marker with no panic message or source path</li>
               <li>No automatic browser, console, network, or DOM capture</li>
               <li>Revoke at any time; queued reports are invalidated</li>
@@ -131,30 +132,30 @@ export function PrivacyChoices({
               role="group"
             >
               <Button
-                aria-pressed={crashConsent === "GRANTED"}
+                aria-pressed={crashEnabled}
                 disabled={busy}
-                onClick={() => onCrashChange("GRANTED")}
+                onClick={() => onCrashChange(true)}
                 variant="secondary"
               >
-                {crashConsent === "GRANTED" ? (
+                {crashEnabled ? (
                   <Check size={14} aria-hidden />
                 ) : null}
                 Share sanitized crashes
               </Button>
               <Button
-                aria-pressed={crashConsent === "DENIED"}
+                aria-pressed={!crashEnabled}
                 disabled={busy}
-                onClick={() => onCrashChange("DENIED")}
+                onClick={() => onCrashChange(false)}
                 variant="secondary"
               >
-                {crashConsent === "DENIED" ? (
+                {!crashEnabled ? (
                   <Check size={14} aria-hidden />
                 ) : (
                   <ShieldOff size={14} aria-hidden />
                 )}
                 Don&apos;t share crashes
               </Button>
-              {crashConsent === "GRANTED" ? (
+              {crashEnabled ? (
                 <Button
                   disabled={busy || crashTestBusy}
                   onClick={onSendTestCrash}
@@ -199,7 +200,7 @@ export function PrivacyPanel() {
       setSettings(await invoke<AppSettings>("get_app_settings"));
       setError(null);
     } catch {
-      setError("Privacy settings could not be loaded. No analytics was enabled.");
+      setError("Privacy settings could not be loaded. No preference was changed.");
     }
   }, []);
 
@@ -207,20 +208,19 @@ export function PrivacyPanel() {
     void refresh();
   }, [refresh]);
 
-  const updateConsent = async (consent: "GRANTED" | "DENIED") => {
+  const updateAnalytics = async (enabled: boolean) => {
     setBusy(true);
     setError(null);
     setStatus(null);
     try {
-      const next = await invoke<AppSettings>(
-        "set_product_analytics_consent",
-        { consent },
-      );
+      const next = await invoke<AppSettings>("set_product_analytics_enabled", {
+        enabled,
+      });
       setSettings(next);
       setStatus(
-        consent === "GRANTED"
-          ? "Anonymous product analytics is on."
-          : "Anonymous product analytics is off and its prior identity was removed.",
+        enabled
+          ? "Product analytics is on."
+          : "Product analytics is off and pending analytics were deleted.",
       );
       window.dispatchEvent(new CustomEvent("debrix:privacy-changed"));
     } catch {
@@ -230,17 +230,17 @@ export function PrivacyPanel() {
     }
   };
 
-  const updateCrashConsent = async (consent: "GRANTED" | "DENIED") => {
+  const updateCrash = async (enabled: boolean) => {
     setBusy(true);
     setError(null);
     setStatus(null);
     try {
-      const next = await invoke<AppSettings>("set_crash_reporting_consent", {
-        consent,
+      const next = await invoke<AppSettings>("set_crash_reporting_enabled", {
+        enabled,
       });
       setSettings(next);
       setStatus(
-        consent === "GRANTED"
+        enabled
           ? "Sanitized crash reporting is on."
           : "Sanitized crash reporting is off and queued reports were invalidated.",
       );
@@ -260,10 +260,10 @@ export function PrivacyPanel() {
       const result = await sendTestCrashReport();
       if (result === "SENT") {
         setStatus(
-          "The sanitized test report was accepted. It contained no local evidence or identity.",
+          "The sanitized test report was accepted. It contained no local evidence or Failure identity.",
         );
       } else if (result === "NOT_CONSENTED") {
-        setError("Grant crash-report consent before sending a test report.");
+        setError("Turn on crash reporting before sending a test report.");
       } else if (result === "PROVIDER_DISABLED") {
         setError(
           "Crash reporting is not configured in this build. No report was sent.",
@@ -294,19 +294,20 @@ export function PrivacyPanel() {
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             Debrix is local-first. Product telemetry is separate from your
-            captured agent data and remains off until you choose otherwise.
+            captured agent data. Product analytics and sanitized crash reports
+            are enabled by default and can be disabled independently here.
           </p>
         </div>
 
         {settings ? (
           <PrivacyChoices
             busy={busy}
-            consent={settings.productAnalyticsConsent ?? "UNSET"}
-            crashConsent={settings.crashReportingConsent ?? "UNSET"}
+            analyticsEnabled={settings.productAnalyticsEnabled}
+            crashEnabled={settings.crashReportingEnabled}
             crashTestBusy={crashTestBusy}
             error={error}
-            onChange={(consent) => void updateConsent(consent)}
-            onCrashChange={(consent) => void updateCrashConsent(consent)}
+            onAnalyticsChange={(enabled) => void updateAnalytics(enabled)}
+            onCrashChange={(enabled) => void updateCrash(enabled)}
             onOpenNotice={() => void openUrl(PRIVACY_NOTICE_URL)}
             onSendTestCrash={() => void sendTest()}
             status={status}

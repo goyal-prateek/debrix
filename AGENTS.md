@@ -1106,3 +1106,34 @@ evidence or product state. Revocation immediately rejects new reports and
 invalidates queued work. A user-triggered diagnostic report exposes the exact
 sanitized boundary. The public DSN is a protected GitHub environment variable;
 no Sentry management token or source upload credential ships.
+
+### 2026-08-04 — Gate 5–6 telemetry is default-on and account-identified
+
+**Context:** The default-off personless rehearsal could not answer the cohort's
+required lifecycle questions: exact trace ingestion, Failure promotion and
+resolution, experiment attempts per Failure, reopen cycles, and attribution to
+an invited account.
+
+**Decision:** This supersedes the 30 July Gate 5–6 default-off/personless
+decisions. Product analytics and sanitized crash reporting are enabled by
+default with independent accessible opt-outs under Desktop Settings → Privacy.
+Legacy `DENIED` values remain off; legacy `UNSET`, missing values, and new
+installations migrate on. Onboarding contains Local data, Python SDK, IDE
+connection, Diagnostics, and Ready only; a persisted legacy `CONSENT` step
+resumes at Python SDK.
+
+Gate session-token responses include normalized email. Rust stores it only
+with account credentials in macOS Keychain and never exposes it to the webview.
+PostHog uses Gate account ID as `distinct_id` and `$identify` with `$set_once`
+email. Signed-out activity remains under installation ID as unattributed and is
+never merged later. Sentry's closed user shape contains account ID, email, and
+the non-routable IP sentinel only; Failure and installation IDs remain excluded.
+
+Rust domain transactions append typed SQLite outbox rows for exact lifecycle
+events. Deterministic `$insert_id` values deduplicate retries across restarts;
+bounded backoff never blocks product state. The outbox has no forensic content,
+and opt-out deletes pending analytics immediately. Exact Failure IDs are allowed
+only on reviewed PostHog Failure lifecycle events. Trace/span IDs, prompts,
+payloads, tool inputs/outputs, URLs, paths, free-form errors, and replay remain
+structurally excluded. Hosted retention and deletion requests follow the public
+privacy notice and the Debrix Product Lifecycle dashboard is the release view.

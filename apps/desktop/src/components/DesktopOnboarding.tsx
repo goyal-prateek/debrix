@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, Clipboard, ShieldCheck } from "lucide-react";
+import { Clipboard, ShieldCheck } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -19,7 +19,6 @@ import {
 } from "../lib/ports";
 import type {
   AppSettings,
-  ConsentState,
   HealthSnapshot,
   OnboardingStep,
 } from "../lib/types";
@@ -30,7 +29,6 @@ export const CURRENT_ONBOARDING_VERSION = 1;
 
 const ORDER: OnboardingStep[] = [
   "PRIVACY",
-  "CONSENT",
   "PYTHON_SDK",
   "MCP",
   "DIAGNOSTICS",
@@ -39,7 +37,6 @@ const ORDER: OnboardingStep[] = [
 
 const LABELS: Record<OnboardingStep, string> = {
   PRIVACY: "Local data",
-  CONSENT: "Consent",
   PYTHON_SDK: "Python SDK",
   MCP: "IDE connection",
   DIAGNOSTICS: "Diagnostics",
@@ -77,7 +74,7 @@ function Progress({ step }: { step: OnboardingStep }) {
   return (
     <ol
       aria-label="Onboarding progress"
-      className="grid grid-cols-3 gap-2 text-xs sm:grid-cols-6"
+      className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5"
     >
       {ORDER.map((item, index) => (
         <li
@@ -96,44 +93,6 @@ function Progress({ step }: { step: OnboardingStep }) {
         </li>
       ))}
     </ol>
-  );
-}
-
-function Choice({
-  label,
-  value,
-  onChange,
-  busy,
-}: {
-  label: string;
-  value: ConsentState;
-  onChange: (value: "GRANTED" | "DENIED") => void;
-  busy: boolean;
-}) {
-  return (
-    <section className="rounded border border-border bg-background p-4">
-      <h2 className="text-sm font-semibold text-foreground">{label}</h2>
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={label}>
-        <Button
-          aria-pressed={value === "GRANTED"}
-          disabled={busy}
-          onClick={() => onChange("GRANTED")}
-          variant="secondary"
-        >
-          {value === "GRANTED" ? <Check size={14} aria-hidden /> : null}
-          Allow
-        </Button>
-        <Button
-          aria-pressed={value === "DENIED"}
-          disabled={busy}
-          onClick={() => onChange("DENIED")}
-          variant="secondary"
-        >
-          {value === "DENIED" ? <Check size={14} aria-hidden /> : null}
-          Keep off
-        </Button>
-      </div>
-    </section>
   );
 }
 
@@ -194,25 +153,6 @@ export function DesktopOnboarding({
           : "ONBOARDING_PROGRESS_FAILED";
       setError(
         `${code}: This step was not saved. Your prior progress remains available.`,
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const updateConsent = async (
-    command:
-      | "set_product_analytics_consent"
-      | "set_crash_reporting_consent",
-    consent: "GRANTED" | "DENIED",
-  ) => {
-    setBusy(true);
-    setError(null);
-    try {
-      setSettings(await invoke<AppSettings>(command, { consent }));
-    } catch {
-      setError(
-        "The consent choice was not saved. Nothing new was enabled; retry this step.",
       );
     } finally {
       setBusy(false);
@@ -296,9 +236,6 @@ export function DesktopOnboarding({
     );
   }
 
-  const consentComplete =
-    (settings.productAnalyticsConsent ?? "UNSET") !== "UNSET" &&
-    (settings.crashReportingConsent ?? "UNSET") !== "UNSET";
   const otlpUrl = ports?.otlp.url ?? "http://127.0.0.1:17418";
   const mcpUrl = ports?.mcp.url ?? "http://127.0.0.1:17419/mcp";
 
@@ -350,7 +287,8 @@ export function DesktopOnboarding({
                   Diagnostics exclude evidence, paths, tokens, email, and IDs.
                 </li>
                 <li className="rounded border border-border p-3">
-                  Analytics and crash reports remain off until you choose.
+                  Product analytics and sanitized crashes are on by default;
+                  either can be disabled independently in Privacy settings.
                 </li>
                 <li className="rounded border border-border p-3">
                   Recovery preserves failed source data before any restore.
@@ -359,7 +297,7 @@ export function DesktopOnboarding({
               <div className="flex flex-wrap gap-2">
                 <Button
                   disabled={busy}
-                  onClick={() => void advance("CONSENT")}
+                  onClick={() => void advance("PYTHON_SDK")}
                 >
                   Continue
                 </Button>
@@ -370,44 +308,6 @@ export function DesktopOnboarding({
                   Read privacy notice
                 </Button>
               </div>
-            </div>
-          ) : null}
-
-          {step === "CONSENT" ? (
-            <div className="space-y-4">
-              <p className="text-sm leading-6 text-muted-foreground">
-                Choose separately. Both are optional, default off, and
-                reversible from Privacy settings.
-              </p>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Choice
-                  busy={busy}
-                  label="Anonymous product analytics"
-                  onChange={(value) =>
-                    void updateConsent("set_product_analytics_consent", value)
-                  }
-                  value={settings.productAnalyticsConsent ?? "UNSET"}
-                />
-                <Choice
-                  busy={busy}
-                  label="Sanitized crash reports"
-                  onChange={(value) =>
-                    void updateConsent("set_crash_reporting_consent", value)
-                  }
-                  value={settings.crashReportingConsent ?? "UNSET"}
-                />
-              </div>
-              <p className="text-xs leading-5 text-muted-foreground">
-                Neither channel can contain prompts, payloads, trace or Failure
-                IDs, URLs, file paths, email, account state, stack variables, or
-                session replay.
-              </p>
-              <Button
-                disabled={busy || !consentComplete}
-                onClick={() => void advance("PYTHON_SDK")}
-              >
-                Save choices and continue
-              </Button>
             </div>
           ) : null}
 

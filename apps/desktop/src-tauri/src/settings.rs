@@ -10,14 +10,6 @@ use uuid::Uuid;
 use crate::app_icon::AppIconPreference;
 use crate::ports::{default_mcp_port, default_otlp_port};
 
-fn default_mocks_enabled() -> bool {
-    true
-}
-
-fn default_advanced_replay_enabled() -> bool {
-    true
-}
-
 pub const CURRENT_ONBOARDING_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +33,7 @@ pub enum OnboardingStep {
     Ready,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     /// User-selected desktop app icon. Applied to the macOS Dock at launch.
@@ -57,21 +49,14 @@ pub struct AppSettings {
     pub mcp_port: u16,
     /// Master switch for Tool Mocker. When false, `/mocks/resolve` always
     /// passthrough; per-rule `enabled` flags are preserved.
-    #[serde(default = "default_mocks_enabled")]
     pub mocks_enabled: bool,
     /// Pro surface: allow Mode B (`with_llm`) Deterministic Replay.
     /// Default true until Phase 7 paywall; when false UI only offers tools_only.
-    #[serde(default = "default_advanced_replay_enabled")]
     pub advanced_replay_enabled: bool,
-    /// Explicit, default-off consent for anonymous product analytics.
-    #[serde(default)]
-    pub product_analytics_consent: ConsentState,
-    /// Explicit, default-off consent for privacy-safe crash reports.
-    #[serde(default)]
-    pub crash_reporting_consent: ConsentState,
-    /// Analytics-only random identity. Never shared with Gate or account state.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub telemetry_id: Option<Uuid>,
+    /// Default-on product analytics. Existing explicit opt-outs are preserved.
+    pub product_analytics_enabled: bool,
+    /// Default-on sanitized crash reporting. Existing explicit opt-outs are preserved.
+    pub crash_reporting_enabled: bool,
     /// Version of the onboarding contract that is durably complete.
     #[serde(default)]
     pub onboarding_completed_version: u32,
@@ -89,12 +74,63 @@ impl Default for AppSettings {
             mcp_port: default_mcp_port(),
             mocks_enabled: true,
             advanced_replay_enabled: true,
-            product_analytics_consent: ConsentState::Unset,
-            crash_reporting_consent: ConsentState::Unset,
-            telemetry_id: None,
+            product_analytics_enabled: true,
+            crash_reporting_enabled: true,
             onboarding_completed_version: 0,
             onboarding_step: OnboardingStep::Privacy,
         }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct AppSettingsWire {
+    app_icon: AppIconPreference,
+    truncate_chars_per_message: Option<usize>,
+    otlp_port: Option<u16>,
+    mcp_port: Option<u16>,
+    mocks_enabled: Option<bool>,
+    advanced_replay_enabled: Option<bool>,
+    product_analytics_enabled: Option<bool>,
+    crash_reporting_enabled: Option<bool>,
+    product_analytics_consent: Option<ConsentState>,
+    crash_reporting_consent: Option<ConsentState>,
+    onboarding_completed_version: u32,
+    onboarding_step: OnboardingStep,
+}
+
+impl<'de> Deserialize<'de> for AppSettings {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let wire = AppSettingsWire::deserialize(deserializer)?;
+        let defaults = Self::default();
+        Ok(Self {
+            app_icon: wire.app_icon,
+            truncate_chars_per_message: wire
+                .truncate_chars_per_message
+                .unwrap_or(defaults.truncate_chars_per_message),
+            otlp_port: wire.otlp_port.unwrap_or(defaults.otlp_port),
+            mcp_port: wire.mcp_port.unwrap_or(defaults.mcp_port),
+            mocks_enabled: wire.mocks_enabled.unwrap_or(defaults.mocks_enabled),
+            advanced_replay_enabled: wire
+                .advanced_replay_enabled
+                .unwrap_or(defaults.advanced_replay_enabled),
+            product_analytics_enabled: wire.product_analytics_enabled.unwrap_or(!matches!(
+                wire.product_analytics_consent,
+                Some(ConsentState::Denied)
+            )),
+            crash_reporting_enabled: wire.crash_reporting_enabled.unwrap_or(!matches!(
+                wire.crash_reporting_consent,
+                Some(ConsentState::Denied)
+            )),
+            onboarding_completed_version: wire.onboarding_completed_version,
+            onboarding_step: match wire.onboarding_step {
+                OnboardingStep::Consent => OnboardingStep::PythonSdk,
+                step => step,
+            },
+        })
     }
 }
 
@@ -139,13 +175,11 @@ pub fn save_settings(data_dir: &Path, settings: &AppSettings) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::{
-        load_settings, save_settings, AppSettings, ConsentState, OnboardingStep,
-        CURRENT_ONBOARDING_VERSION,
+        load_settings, save_settings, AppSettings, OnboardingStep, CURRENT_ONBOARDING_VERSION,
     };
     use crate::app_icon::AppIconPreference;
     use std::fs;
     use tempfile::tempdir;
-    use uuid::Uuid;
 
     #[test]
     fn legacy_capture_field_is_ignored_and_not_reserialized() {
@@ -165,9 +199,8 @@ mod tests {
         assert!(serialized.get("captureMessages").is_none());
         assert_eq!(serialized["truncateCharsPerMessage"], 512);
         assert_eq!(settings.app_icon, AppIconPreference::Dark);
-        assert_eq!(settings.product_analytics_consent, ConsentState::Unset);
-        assert_eq!(settings.crash_reporting_consent, ConsentState::Unset);
-        assert!(settings.telemetry_id.is_none());
+        assert!(settings.product_analytics_enabled);
+        assert!(settings.crash_reporting_enabled);
         assert_eq!(settings.onboarding_completed_version, 0);
         assert_eq!(settings.onboarding_step, OnboardingStep::Privacy);
     }
@@ -184,21 +217,40 @@ mod tests {
     }
 
     #[test]
-    fn privacy_settings_round_trip_without_forensic_identifiers() {
-        let telemetry_id = Uuid::new_v4();
+    fn privacy_settings_round_trip_without_legacy_consent_fields() {
         let settings = AppSettings {
-            product_analytics_consent: ConsentState::Granted,
-            crash_reporting_consent: ConsentState::Denied,
-            telemetry_id: Some(telemetry_id),
+            product_analytics_enabled: true,
+            crash_reporting_enabled: false,
             ..AppSettings::default()
         };
         let raw = serde_json::to_string(&settings).unwrap();
         let decoded: AppSettings = serde_json::from_str(&raw).unwrap();
-        assert_eq!(decoded.product_analytics_consent, ConsentState::Granted);
-        assert_eq!(decoded.crash_reporting_consent, ConsentState::Denied);
-        assert_eq!(decoded.telemetry_id, Some(telemetry_id));
+        assert!(decoded.product_analytics_enabled);
+        assert!(!decoded.crash_reporting_enabled);
+        assert!(!raw.contains("Consent"));
         assert!(!raw.contains("installation"));
         assert!(!raw.contains("account"));
+    }
+
+    #[test]
+    fn legacy_consent_migrates_unset_and_granted_on_but_preserves_denied() {
+        for (legacy, expected) in [("UNSET", true), ("GRANTED", true), ("DENIED", false)] {
+            let raw = format!(
+                r#"{{"productAnalyticsConsent":"{legacy}","crashReportingConsent":"{legacy}"}}"#
+            );
+            let decoded: AppSettings = serde_json::from_str(&raw).unwrap();
+            assert_eq!(decoded.product_analytics_enabled, expected);
+            assert_eq!(decoded.crash_reporting_enabled, expected);
+        }
+    }
+
+    #[test]
+    fn legacy_consent_onboarding_step_resumes_at_python_sdk() {
+        let decoded: AppSettings = serde_json::from_str(
+            r#"{"onboardingStep":"CONSENT","productAnalyticsConsent":"UNSET"}"#,
+        )
+        .unwrap();
+        assert_eq!(decoded.onboarding_step, OnboardingStep::PythonSdk);
     }
 
     #[test]
@@ -207,15 +259,12 @@ mod tests {
         save_settings(dir.path(), &AppSettings::default()).unwrap();
 
         let updated = AppSettings {
-            product_analytics_consent: ConsentState::Denied,
+            product_analytics_enabled: false,
             ..AppSettings::default()
         };
         save_settings(dir.path(), &updated).unwrap();
 
-        assert_eq!(
-            load_settings(dir.path()).product_analytics_consent,
-            ConsentState::Denied
-        );
+        assert!(!load_settings(dir.path()).product_analytics_enabled);
         let temporary_files = fs::read_dir(dir.path())
             .unwrap()
             .filter_map(Result::ok)

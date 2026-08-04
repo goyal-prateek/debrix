@@ -4,7 +4,7 @@ import BaseLayout from '@/layouts/BaseLayout.astro'
 
 <BaseLayout
   title="Privacy"
-  description="How Debrix handles local evidence, account data, anonymous product analytics, and consent."
+  description="How Debrix handles local evidence, account data, product analytics, crash reporting, and opt-outs."
 >
   <article class="mx-auto max-w-3xl px-6 py-20 sm:py-28">
     <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
@@ -52,24 +52,28 @@ import BaseLayout from '@/layouts/BaseLayout.astro'
 
     <section class="mt-10 space-y-4">
       <h2 class="font-display text-2xl font-semibold">
-        Optional anonymous product analytics
+        Product analytics
       </h2>
       <p class="leading-relaxed text-muted-foreground">
-        Product analytics is off by default and starts only after you choose
-        “Share anonymous usage” in the desktop app. If enabled, Debrix sends a
-        small allowlisted set of workflow milestones, the app version, a coarse
-        operating-system label, the release channel, and coarse outcome,
-        duration, or count buckets.
+        Product analytics is enabled by default. Debrix sends an allowlisted
+        set of workflow milestones and exact counts for newly recorded traces
+        and spans, Failure promotions and resolutions, experiment attempts,
+        verification, regressions, authentication, updates, and diagnostics.
+        Events also include app version, coarse operating-system and release
+        labels, actor channel, reviewed outcomes, and coarse durations.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        These events use a random analytics-only identifier. Debrix does not
-        identify a PostHog person and does not send your email, account or
-        installation identifiers, trace or failure identifiers, text, paths,
-        URLs, clicks, screens, DOM data, session replay, prompts, evidence, or
-        payloads. Geo-location enrichment is disabled in each event.
+        Signed-in analytics uses your Gate account ID as the PostHog person and
+        sets your email as a person property. Reviewed Failure lifecycle events
+        include the exact Failure ID. Signed-out trace activity uses the random
+        installation ID as unattributed activity and is not later merged into
+        an account. Events never include trace or span IDs, prompts, evidence,
+        payloads, tool inputs or outputs, URLs, paths, free-form errors, clicks,
+        screens, DOM or network data, or session replay. Geo-location enrichment
+        is disabled in every event and provider IP storage is disabled.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        Consented analytics is processed by PostHog Cloud in its US region
+        Analytics is processed by PostHog Cloud in its US region
         (Virginia). Debrix uses the free product-analytics tier and does not
         enable autocapture, session replay, surveys, heatmaps, advertising, or
         sale of analytics data. Raw product events are kept for no more than 12
@@ -80,8 +84,8 @@ import BaseLayout from '@/layouts/BaseLayout.astro'
     <section class="mt-10 space-y-4">
       <h2 class="font-display text-2xl font-semibold">Crash reporting</h2>
       <p class="leading-relaxed text-muted-foreground">
-        Sanitized crash reporting is off by default and has a separate consent
-        choice from product analytics. If enabled, Debrix can send Sentry a
+        Sanitized crash reporting is enabled by default and has a separate
+        opt-out from product analytics. Debrix can send Sentry a
         random event ID, fixed error marker, closed error, component, and
         severity codes, app version, production environment, coarse macOS
         label, release channel, and event time. A fixed non-routable IP
@@ -89,18 +93,20 @@ import BaseLayout from '@/layouts/BaseLayout.astro'
         to null by the hosted project.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        Reports do not include exception text, stack frames or variables,
-        breadcrumbs, requests, URLs, paths, account or installation identity,
-        diagnostics, prompts, evidence, payloads, tool data, attachments,
-        console or network capture, DOM data, or session replay. The desktop
-        uses no automatic Sentry or browser telemetry SDK.
+        When you are signed in, reports include only the Gate account ID and
+        email as user identity.
+        They do not include Failure or installation IDs, exception text, stack
+        frames or variables, breadcrumbs, requests, URLs, paths, diagnostics,
+        prompts, evidence, payloads, tool data, attachments, console or network
+        capture, DOM data, or session replay. The desktop uses no automatic
+        Sentry or browser telemetry SDK.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        Consented reports are processed by Sentry Cloud in its US region.
+        Reports are processed by Sentry Cloud in its US region.
         Server-side scrubbing, enhanced privacy, IP-address prevention, and
         default sensitive-data scrubbers are enforced. Events are retained for
         no more than 90 days; the free plan may use a shorter retention period.
-        Enabling product analytics does not enable crash reporting.
+        Changing the product-analytics setting does not change crash reporting.
       </p>
     </section>
 
@@ -109,19 +115,19 @@ import BaseLayout from '@/layouts/BaseLayout.astro'
         Your choices and deletion
       </h2>
       <p class="leading-relaxed text-muted-foreground">
-        You can decline either optional provider and use the full product. You
-        can change both choices independently in Desktop Settings → Privacy at
-        any time. Revoking analytics consent stops new analytics immediately,
-        invalidates queued events, and deletes the app's prior analytics-only
-        identifier. Revoking crash-report consent stops new reports and
-        invalidates queued crash work.
+        You can opt out of either provider and use the full product. You can
+        change both choices independently in Desktop Settings → Privacy at any
+        time. Opting out of analytics stops future delivery and deletes pending
+        analytics rows. Opting out of crash reporting stops future reports and
+        invalidates queued crash work. Historical provider data follows the
+        retention periods above and applicable deletion-request handling.
       </p>
       <p class="leading-relaxed text-muted-foreground">
         You can ask for access, correction, or deletion of account data by
-        emailing the privacy address above. Because analytics is deliberately
-        anonymous and is no longer linkable after its local identifier is
-        removed, Debrix may not be able to locate historical anonymous events
-        by email.
+        emailing the privacy address above. Signed-in PostHog and Sentry data
+        can be located by account ID or email for an applicable deletion
+        request. Unattributed installation activity may not be linkable to an
+        email after local installation identity is unavailable.
       </p>
     </section>
 
@@ -136,7 +142,7 @@ import BaseLayout from '@/layouts/BaseLayout.astro'
         delete or rewrite local forensic evidence.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        This notice is effective 30 July 2026. Material changes to collected
+        This notice is effective 4 August 2026. Material changes to collected
         categories or purposes will be disclosed before they are enabled and,
         where required, will ask for a new choice.
       </p>
