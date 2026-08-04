@@ -16,6 +16,9 @@
     "preview:landing": "pnpm --filter debrix-landing preview"
   },
   "pnpm": {
+    "overrides": {
+      "fast-uri": "3.1.5"
+    },
     "onlyBuiltDependencies": [
       "esbuild",
       "sharp"
