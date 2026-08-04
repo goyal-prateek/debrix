@@ -1,4 +1,6 @@
-export function mountUnsignedMacInstall(idPrefix, setStatus) {
+import { copyWithFeedback } from './copy-feedback.js'
+
+export function mountUnsignedMacInstall(idPrefix) {
   const section = document.querySelector(`#${idPrefix}-unsigned-install`)
   const commandNode = document.querySelector(
     `#${idPrefix}-unsigned-install-command`,
@@ -7,13 +9,8 @@ export function mountUnsignedMacInstall(idPrefix, setStatus) {
     `#${idPrefix}-copy-unsigned-command`,
   )
 
-  copyButton.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(commandNode.textContent.trim())
-      setStatus('Terminal command copied.')
-    } catch {
-      setStatus('Select and copy the Terminal command shown above.', 'error')
-    }
+  copyButton.addEventListener('click', () => {
+    void copyWithFeedback(copyButton, commandNode.textContent.trim())
   })
 
   return {

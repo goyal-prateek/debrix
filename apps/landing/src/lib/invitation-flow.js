@@ -1,4 +1,5 @@
 import { mountUnsignedMacInstall } from './unsigned-macos-install.js'
+import { copyWithFeedback } from './copy-feedback.js'
 
 const API_BASE = 'https://api.debrix.io/www/desktop-gate/v1'
 const invitationSecret = window.location.hash.startsWith('#')
@@ -65,7 +66,7 @@ function setStatus(message, tone = 'neutral') {
   statusNode.hidden = false
 }
 
-const unsignedMacInstall = mountUnsignedMacInstall('invite', setStatus)
+const unsignedMacInstall = mountUnsignedMacInstall('invite')
 
 function showUnavailable(code = 'INVALID_INVITATION') {
   const presentations = {
@@ -266,15 +267,10 @@ retryInvitationButton.addEventListener('click', () => {
   void initialize()
 })
 
-copyChecksumButton.addEventListener('click', async () => {
+copyChecksumButton.addEventListener('click', () => {
   const checksum = document.querySelector('#release-sha').textContent
   if (!/^[0-9a-f]{64}$/.test(checksum)) return
-  try {
-    await navigator.clipboard.writeText(checksum)
-    setStatus('SHA-256 checksum copied.')
-  } catch {
-    setStatus('Select and copy the checksum shown above.', 'error')
-  }
+  void copyWithFeedback(copyChecksumButton, checksum)
 })
 
 downloadButton.addEventListener('click', async () => {
@@ -412,14 +408,9 @@ retryHandoffButton.addEventListener('click', async () => {
   }
 })
 
-copyHandoffButton.addEventListener('click', async () => {
+copyHandoffButton.addEventListener('click', () => {
   if (!pendingHandoffCode) return
-  try {
-    await navigator.clipboard.writeText(pendingHandoffCode)
-    setStatus('One-time handoff code copied. Paste it into Debrix.')
-  } catch {
-    setStatus('Select and copy the one-time handoff code shown above.', 'error')
-  }
+  void copyWithFeedback(copyHandoffButton, pendingHandoffCode)
 })
 
 initialize()

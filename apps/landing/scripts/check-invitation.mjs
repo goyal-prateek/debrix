@@ -20,6 +20,10 @@ const unsignedInstallModule = await readFile(
   path.join(appRoot, 'src/lib/unsigned-macos-install.js'),
   'utf8',
 )
+const copyFeedbackModule = await readFile(
+  path.join(appRoot, 'src/lib/copy-feedback.js'),
+  'utf8',
+)
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
@@ -94,10 +98,18 @@ for (const [page, idPrefix, markup, module] of [
     `${page}: ad-hoc builds must include the scoped Terminal fallback`,
   )
   assert(
-    module.includes(`mountUnsignedMacInstall('${idPrefix}', setStatus)`),
+    module.includes(`mountUnsignedMacInstall('${idPrefix}')`),
     `${page}: ad-hoc installation guidance must be wired to release metadata`,
   )
 }
+assert(
+  copyFeedbackModule.includes("showCopyFeedback(button, 'Copied', 'success')") &&
+    copyFeedbackModule.includes("showCopyFeedback(button, 'Copy failed', 'error')") &&
+    !browserModule.includes("setStatus('One-time handoff code copied") &&
+    !recoveryModule.includes("setStatus('One-time handoff code copied") &&
+    !unsignedInstallModule.includes("setStatus('Terminal command copied"),
+  'copy actions: feedback must stay in place instead of replacing page status',
+)
 assert(
   unsignedInstallModule.includes("release?.signingMode !== 'ADHOC'"),
   'unsigned install: Terminal fallback must appear only for ad-hoc releases',
