@@ -203,7 +203,38 @@ artifacts, third-party agents only need:
   wholesale into public plugin skills.
 - Demo agents under `examples/` are for local/dev; they are not a public API.
 
+### GitHub change control (mandatory)
+
+- **Never push commits directly to `main`.** Every repository change must be
+  made on a short-lived branch and merged through a pull request targeting
+  `main`. This includes dependency fixes, version bumps, release preparation,
+  hotfixes, documentation, workflow changes, and changes requested while a
+  release is in progress.
+- Do not treat permission to release, tag, deploy, or "continue" as permission
+  to bypass the pull-request requirement. If release preparation discovers a
+  required code or metadata change, stop, raise a PR, and wait for it to merge.
+- Create release tags only after the release-preparation PR is merged, required
+  `main` checks are green, and the local tag target exactly matches the intended
+  commit already present on `origin/main`.
+- Never move, replace, or force-push a release tag. If a tagged release needs a
+  code change, prepare a new version through another PR and create a new tag
+  after merge.
+
 ## Decision log
+
+### 2026-08-04 — Every change reaches main through a pull request
+
+**Context:** Desktop `0.1.2` release preparation found a dependency-audit
+failure after the analytics PR had merged. The dependency remediation and
+version bump were pushed directly to `main` before the release tag, bypassing
+the repository review boundary even though the resulting build passed all
+checks.
+
+**Decision:** Direct pushes to `main` are prohibited for all changes, including
+release blockers, hotfixes, dependency remediation, and version bumps. Release
+authorization does not override this rule. All changes use a short-lived branch
+and PR; tags are created only from the reviewed commit after it is merged to
+`origin/main` and required checks pass.
 
 ### 2026-08-04 — Private invitations verify before desktop installation
 
