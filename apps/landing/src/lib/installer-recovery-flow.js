@@ -1,3 +1,6 @@
+import { mountUnsignedMacInstall } from './unsigned-macos-install.js'
+import { copyWithFeedback } from './copy-feedback.js'
+
 const API_BASE = 'https://api.debrix.io/www/desktop-gate/v1'
 
 const statusNode = document.querySelector('#recovery-status')
@@ -39,6 +42,8 @@ function setStatus(message, tone = 'neutral') {
   statusNode.classList.toggle('border-destructive', tone === 'error')
   statusNode.classList.toggle('text-destructive', tone === 'error')
 }
+
+const unsignedMacInstall = mountUnsignedMacInstall('recovery')
 
 async function api(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -95,6 +100,7 @@ function renderRelease(current) {
       : release
         ? 'This private build is not notarized. After the first launch attempt, use System Settings → Privacy & Security → Open Anyway. Never disable Gatekeeper globally.'
         : 'A verified desktop build is not currently available. Contact support or retry later.'
+  unsignedMacInstall.showFor(release)
   downloadButton.disabled = !release
   verifySection.hidden = true
   downloadSection.hidden = false
@@ -216,14 +222,9 @@ handoffButton.addEventListener('click', async () => {
   }
 })
 
-copyHandoffButton.addEventListener('click', async () => {
+copyHandoffButton.addEventListener('click', () => {
   if (!handoffCode) return
-  try {
-    await navigator.clipboard.writeText(handoffCode)
-    setStatus('One-time handoff code copied. Paste it into Debrix.')
-  } catch {
-    setStatus('Select and copy the one-time code shown above.', 'error')
-  }
+  void copyWithFeedback(copyHandoffButton, handoffCode)
 })
 
 void restoreVerifiedSession()

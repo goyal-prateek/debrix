@@ -1,4 +1,6 @@
 ---
+import UnsignedMacInstall from '@/components/UnsignedMacInstall.astro'
+import BrandMark from '@/components/landing/BrandMark.astro'
 import '@/styles/global.css'
 ---
 
@@ -16,7 +18,7 @@ import '@/styles/global.css'
     <title>Your private Debrix invitation</title>
     <meta
       name="description"
-      content="Install Debrix and verify the email address for your private invitation."
+      content="Verify the email address for your private invitation, then install and open Debrix signed in."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
@@ -29,8 +31,8 @@ import '@/styles/global.css'
     </a>
     <header class="border-b border-border">
       <div class="mx-auto flex min-h-16 max-w-4xl items-center px-5 sm:px-8">
-        <a class="inline-flex min-h-11 items-center font-display text-xl font-semibold tracking-tight" href="/" aria-label="Debrix home">
-          Debrix
+        <a class="inline-flex min-h-11 items-center" href="/" aria-label="Debrix home">
+          <BrandMark size="sm" />
         </a>
         <span class="ml-auto font-mono text-xs tracking-wide text-muted-foreground uppercase">
           Private invitation
@@ -42,12 +44,12 @@ import '@/styles/global.css'
       <div class="max-w-2xl">
         <p class="font-mono text-xs tracking-wide text-verify uppercase">Invite-only access</p>
         <h1 class="mt-3 font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-          Install Debrix, then verify your email.
+          Verify your email, then open Debrix signed in.
         </h1>
         <p class="mt-4 leading-relaxed text-muted-foreground">
-          This private link creates one Debrix account. Downloading or opening
-          the app does not use the invitation; it is claimed only after email
-          verification succeeds.
+          Complete this page in order. Your email verification creates the
+          account; after installation, this page opens the app with a one-time
+          sign-in handoff.
         </p>
       </div>
 
@@ -58,18 +60,18 @@ import '@/styles/global.css'
       >
         <li
           class="rounded-md border border-verify bg-verify/10 px-4 py-3"
-          data-progress-step="install"
+          data-progress-step="verify"
           aria-current="step"
         >
           <span class="block font-mono text-xs text-verify uppercase">Step 1</span>
-          <span class="mt-1 block text-sm font-medium">Install and open Debrix</span>
+          <span class="mt-1 block text-sm font-medium">Verify your email</span>
         </li>
         <li
           class="rounded-md border border-border px-4 py-3 text-muted-foreground"
-          data-progress-step="verify"
+          data-progress-step="install"
         >
           <span class="block font-mono text-xs uppercase">Step 2</span>
-          <span class="mt-1 block text-sm font-medium">Verify your email</span>
+          <span class="mt-1 block text-sm font-medium">Install and open signed in</span>
         </li>
       </ol>
 
@@ -134,12 +136,17 @@ import '@/styles/global.css'
         id="install-step"
         class="mt-6 rounded-md border border-border p-5 sm:p-6"
         hidden
+        tabindex="-1"
         aria-labelledby="install-title"
       >
-        <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">Step 1 of 2</p>
+        <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">Step 2 of 2</p>
         <h2 id="install-title" class="mt-2 font-display text-2xl font-semibold">
-          Install the private macOS build
+          Install Debrix and open it signed in
         </h2>
+        <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Your account is ready. Download Debrix, drag it into Applications,
+          then return here and open the app with a one-time sign-in handoff.
+        </p>
         <div
           id="release-metadata"
           class="mt-5 grid gap-3 rounded-md bg-muted/30 p-4 text-sm sm:grid-cols-2"
@@ -151,8 +158,10 @@ import '@/styles/global.css'
             <code id="release-sha" class="text-xs">—</code>
             <button
               id="copy-checksum-button"
-              class="mt-2 inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
+              class="mt-2 inline-flex min-h-11 cursor-pointer items-center text-xs font-medium underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
               type="button"
+              aria-live="polite"
+              aria-atomic="true"
               disabled
             >
               Copy checksum
@@ -164,6 +173,7 @@ import '@/styles/global.css'
           </p>
         </div>
         <p id="install-guidance" class="mt-4 text-sm leading-relaxed text-muted-foreground"></p>
+        <UnsignedMacInstall idPrefix="invite" />
         <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <button
             id="download-button"
@@ -177,19 +187,7 @@ import '@/styles/global.css'
             class="inline-flex min-h-11 items-center justify-center rounded-md border border-border px-5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             type="button"
           >
-            I installed Debrix — open app
-          </button>
-        </div>
-        <div id="probe-panel" class="mt-5 rounded-md border border-border p-4" hidden>
-          <p id="probe-message" class="text-sm leading-relaxed">
-            Waiting for Debrix to confirm it opened…
-          </p>
-          <button
-            id="manual-continue"
-            class="mt-3 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
-            type="button"
-          >
-            Continue without automatic detection
+            I installed Debrix — open signed in
           </button>
         </div>
       </section>
@@ -200,7 +198,7 @@ import '@/styles/global.css'
         hidden
         aria-labelledby="verify-title"
       >
-        <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">Step 2 of 2</p>
+        <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">Step 1 of 2</p>
         <h2 id="verify-title" class="mt-2 font-display text-2xl font-semibold">
           Verify your email
         </h2>
@@ -255,7 +253,7 @@ import '@/styles/global.css'
               class="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
               type="submit"
             >
-              Verify and open Debrix
+              Verify email
             </button>
             <button
               id="resend-code-button"
@@ -311,8 +309,10 @@ import '@/styles/global.css'
           </button>
           <button
             id="copy-handoff-button"
-            class="inline-flex min-h-11 items-center rounded-md border border-border px-5 text-sm font-medium hover:bg-muted"
+            class="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border px-5 text-sm font-medium hover:bg-muted"
             type="button"
+            aria-live="polite"
+            aria-atomic="true"
           >
             Copy handoff code
           </button>

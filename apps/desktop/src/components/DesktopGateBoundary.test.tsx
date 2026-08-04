@@ -27,6 +27,10 @@ describe("DesktopLogin", () => {
     expect(html).toContain('type="email"');
     expect(html).toContain('autoComplete="email"');
     expect(html).toContain("Private Gate cohort");
+    expect(html).toContain("Installing from a new invitation?");
+    expect(html).toContain("The email form below is for an account you already verified.");
+    expect(html).toContain("Already verified?");
+    expect(html).toContain("Verified account email");
     expect(html).toContain("I have a one-time handoff code");
     expect(html).toContain('id="desktop-auth-handoff"');
     expect(html).toContain('autoComplete="off"');

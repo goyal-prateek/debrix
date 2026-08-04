@@ -16,6 +16,14 @@ const recoveryModule = await readFile(
   path.join(appRoot, 'src/lib/installer-recovery-flow.js'),
   'utf8',
 )
+const unsignedInstallModule = await readFile(
+  path.join(appRoot, 'src/lib/unsigned-macos-install.js'),
+  'utf8',
+)
+const copyFeedbackModule = await readFile(
+  path.join(appRoot, 'src/lib/copy-feedback.js'),
+  'utf8',
+)
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
@@ -66,6 +74,51 @@ assert(
 assert(
   html.includes('id="copy-checksum-button"'),
   'invite: release checksum must have a copy action',
+)
+assert(
+  html.includes('Verify your email, then open Debrix signed in.') &&
+    html.includes('Step 1 of 2') &&
+    html.includes('Step 2 of 2'),
+  'invite: browser-first verification sequence must be explicit',
+)
+assert(
+  browserModule.includes("verifyStep.hidden = false") &&
+    browserModule.includes('/invitations/claims/${claimId}/handoffs') &&
+    !browserModule.includes("api('/invitations/probes'"),
+  'invite: verification must precede install and claimed handoff must open the app',
+)
+for (const [page, idPrefix, markup, module] of [
+  ['invite', 'invite', html, browserModule],
+  ['recover', 'recovery', recoveryHtml, recoveryModule],
+]) {
+  assert(
+    markup.includes(`${idPrefix}-unsigned-install-command`) &&
+      markup.includes('xattr -dr com.apple.quarantine') &&
+      markup.includes('&quot;/Applications/Debrix.app&quot;'),
+    `${page}: ad-hoc builds must include the scoped Terminal fallback`,
+  )
+  assert(
+    module.includes(`mountUnsignedMacInstall('${idPrefix}')`),
+    `${page}: ad-hoc installation guidance must be wired to release metadata`,
+  )
+}
+assert(
+  copyFeedbackModule.includes("showCopyFeedback(button, 'Copied', 'success')") &&
+    copyFeedbackModule.includes("showCopyFeedback(button, 'Copy failed', 'error')") &&
+    !browserModule.includes("setStatus('One-time handoff code copied") &&
+    !recoveryModule.includes("setStatus('One-time handoff code copied") &&
+    !unsignedInstallModule.includes("setStatus('Terminal command copied"),
+  'copy actions: feedback must stay in place instead of replacing page status',
+)
+assert(
+  unsignedInstallModule.includes("release?.signingMode !== 'ADHOC'"),
+  'unsigned install: Terminal fallback must appear only for ad-hoc releases',
+)
+assert(
+  !/spctl\s+--master-disable|csrutil\s+disable/.test(
+    `${html}\n${recoveryHtml}\n${unsignedInstallModule}`,
+  ),
+  'unsigned install: guidance must not disable macOS security globally',
 )
 assert(
   browserModule.includes('const sessionBrowserToken = opaqueToken()') &&

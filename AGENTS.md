@@ -236,6 +236,41 @@ authorization does not override this rule. All changes use a short-lived branch
 and PR; tags are created only from the reviewed commit after it is merged to
 `origin/main` and required checks pass.
 
+### 2026-08-04 — Private invitations verify before desktop installation
+
+**Context:** The invitation page previously told a new recipient to install
+and open Debrix before verifying an email. The unclaimed desktop then displayed
+the returning-account email form; its enumeration-safe request could not send
+an OTP until the browser had claimed the invitation, forcing an unexplained
+browser → app → browser → app loop.
+
+**Decision:** New-recipient activation is one browser-owned sequence: verify
+the email and claim the invitation first, download and install the published
+build second, then open Debrix through a fresh two-minute one-time handoff. A
+claimed invitation's scoped HttpOnly browser session may download its installer
+and mint handoffs for its own claim while that browser session remains valid.
+The desktop email-code form remains available for returning, already-verified
+accounts and must say so explicitly. Existing probe and authentication APIs
+remain backward compatible, but the invitation UI no longer launches an
+unclaimed app merely to prove installation.
+
+### 2026-08-04 — Ad-hoc desktop releases include a scoped Terminal fallback
+
+**Context:** The private Apple Silicon cohort must be able to install Debrix
+before Developer ID membership and notarization are available. The release
+pipeline already produces and verifies an ad-hoc-signed DMG, but macOS can
+quarantine the downloaded app and the invitation flow previously mentioned
+only the System Settings override.
+
+**Decision:** A reviewed `ADHOC` release may be published to the private cohort
+without an Apple Developer account. Invitation and installer-recovery pages
+show a copyable Terminal fallback only for ad-hoc releases, after the user has
+dragged Debrix into Applications and checked the published SHA-256. The command
+removes `com.apple.quarantine` only from `/Applications/Debrix.app` and then
+opens that app. Debrix must never instruct users to disable Gatekeeper or SIP
+globally. Developer ID releases continue to use the normal launch path without
+this fallback.
+
 ### 2026-08-02 — Landing hero leads with the verified-fix outcome
 
 **Context:** The category-led hero repeated “debugger” without first naming the
