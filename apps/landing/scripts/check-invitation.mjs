@@ -16,6 +16,10 @@ const recoveryModule = await readFile(
   path.join(appRoot, 'src/lib/installer-recovery-flow.js'),
   'utf8',
 )
+const unsignedInstallModule = await readFile(
+  path.join(appRoot, 'src/lib/unsigned-macos-install.js'),
+  'utf8',
+)
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
@@ -66,6 +70,31 @@ assert(
 assert(
   html.includes('id="copy-checksum-button"'),
   'invite: release checksum must have a copy action',
+)
+for (const [page, idPrefix, markup, module] of [
+  ['invite', 'invite', html, browserModule],
+  ['recover', 'recovery', recoveryHtml, recoveryModule],
+]) {
+  assert(
+    markup.includes(`${idPrefix}-unsigned-install-command`) &&
+      markup.includes('xattr -dr com.apple.quarantine') &&
+      markup.includes('&quot;/Applications/Debrix.app&quot;'),
+    `${page}: ad-hoc builds must include the scoped Terminal fallback`,
+  )
+  assert(
+    module.includes(`mountUnsignedMacInstall('${idPrefix}', setStatus)`),
+    `${page}: ad-hoc installation guidance must be wired to release metadata`,
+  )
+}
+assert(
+  unsignedInstallModule.includes("release?.signingMode !== 'ADHOC'"),
+  'unsigned install: Terminal fallback must appear only for ad-hoc releases',
+)
+assert(
+  !/spctl\s+--master-disable|csrutil\s+disable/.test(
+    `${html}\n${recoveryHtml}\n${unsignedInstallModule}`,
+  ),
+  'unsigned install: guidance must not disable macOS security globally',
 )
 assert(
   browserModule.includes('const sessionBrowserToken = opaqueToken()') &&
