@@ -35,9 +35,6 @@ const existingAccountRecoveryLink = document.querySelector(
 const downloadButton = document.querySelector('#download-button')
 const copyChecksumButton = document.querySelector('#copy-checksum-button')
 const openButton = document.querySelector('#open-button')
-const probePanel = document.querySelector('#probe-panel')
-const probeMessage = document.querySelector('#probe-message')
-const manualContinue = document.querySelector('#manual-continue')
 const retryHandoffButton = document.querySelector('#retry-handoff-button')
 const copyHandoffButton = document.querySelector('#copy-handoff-button')
 const handoffCodeNode = document.querySelector('#handoff-code')
@@ -47,7 +44,6 @@ let currentEmail = ''
 let handoffDeepLink = ''
 let pendingHandoffCode = ''
 let handoffExpiresAt = 0
-let probeTimer = null
 let initializing = false
 
 function idempotencyKey(prefix) {
@@ -146,25 +142,57 @@ function formatBytes(value) {
 const sessionBrowserToken = opaqueToken()
 const sessionIdempotencyKey = idempotencyKey('invite-session')
 
-function showVerifyStep() {
-  installStep.hidden = true
-  verifyStep.hidden = false
-  document
-    .querySelector('[data-progress-step="install"]')
-    .removeAttribute('aria-current')
+function showInstallStep() {
+  verifyStep.hidden = true
+  installStep.hidden = false
   const verifyProgress = document.querySelector(
     '[data-progress-step="verify"]',
   )
-  verifyProgress.setAttribute('aria-current', 'step')
-  verifyProgress.classList.add(
+  verifyProgress.removeAttribute('aria-current')
+  verifyProgress.classList.remove(
+    'border-verify',
+    'bg-verify/10',
+    'text-foreground',
+  )
+  verifyProgress.classList.add('border-border', 'text-muted-foreground')
+  const installProgress = document.querySelector(
+    '[data-progress-step="install"]',
+  )
+  installProgress.setAttribute('aria-current', 'step')
+  installProgress.classList.remove('border-border', 'text-muted-foreground')
+  installProgress.classList.add(
     'border-verify',
     'bg-verify/10',
     'text-foreground',
   )
   setStatus(
-    'Desktop installation complete. Verify your email to claim the invitation.',
+    'Email verified. Download Debrix, install it, then open it signed in.',
   )
-  emailInput.focus()
+  installStep.focus()
+}
+
+function showHandoffReady() {
+  installStep.hidden = true
+  successStep.hidden = false
+  setStatus('Opening Debrix with a one-time sign-in handoff…')
+  successStep.focus()
+}
+
+async function openSignedIn() {
+  if (!claimId) return
+  if (!pendingHandoffCode || Date.now() >= handoffExpiresAt) {
+    pendingHandoffCode = opaqueToken()
+  }
+  const result = await api(`/invitations/claims/${claimId}/handoffs`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey('invite-handoff') },
+    body: JSON.stringify({ handoffCode: pendingHandoffCode }),
+  })
+  handoffDeepLink = result.handoffDeepLink
+  handoffExpiresAt = new Date(result.expiresAt).getTime()
+  handoffCodeNode.textContent = pendingHandoffCode
+  showHandoffReady()
+  window.location.href = handoffDeepLink
 }
 
 async function initialize() {
@@ -187,7 +215,7 @@ async function initialize() {
     })
     const current = await api('/invitations/current')
     invalidNode.hidden = true
-    installStep.hidden = false
+    verifyStep.hidden = false
     document.querySelector('#release-version').textContent =
       current.release?.version || 'No build available'
     document.querySelector('#release-size').textContent = current.release
@@ -211,8 +239,9 @@ async function initialize() {
     unsignedMacInstall.showFor(current.release)
     downloadButton.disabled = !current.release
     setStatus(
-      'Invitation accepted. Complete installation before verifying your email.',
+      'Invitation accepted. Verify your email before downloading Debrix.',
     )
+    emailInput.focus()
   } catch (error) {
     if (
       [
@@ -268,43 +297,14 @@ downloadButton.addEventListener('click', async () => {
 
 openButton.addEventListener('click', async () => {
   openButton.disabled = true
-  probePanel.hidden = false
-  probeMessage.textContent = 'Waiting for Debrix to confirm it opened…'
+  setStatus('Preparing a one-time sign-in handoff…')
   try {
-    const probe = await api('/invitations/probes', {
-      method: 'POST',
-      headers: { 'Idempotency-Key': idempotencyKey('invite-probe') },
-      body: JSON.stringify({ code: opaqueToken() }),
-    })
-    window.location.href = probe.deepLink
-    const deadline = new Date(probe.expiresAt).getTime()
-    probeTimer = window.setInterval(async () => {
-      if (Date.now() >= deadline) {
-        clearInterval(probeTimer)
-        probeMessage.textContent =
-          'Automatic detection timed out. If Debrix opened, continue manually.'
-        openButton.disabled = false
-        return
-      }
-      try {
-        const result = await api(`/invitations/probes/${probe.probeId}`)
-        if (result.state === 'ACKNOWLEDGED') {
-          clearInterval(probeTimer)
-          showVerifyStep()
-        }
-      } catch {
-        // The explicit timeout and manual continuation remain available.
-      }
-    }, 1000)
+    await openSignedIn()
   } catch (error) {
     setStatus(error.message, 'error')
+  } finally {
     openButton.disabled = false
   }
-})
-
-manualContinue.addEventListener('click', () => {
-  if (probeTimer) clearInterval(probeTimer)
-  showVerifyStep()
 })
 
 emailForm.addEventListener('submit', async (event) => {
@@ -357,11 +357,7 @@ codeForm.addEventListener('submit', async (event) => {
     handoffDeepLink = result.handoffDeepLink
     handoffExpiresAt = new Date(result.expiresAt).getTime()
     handoffCodeNode.textContent = pendingHandoffCode
-    verifyStep.hidden = true
-    successStep.hidden = false
-    setStatus('Email verified. The invitation is now claimed.')
-    successStep.focus()
-    window.location.href = handoffDeepLink
+    showInstallStep()
   } catch (error) {
     existingAccountRecoveryLink.hidden =
       error.code !== 'ACCOUNT_ALREADY_EXISTS'
@@ -404,35 +400,16 @@ changeEmailButton.addEventListener('click', () => {
   emailInput.focus()
 })
 
-retryHandoffButton.addEventListener('click', () => {
-  if (!handoffDeepLink) return
-  if (Date.now() < handoffExpiresAt) {
-    window.location.href = handoffDeepLink
-    return
-  }
-  pendingHandoffCode = opaqueToken()
+retryHandoffButton.addEventListener('click', async () => {
   retryHandoffButton.disabled = true
   setStatus('Creating a fresh two-minute desktop handoff…')
-  void api(`/invitations/claims/${claimId}/verify`, {
-    method: 'POST',
-    headers: { 'Idempotency-Key': idempotencyKey('invite-handoff-retry') },
-    body: JSON.stringify({
-      email: currentEmail,
-      code: codeInput.value,
-      handoffCode: pendingHandoffCode,
-    }),
-  })
-    .then((result) => {
-      handoffDeepLink = result.handoffDeepLink
-      handoffExpiresAt = new Date(result.expiresAt).getTime()
-      handoffCodeNode.textContent = pendingHandoffCode
-      setStatus('A fresh desktop handoff is ready.')
-      window.location.href = handoffDeepLink
-    })
-    .catch((error) => setStatus(error.message, 'error'))
-    .finally(() => {
-      retryHandoffButton.disabled = false
-    })
+  try {
+    await openSignedIn()
+  } catch (error) {
+    setStatus(error.message, 'error')
+  } finally {
+    retryHandoffButton.disabled = false
+  }
 })
 
 copyHandoffButton.addEventListener('click', async () => {

@@ -71,6 +71,18 @@ assert(
   html.includes('id="copy-checksum-button"'),
   'invite: release checksum must have a copy action',
 )
+assert(
+  html.includes('Verify your email, then open Debrix signed in.') &&
+    html.includes('Step 1 of 2') &&
+    html.includes('Step 2 of 2'),
+  'invite: browser-first verification sequence must be explicit',
+)
+assert(
+  browserModule.includes("verifyStep.hidden = false") &&
+    browserModule.includes('/invitations/claims/${claimId}/handoffs') &&
+    !browserModule.includes("api('/invitations/probes'"),
+  'invite: verification must precede install and claimed handoff must open the app',
+)
 for (const [page, idPrefix, markup, module] of [
   ['invite', 'invite', html, browserModule],
   ['recover', 'recovery', recoveryHtml, recoveryModule],
