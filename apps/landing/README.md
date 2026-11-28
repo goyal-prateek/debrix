@@ -7,7 +7,6 @@ Marketing / landing site for Debrix (`apps/landing`).
 - Astro 7 + Vue 3 islands + TypeScript
 - Tailwind CSS v4
 - Fully static S3 + CloudFront hosting (no Astro server runtime)
-- VeeValidate + Zod for waitlist form validation
 - `@astrojs/sitemap` + SEO layout (canonical, OG, Twitter, JSON-LD)
 
 ## Commands
@@ -33,7 +32,7 @@ pnpm lint
 pnpm check:seo
 ```
 
-`check:seo` runs after the static build and verifies the six public routes,
+`check:seo` runs after the static build and verifies the seven public routes,
 unique metadata, canonicals, index directives, social tags, JSON-LD, sitemap
 coverage, internal links, heading count, and duplicate IDs.
 
@@ -43,22 +42,20 @@ coverage, internal links, heading count, and duplicate IDs.
 - `/guides` — AI agent debugging guide index
 - `/guides/debug-ai-agent-tool-calls`
 - `/guides/ai-agent-replay-and-tracing`
-- `/early-access` — branded early-access information and inline waitlist
+- `/get-started` — desktop, Python SDK, and IDE setup
+- `/privacy` — local evidence and optional telemetry
+- `/early-access` — static redirect to `/get-started`
 - `/about`
 
-## Waitlist
+## Open-source messaging
 
-The browser validates the signup with Zod, then posts directly to:
+The hero, header, footer, and page CTAs link to `/get-started`. Source and setup
+links are configured in `src/config/site.ts`. There are no signup forms or
+hosted API calls. No environment variables are required.
 
-`{PUBLIC_DEBRIX_API_BASE_URL}waitlist` → default `https://api.debrix.io/www/waitlist`
-
-Optional public build-time base URL override:
-
-```bash
-PUBLIC_DEBRIX_API_BASE_URL=https://api.debrix.io/www/
-```
-
-See `.env.example`.
+These changes are prepared locally for an open-source release. Do not deploy
+or change repository visibility until the maintainer requests it. The source
+links will only be accessible to authorized collaborators while the repo is private.
 
 ## Deployment
 
@@ -71,7 +68,7 @@ git push origin landing-v1.0.0
 ```
 
 The tag workflow builds the tagged commit, uploads it to the private
-`debrix-landing` S3 bucket through GitHub OIDC, and invalidates CloudFront.
+`debrix-landing` S3 bucket using the configured AWS credentials, and invalidates CloudFront.
 To redeploy or roll back, manually run the workflow with an existing
 `landing-v*` tag.
 

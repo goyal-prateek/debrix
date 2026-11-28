@@ -1,5 +1,5 @@
 ---
-import WaitlistOpenButton from '@/components/vue/WaitlistOpenButton.vue'
+import GetStartedButton from '@/components/landing/GetStartedButton.astro'
 import { messaging } from '@/config/messaging'
 
 interface Props {
@@ -10,7 +10,7 @@ interface Props {
 const {
   title = 'Bring the next failure to Debrix.',
   description =
-    'Join the waitlist for controlled early access to the complete local Failure → Fix loop.',
+    'Run the open-source debugger locally, connect your agent, and turn a failed run into a verified fix.',
 } = Astro.props
 ---
 
@@ -26,7 +26,7 @@ const {
         </p>
       </div>
       <div>
-        <WaitlistOpenButton client:visible label={messaging.ctaLabel} />
+        <GetStartedButton label={messaging.ctaLabel} />
       </div>
     </div>
   </div>

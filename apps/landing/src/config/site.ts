@@ -6,9 +6,9 @@ export const siteConfig = {
   name: 'Debrix',
   shortName: 'Debrix',
   alternateName: 'debrix.io',
-  homeTitle: 'Interactive AI Agent Debugger',
+  homeTitle: 'Open-Source AI Agent Debugger',
   description:
-    'Debrix helps engineers and coding agents debug AI agent failures through an interactive UI or MCP. Replay failures, verify fixes, and save regression tests.',
+    'An open-source, local-first debugger for AI agents. Replay failures, test controlled changes, and verify fixes from your Mac or IDE. MIT licensed.',
   siteUrl: 'https://debrix.io',
   locale: 'en_US',
   twitterHandle: '@debrixdotio',
@@ -20,8 +20,8 @@ export const siteConfig = {
   links: {
     githubPlugin: 'https://github.com/goyal-prateek/debrix-plugin',
     githubSdk: 'https://github.com/goyal-prateek/debrix-sdk',
-    /** Prefer plugin repo as the primary GitHub link in chrome */
-    github: 'https://github.com/goyal-prateek/debrix-plugin',
+    github: 'https://github.com/goyal-prateek/debrix',
+    setup: 'https://github.com/goyal-prateek/debrix/blob/main/SETUP.md',
     twitter: 'https://x.com/debrixdotio',
     pypi: 'https://pypi.org/project/debrix/',
   },
@@ -30,6 +30,6 @@ export const siteConfig = {
 export const navLinks = [
   { label: 'How it works', href: '/#loop' },
   { label: 'Guides', href: '/guides' },
-  { label: 'Early access', href: '/early-access' },
+  { label: 'Get started', href: '/get-started' },
   { label: 'About', href: '/about' },
 ] as const

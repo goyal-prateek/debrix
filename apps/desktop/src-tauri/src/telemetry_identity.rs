@@ -1,8 +1,7 @@
 //! Shared, Rust-only telemetry identity.
 //!
-//! Email is held with Keychain-backed credentials and never serialized into a
-//! webview snapshot. Signed-out events remain attributed to the installation
-//! and are never retroactively merged into an account.
+//! Community builds do not create account or installation identities.
+//! No account credentials are read or exposed to the webview.
 
 use std::sync::{Arc, RwLock};
 

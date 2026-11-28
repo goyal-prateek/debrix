@@ -10,21 +10,12 @@ interface DesktopDiagnostics {
   appVersion: string;
   osVersion: string;
   signingMode: "ADHOC" | "DEVELOPER_ID";
-  updaterKeyFingerprint: string;
   supportCode: string;
   storageStatus: string;
   storageCode?: string | null;
   backupAvailable: boolean;
   backupAgeSeconds?: number | null;
   backupBytes?: number | null;
-  gateStatus: string;
-  authStatus: string;
-  updatePolicy?: string | null;
-  policyAgeSeconds?: number | null;
-  sessionExpiresAt?: string | null;
-  gateRequestId?: string | null;
-  gateErrorRequestId?: string | null;
-  authErrorRequestId?: string | null;
 }
 
 interface BackupInspection {
@@ -155,7 +146,7 @@ export function SupportCenter() {
                 Diagnostics & recovery center
               </h2>
               <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-                Version, signing, policy, port, backup, and storage metadata
+                Version, signing, port, backup, and storage metadata
                 only. This surface never includes prompts, evidence, payloads,
                 paths, email, account or installation IDs, tokens, or artifact
                 URLs.
@@ -191,16 +182,8 @@ export function SupportCenter() {
                 <Metric label="macOS" value={diagnostics.osVersion} />
                 <Metric label="Signing mode" value={diagnostics.signingMode} />
                 <Metric
-                  label="Updater-key SHA-256"
-                  value={diagnostics.updaterKeyFingerprint}
-                />
-                <Metric
                   label="Support code"
                   value={diagnostics.supportCode}
-                />
-                <Metric
-                  label="Update policy"
-                  value={diagnostics.updatePolicy ?? "NONE"}
                 />
               </dl>
             </section>
@@ -256,11 +239,6 @@ export function SupportCenter() {
                 <Metric
                   label="Payload-object bytes"
                   value={health.payloadsBytes}
-                />
-                <Metric label="Gate" value={diagnostics.gateStatus} />
-                <Metric
-                  label="Authentication"
-                  value={diagnostics.authStatus}
                 />
               </dl>
             </section>
@@ -321,32 +299,6 @@ export function SupportCenter() {
                 export. Do not attach a database, payload object, prompt,
                 screenshot of evidence, local path, or token.
               </p>
-            </section>
-
-            <section
-              aria-labelledby="support-requests-heading"
-              className="rounded-lg border border-border bg-card p-5 shadow-low"
-            >
-              <h3
-                className="text-sm font-semibold text-foreground"
-                id="support-requests-heading"
-              >
-                Recent safe request IDs
-              </h3>
-              <dl className="mt-4 grid gap-3 sm:grid-cols-3">
-                <Metric
-                  label="Policy response"
-                  value={diagnostics.gateRequestId}
-                />
-                <Metric
-                  label="Policy error"
-                  value={diagnostics.gateErrorRequestId}
-                />
-                <Metric
-                  label="Auth error"
-                  value={diagnostics.authErrorRequestId}
-                />
-              </dl>
             </section>
           </>
         ) : null}

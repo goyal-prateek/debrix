@@ -21,9 +21,6 @@ dev = [
   "ruff>=0.9",
 ]
 
-[tool.uv.sources]
-debrix = { path = "../../../debrix-sdk", editable = true }
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

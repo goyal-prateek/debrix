@@ -225,7 +225,7 @@ impl From<AnalyticsOutboxRow> for AnalyticsEnvelope {
                 occurred_at: row.occurred_at,
                 app_version: env!("CARGO_PKG_VERSION"),
                 os_family: "macos",
-                release_channel: "gate",
+                release_channel: "community",
                 unattributed_installation: row.attribution_kind == "installation",
                 failure_id: row.failure_id,
                 actor_channel: row.actor_channel,
@@ -391,7 +391,11 @@ pub struct ProductAnalyticsState {
 
 impl ProductAnalyticsState {
     pub fn production(data_dir: PathBuf, db: Db, identity: TelemetryIdentityState) -> Self {
-        let Some(transport) = PosthogTransport::from_build_configuration() else {
+        let transport = identity
+            .snapshot()
+            .distinct_id()
+            .and_then(|_| PosthogTransport::from_build_configuration());
+        let Some(transport) = transport else {
             return Self {
                 wake: None,
                 data_dir,
@@ -514,6 +518,10 @@ async fn drain_outbox(
         let _ = db.purge_analytics();
         return;
     }
+    // An identity-free community build must not send a prior Gate install's queue.
+    if identity.snapshot().distinct_id().is_none() {
+        return;
+    }
     let Ok(rows) = db.due_analytics(64) else {
         return;
     };
@@ -617,6 +625,55 @@ mod tests {
             CaptureDisposition::NotConsented
         );
         assert_eq!(db.analytics_outbox_health().unwrap().pending, 0);
+    }
+
+    struct RejectDelivery;
+
+    #[async_trait::async_trait]
+    impl super::AnalyticsTransport for RejectDelivery {
+        async fn send(
+            &self,
+            _envelope: &super::AnalyticsEnvelope,
+        ) -> Result<(), super::TransportError> {
+            panic!("Legacy account analytics must not leave an identity-free build");
+        }
+
+        async fn identify(
+            &self,
+            _account_id: &str,
+            _email: &str,
+        ) -> Result<(), super::TransportError> {
+            panic!("An identity-free build must not identify an account");
+        }
+    }
+
+    #[tokio::test]
+    async fn community_build_preserves_legacy_analytics_without_delivering_it() {
+        use crate::db::analytics::{AnalyticsEvent, AnalyticsEventName};
+
+        let dir = tempdir().unwrap();
+        let database_path = dir.path().join("debrix.db");
+        {
+            let legacy_db = Db::open(&database_path).unwrap();
+            let legacy_identity = TelemetryIdentityState::new(None);
+            legacy_identity.identify(Uuid::new_v4(), Some("legacy@example.com".into()));
+            legacy_db.configure_telemetry_identity(legacy_identity);
+            assert!(legacy_db
+                .enqueue_analytics(AnalyticsEvent::new(AnalyticsEventName::AppOpened, "legacy"))
+                .unwrap());
+        }
+        let db = Db::open(&database_path).unwrap();
+        let community_identity = TelemetryIdentityState::new(None);
+        db.configure_telemetry_identity(community_identity.clone());
+        super::drain_outbox(
+            dir.path(),
+            &db,
+            &community_identity,
+            &RejectDelivery,
+            &mut HashSet::new(),
+        )
+        .await;
+        assert_eq!(db.analytics_outbox_health().unwrap().pending, 1);
     }
 
     #[test]

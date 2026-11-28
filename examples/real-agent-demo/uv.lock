@@ -299,25 +299,17 @@ wheels = [
 
 [[package]]
 name = "debrix"
-version = "0.1.0a4"
-source = { editable = "../../../debrix-sdk" }
+version = "0.1.0b1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "opentelemetry-api", specifier = ">=1.27.0" },
-    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.27.0" },
-    { name = "opentelemetry-sdk", specifier = ">=1.27.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+sdist = { url = "https://files.pythonhosted.org/packages/e3/0b/bf4e94cf35f29255b3a26c1b025d88651df9c7142c9d79011fc3a3c93d7d/debrix-0.1.0b1.tar.gz", hash = "sha256:7ec8d5d9d78804c312f00927388c09a92a663df54fd4cc1cb8c620b45a6b3422", size = 52927, upload-time = "2026-08-01T18:17:52.482Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ee/9c/99dee64bb6e521b63bc6dca3a82958e5a7a0c796aa29eb9d82a82b792928/debrix-0.1.0b1-py3-none-any.whl", hash = "sha256:8e9f33c3d708361eadb160f33b27de8424c9c130b6a0ea84dd306ab4d05e4161", size = 40360, upload-time = "2026-08-01T18:17:51.272Z" },
 ]
-provides-extras = ["dev"]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.0" }]
 
 [[package]]
 name = "debrix-real-agent-demo"
@@ -339,7 +331,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "debrix", editable = "../../../debrix-sdk" },
+    { name = "debrix" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=1.0" },
     { name = "python-dotenv", specifier = ">=1.0" },

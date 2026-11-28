@@ -1,9 +1,7 @@
 pub mod app_icon;
 pub mod audit;
-pub mod auth;
 pub mod branches;
 pub mod control;
-pub mod control_plane;
 pub mod crash_reporting;
 pub mod data_root;
 pub mod db;
@@ -21,14 +19,10 @@ pub mod services;
 pub mod settings;
 pub mod telemetry;
 pub mod telemetry_identity;
-pub mod updates;
 pub mod verification;
 
 use app_icon::AppIconPreference;
 use audit::{AuditExportReceipt, FailureAuditExport, FailureAuditReport};
-use auth::{
-    DesktopAuthError, DesktopAuthSnapshot, DesktopAuthState, DesktopAuthStatus, RequestCodeResponse,
-};
 use branches::{
     ArmBranchInput, ArmExperimentSessionInput, Branch, BranchAssessment, BranchAttempt,
     BranchBoundaryPreview, BranchComparison, BranchControlView, BranchControllerResult,
@@ -39,9 +33,6 @@ use branches::{
     GetBranchWorkspaceNodeInput, GetExperimentControlInput, GetExperimentSessionInput,
     PreviewBranchBoundariesInput, PromoteExperimentSessionInput, PromoteExperimentSessionResult,
     RecordBranchAssessmentInput, ResolveBranchBreakpointInput, UpdateBranchFindingInput,
-};
-use control_plane::{
-    ControlPlaneError, DesktopGateSnapshot, DesktopGateState, GateFetchStatus, UpdatePolicy,
 };
 use crash_reporting::{
     CaptureCrashEventInput, CrashCaptureDisposition, CrashReporterState, TestCrashDisposition,
@@ -83,8 +74,8 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 use telemetry::{
-    AnalyticsOutcome, AnalyticsRoute, CaptureDisposition, CaptureProductEventInput,
-    ProductAnalyticsEventName, ProductAnalyticsState,
+    AnalyticsRoute, CaptureDisposition, CaptureProductEventInput, ProductAnalyticsEventName,
+    ProductAnalyticsState,
 };
 use telemetry_identity::TelemetryIdentityState;
 use verification::{
@@ -176,25 +167,6 @@ mod deep_link_boundary_tests {
 }
 
 fn dispatch_deep_link(app: &AppHandle, url: reqwest::Url) {
-    if auth::is_private_invitation_url(&url) {
-        let auth_state = app.state::<DesktopAuthState>().inner().clone();
-        let app_handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let result = auth_state.handle_private_invitation_url(&url).await;
-            let snapshot = match result {
-                Ok(snapshot) => snapshot,
-                Err(error) => {
-                    eprintln!(
-                        "[debrix/invitation] private link failed code={}",
-                        error.code
-                    );
-                    auth_state.snapshot().await
-                }
-            };
-            let _ = app_handle.emit("desktop-auth-changed", snapshot);
-        });
-        return;
-    }
     if is_safe_product_deep_link(&url) {
         app.state::<SafeDeepLinkState>()
             .publish(app, url.to_string());
@@ -276,41 +248,18 @@ fn restart_desktop_after_recovery(
     app.restart()
 }
 
-#[tauri::command]
-async fn get_desktop_gate_snapshot(
-    state: tauri::State<'_, DesktopGateState>,
-) -> Result<DesktopGateSnapshot, String> {
-    Ok(state.snapshot().await)
-}
-
-#[tauri::command]
-async fn refresh_desktop_gate_policy(
-    state: tauri::State<'_, DesktopGateState>,
-) -> Result<DesktopGateSnapshot, ControlPlaneError> {
-    state.refresh_production().await
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DesktopRecoveryDiagnostics {
     app_version: String,
     os_version: String,
     signing_mode: String,
-    updater_key_fingerprint: String,
     support_code: String,
     storage_status: StartupRecoveryStatus,
     storage_code: Option<String>,
     backup_available: bool,
     backup_age_seconds: Option<u64>,
     backup_bytes: Option<u64>,
-    gate_status: GateFetchStatus,
-    auth_status: DesktopAuthStatus,
-    update_policy: Option<UpdatePolicy>,
-    policy_age_seconds: Option<i64>,
-    session_expires_at: Option<String>,
-    gate_request_id: Option<uuid::Uuid>,
-    gate_error_request_id: Option<uuid::Uuid>,
-    auth_error_request_id: Option<uuid::Uuid>,
 }
 
 fn desktop_signing_mode() -> &'static str {
@@ -320,76 +269,47 @@ fn desktop_signing_mode() -> &'static str {
     }
 }
 
-fn updater_key_fingerprint() -> String {
-    let public_key = serde_json::from_str::<serde_json::Value>(include_str!("../tauri.conf.json"))
-        .ok()
-        .and_then(|config| {
-            config
-                .pointer("/plugins/updater/pubkey")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "UNAVAILABLE".to_string());
-    hex::encode(Sha256::digest(public_key.as_bytes()))
+pub(crate) fn macos_version() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(output) = std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()
+        {
+            if output.status.success() {
+                let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !version.is_empty() {
+                    return version;
+                }
+            }
+        }
+    }
+    "unknown".to_string()
 }
 
-fn desktop_recovery_diagnostics(
-    gate: DesktopGateSnapshot,
-    auth: DesktopAuthSnapshot,
-    storage: StartupRecoverySnapshot,
-) -> DesktopRecoveryDiagnostics {
+fn desktop_recovery_diagnostics(storage: StartupRecoverySnapshot) -> DesktopRecoveryDiagnostics {
     let support_code = storage
         .code
         .clone()
-        .or_else(|| gate.last_error.as_ref().map(|error| error.code.clone()))
-        .or_else(|| auth.last_error.as_ref().map(|error| error.code.clone()))
         .unwrap_or_else(|| "DESKTOP_HEALTHY".to_string());
-    let cache = gate.last_valid_policy.as_ref();
-    let policy_age_seconds = cache.and_then(|cached| {
-        chrono::DateTime::parse_from_rfc3339(&cached.received_at)
-            .ok()
-            .map(|received_at| {
-                chrono::Utc::now()
-                    .signed_duration_since(received_at)
-                    .num_seconds()
-                    .max(0)
-            })
-    });
     DesktopRecoveryDiagnostics {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
-        os_version: control_plane::macos_version(),
+        os_version: macos_version(),
         signing_mode: desktop_signing_mode().to_string(),
-        updater_key_fingerprint: updater_key_fingerprint(),
         support_code,
         storage_status: storage.status,
         storage_code: storage.code,
         backup_available: storage.backup_available,
         backup_age_seconds: storage.backup_age_seconds,
         backup_bytes: storage.backup_bytes,
-        gate_status: gate.status,
-        auth_status: auth.status,
-        update_policy: cache.map(|cached| cached.policy.update_policy),
-        policy_age_seconds,
-        session_expires_at: auth.session_expires_at,
-        gate_request_id: cache.and_then(|cached| cached.request_id),
-        gate_error_request_id: gate.last_error.and_then(|error| error.request_id),
-        auth_error_request_id: auth.last_error.and_then(|error| error.request_id),
     }
 }
 
 #[tauri::command]
 async fn get_desktop_recovery_diagnostics(
-    gate_state: tauri::State<'_, DesktopGateState>,
-    auth_state: tauri::State<'_, DesktopAuthState>,
     recovery_state: tauri::State<'_, StartupRecoveryState>,
 ) -> Result<DesktopRecoveryDiagnostics, String> {
-    let gate = gate_state.snapshot().await;
-    let auth = auth_state.snapshot().await;
-    Ok(desktop_recovery_diagnostics(
-        gate,
-        auth,
-        recovery_state.snapshot(),
-    ))
+    Ok(desktop_recovery_diagnostics(recovery_state.snapshot()))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -402,15 +322,9 @@ struct DesktopRecoveryExport {
 #[tauri::command]
 async fn export_desktop_recovery_diagnostics(
     ingest: tauri::State<'_, IngestState>,
-    gate_state: tauri::State<'_, DesktopGateState>,
-    auth_state: tauri::State<'_, DesktopAuthState>,
     recovery_state: tauri::State<'_, StartupRecoveryState>,
 ) -> Result<DesktopRecoveryExport, FailureServiceError> {
-    let report = desktop_recovery_diagnostics(
-        gate_state.snapshot().await,
-        auth_state.snapshot().await,
-        recovery_state.snapshot(),
-    );
+    let report = desktop_recovery_diagnostics(recovery_state.snapshot());
     let bytes = serde_json::to_vec(&report)
         .map_err(|_| FailureServiceError::internal("serialize_recovery_export", false))?;
     let report_digest = hex::encode(Sha256::digest(bytes));
@@ -434,79 +348,6 @@ fn export_failure_audit_report(
     failure_id: FailureId,
 ) -> Result<FailureAuditExport, FailureServiceError> {
     services::audit::export_failure_audit_report(&state.db, &failure_id, desktop_failure_actor())
-}
-
-#[tauri::command]
-async fn get_desktop_auth_snapshot(
-    state: tauri::State<'_, DesktopAuthState>,
-) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
-    Ok(state.snapshot().await)
-}
-
-#[tauri::command]
-async fn request_desktop_login_code(
-    state: tauri::State<'_, DesktopAuthState>,
-    email: String,
-) -> Result<RequestCodeResponse, DesktopAuthError> {
-    state.request_code(email).await
-}
-
-#[tauri::command]
-async fn verify_desktop_login_code(
-    auth: tauri::State<'_, DesktopAuthState>,
-    analytics: tauri::State<'_, ProductAnalyticsState>,
-    email: String,
-    code: String,
-) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
-    let snapshot = auth.verify_code(email, code).await?;
-    let _ = analytics.capture(CaptureProductEventInput {
-        event: ProductAnalyticsEventName::AuthCompleted,
-        route: Some(AnalyticsRoute::Auth),
-        outcome: Some(AnalyticsOutcome::Succeeded),
-        duration_bucket: None,
-        count_bucket: None,
-    });
-    Ok(snapshot)
-}
-
-#[tauri::command]
-async fn refresh_desktop_session(
-    state: tauri::State<'_, DesktopAuthState>,
-) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
-    state.refresh().await
-}
-
-#[tauri::command]
-async fn logout_desktop_session(
-    state: tauri::State<'_, DesktopAuthState>,
-) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
-    state.logout().await
-}
-
-#[tauri::command]
-async fn redeem_desktop_handoff_code(
-    auth: tauri::State<'_, DesktopAuthState>,
-    analytics: tauri::State<'_, ProductAnalyticsState>,
-    code: String,
-) -> Result<DesktopAuthSnapshot, DesktopAuthError> {
-    let snapshot = auth.redeem_private_handoff_code(code.trim()).await?;
-    let _ = analytics.capture(CaptureProductEventInput {
-        event: ProductAnalyticsEventName::AuthCompleted,
-        route: Some(AnalyticsRoute::Auth),
-        outcome: Some(AnalyticsOutcome::Succeeded),
-        duration_bucket: None,
-        count_bucket: None,
-    });
-    Ok(snapshot)
-}
-
-#[tauri::command]
-async fn install_desktop_update(
-    app: AppHandle,
-    auth_state: tauri::State<'_, DesktopAuthState>,
-    gate_state: tauri::State<'_, DesktopGateState>,
-) -> Result<(), updates::DesktopUpdateError> {
-    updates::install(&app, &auth_state, &gate_state).await
 }
 
 /// Recent spans from SQLite (kept for smoke / debugging).
@@ -1902,15 +1743,13 @@ pub fn run() {
     // are forwarded to the running process instead of spawning a new one.
     #[cfg(desktop)]
     {
-        builder = builder
-            .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }))
-            .plugin(tauri_plugin_updater::Builder::new().build());
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }));
     }
 
     builder
@@ -1955,24 +1794,13 @@ pub fn run() {
             app.manage(ingest.clone());
             app.manage(ports.clone());
             app.manage(handles.clone());
-            let desktop_gate = DesktopGateState::load(data_dir.clone());
-            app.manage(desktop_gate.clone());
-            if !recovery_only {
-                control_plane::spawn_production_refresh(desktop_gate);
-            }
-            let telemetry_identity = TelemetryIdentityState::new(
-                control_plane::load_or_create_installation_id(&data_dir).ok(),
-            );
+            // Community builds have no account or installation attribution.
+            let telemetry_identity = TelemetryIdentityState::new(None);
             ingest
                 .db
                 .configure_telemetry_identity(telemetry_identity.clone());
             app.manage(telemetry_identity.clone());
-            let desktop_auth = DesktopAuthState::production(&data_dir, telemetry_identity.clone());
-            app.manage(desktop_auth.clone());
             app.manage(SafeDeepLinkState::default());
-            if !recovery_only {
-                auth::spawn_session_restore(desktop_auth);
-            }
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -2034,20 +1862,11 @@ pub fn run() {
             restore_latest_recovery_backup,
             reveal_desktop_data_folder,
             restart_desktop_after_recovery,
-            get_desktop_gate_snapshot,
-            refresh_desktop_gate_policy,
             get_desktop_recovery_diagnostics,
             export_desktop_recovery_diagnostics,
             get_failure_audit_report,
             export_failure_audit_report,
-            get_desktop_auth_snapshot,
             take_safe_deep_links,
-            request_desktop_login_code,
-            verify_desktop_login_code,
-            refresh_desktop_session,
-            logout_desktop_session,
-            redeem_desktop_handoff_code,
-            install_desktop_update,
             list_recent_spans,
             list_traces,
             list_spans_for_trace,
@@ -2171,33 +1990,15 @@ mod storage_startup_tests {
 
     #[test]
     fn support_diagnostics_expose_release_proof_without_identity_or_evidence() {
-        let diagnostics = desktop_recovery_diagnostics(
-            DesktopGateSnapshot {
-                status: control_plane::GateFetchStatus::Idle,
-                last_valid_policy: None,
-                last_error: None,
-            },
-            DesktopAuthSnapshot {
-                status: DesktopAuthStatus::SignedOut,
-                account_id: None,
-                installation_id: None,
-                access_expires_at: None,
-                session_expires_at: None,
-                last_error: None,
-            },
-            StartupRecoverySnapshot {
-                status: StartupRecoveryStatus::Healthy,
-                code: None,
-                message: "Local evidence storage passed startup checks.".to_string(),
-                backup_available: true,
-                backup_age_seconds: Some(30),
-                backup_bytes: Some(4096),
-                source_preserved: true,
-            },
-        );
-        let fingerprint = diagnostics.updater_key_fingerprint.as_str();
-        assert_eq!(fingerprint.len(), 64);
-        assert!(fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let diagnostics = desktop_recovery_diagnostics(StartupRecoverySnapshot {
+            status: StartupRecoveryStatus::Healthy,
+            code: None,
+            message: "Local evidence storage passed startup checks.".to_string(),
+            backup_available: true,
+            backup_age_seconds: Some(30),
+            backup_bytes: Some(4096),
+            source_preserved: true,
+        });
         assert!(matches!(
             diagnostics.signing_mode.as_str(),
             "ADHOC" | "DEVELOPER_ID"

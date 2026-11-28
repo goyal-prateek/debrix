@@ -1,5 +1,5 @@
 /**
- * Locked public marketing copy — keep aligned with Notion → Product → Positioning / Brand → Messaging
+ * Shared copy for the open-source desktop, SDK, and IDE workflow.
  */
 export const messaging = {
   brand: "Debrix",
@@ -10,9 +10,9 @@ export const messaging = {
   antiLine:
     "Keep the tools that detect and monitor issues. Use Debrix when one failure needs a controlled local investigation.",
   offer:
-    "Debrix is ready for controlled early access. We’re onboarding agent engineers in small batches so we can stay close to the debugging workflows that matter.",
-  offerShort: "Selected engineers get their first three months of Pro free.",
-  ctaLabel: "Join waitlist",
+    "Debrix is open source under the MIT license. Run the debugger on your Mac, connect your Python agent, and investigate failures with the tools you already use.",
+  offerShort: "MIT licensed. Local-first. No account required.",
+  ctaLabel: "Get started",
   loop: [
     {
       name: "Failure",

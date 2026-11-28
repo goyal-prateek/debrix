@@ -1,6 +1,6 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro'
-import WaitlistOpenButton from '@/components/vue/WaitlistOpenButton.vue'
+import GetStartedButton from '@/components/landing/GetStartedButton.astro'
 import { messaging } from '@/config/messaging'
 import { siteConfig } from '@/config/site'
 ---
@@ -33,12 +33,12 @@ import { siteConfig } from '@/config/site'
       as a regression.
     </p>
     <p class="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">
-      Desktop access opens in small, invite-only batches. Selected engineers get
-      their first three months of Pro free. The Python SDK and IDE skills are
-      already public while the macOS app remains gated.
+      The desktop, Python SDK, and IDE skills are MIT licensed. Run Debrix
+      locally without an account, inspect the code, and contribute improvements
+      to the debugging workflow.
     </p>
     <div class="mt-10 flex flex-wrap gap-4">
-      <WaitlistOpenButton client:visible label={messaging.ctaLabel} />
+      <GetStartedButton label={messaging.ctaLabel} />
       <a
         href={siteConfig.links.githubSdk}
         class="inline-flex h-11 cursor-pointer items-center rounded-md border border-border px-5 text-sm font-medium transition-colors hover:bg-muted"

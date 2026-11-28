@@ -10,7 +10,7 @@ const pages = [
   {
     route: '/',
     file: 'index.html',
-    title: 'Interactive AI Agent Debugger | Debrix',
+    title: 'Open-Source AI Agent Debugger | Debrix',
     canonical: `${siteUrl}/`,
   },
   {
@@ -38,10 +38,10 @@ const pages = [
     canonical: `${siteUrl}/guides/ai-agent-replay-and-tracing`,
   },
   {
-    route: '/early-access',
-    file: 'early-access/index.html',
-    title: 'Early Access to the Debrix AI Agent Debugger | Debrix',
-    canonical: `${siteUrl}/early-access`,
+    route: '/get-started',
+    file: 'get-started/index.html',
+    title: 'Get Started with the Debrix AI Agent Debugger | Debrix',
+    canonical: `${siteUrl}/get-started`,
   },
   {
     route: '/privacy',
@@ -122,6 +122,14 @@ for (const page of pages) {
     page.route,
     await readFile(path.join(distRoot, page.file), 'utf8'),
   )
+}
+
+// Public pages must not retain the removed private-cohort signup flow.
+for (const [route, html] of builtPages) {
+  if (route !== '/privacy') {
+    assert(!/join (?:the )?waitlist|invite-only|three months of pro|private cohort|desktop is gated/i.test(html), `${route}: obsolete private-cohort copy`)
+  }
+  assert(!/<form\b|data-waitlist/i.test(html), `${route}: obsolete signup form`)
 }
 
 const seenTitles = new Map()
@@ -206,14 +214,14 @@ for (const page of pages) {
       `${page.route}: missing BreadcrumbList JSON-LD`,
     )
   }
-  if (page.route === '/early-access') {
+  if (page.route === '/get-started') {
     assert(
       nodes.some((node) => node['@type'] === 'WebPage'),
-      '/early-access: missing WebPage JSON-LD',
+      '/get-started: missing WebPage JSON-LD',
     )
     assert(
       !nodes.some((node) => ['Product', 'Offer'].includes(node['@type'])),
-      '/early-access: must not emit Product or Offer JSON-LD',
+      '/get-started: must not emit Product or Offer JSON-LD',
     )
   }
 }
