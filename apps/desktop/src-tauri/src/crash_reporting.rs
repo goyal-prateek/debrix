@@ -186,7 +186,7 @@ impl SentryEvent {
         tags.insert("component", input.component.as_tag());
         tags.insert("error_code", input.error_code.as_tag());
         tags.insert("os_family", "macos");
-        tags.insert("release_channel", "gate");
+        tags.insert("release_channel", "community");
         Self {
             event_id: Uuid::new_v4().simple().to_string(),
             timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),

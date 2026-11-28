@@ -1,6 +1,6 @@
 # Desktop keyboard and state contract
 
-Gate 8 makes the desktop Failure workflow operable without a pointer and gives
+The desktop Failure workflow is operable without a pointer and gives
 every safety-relevant state a stable, visible meaning.
 
 ## Keyboard path
@@ -18,9 +18,8 @@ every safety-relevant state a stable, visible meaning.
    running, and restore focus to the invoking control.
 5. Native required fields focus the first invalid value. Structured experiment
    constants return focus to the JSON editor when parsing fails.
-6. A required update removes normal product views from the accessibility tree.
-   Only update, authentication, diagnostics, recovery export, retry, and
-   sign-out actions remain.
+6. Storage recovery blocks normal product views until a healthy restart.
+   Diagnostics, verified backup restore, data-folder reveal, and restart stay available.
 
 ## Visible state contract
 
@@ -41,7 +40,7 @@ collapsed into a successful or fixed presentation.
 ## Verification
 
 Automated tests cover every state mapping, the roving-tab calculation, linked
-tab/panel markup, and the shared state summary. The Gate 8 browser walkthrough
+tab/panel markup, and the shared state summary. The browser walkthrough
 also verifies tab focus/selection synchronization, modal focus and Escape
-behavior, skip navigation, required-update isolation, and a clean browser
+behavior, skip navigation, storage-recovery isolation, and a clean browser
 console.

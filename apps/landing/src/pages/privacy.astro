@@ -4,148 +4,99 @@ import BaseLayout from '@/layouts/BaseLayout.astro'
 
 <BaseLayout
   title="Privacy"
-  description="How Debrix handles local evidence, account data, product analytics, crash reporting, and opt-outs."
+  description="How the open-source Debrix desktop handles local evidence, optional telemetry, exports, and privacy controls."
 >
   <article class="mx-auto max-w-3xl px-6 py-20 sm:py-28">
-    <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">
-      Privacy notice
-    </p>
-    <h1 class="mt-3 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
-      Your debugging evidence stays local.
-    </h1>
+    <p class="font-mono text-xs tracking-wide text-muted-foreground uppercase">Privacy notice</p>
+    <h1 class="mt-3 font-display text-4xl font-semibold tracking-tight sm:text-5xl">Your debugging evidence stays local.</h1>
     <p class="mt-6 text-lg leading-relaxed text-muted-foreground text-pretty">
-      Debrix is a local-first desktop debugger. Prompts, responses, traces,
-      captured evidence, tool payloads, experiment contents, validator inputs,
-      database contents, and exports are stored on your Mac and are not sent to
-      product analytics or crash-reporting providers.
+      Debrix is an open-source, local-first desktop debugger. Your traces,
+      prompts, model responses, tool payloads, experiments, notes, and verification
+      evidence are stored on your Mac. The desktop does not require an account,
+      an email address, or a hosted Debrix backend.
     </p>
 
     <section class="mt-12 space-y-4">
-      <h2 class="font-display text-2xl font-semibold">Who operates Debrix</h2>
+      <h2 class="font-display text-2xl font-semibold">Local evidence and connected tools</h2>
       <p class="leading-relaxed text-muted-foreground">
-        Debrix is operated by Prateek Goyal in Karnataka, India. Privacy and
-        support questions can be sent to
-        <a class="underline underline-offset-4" href="mailto:gprateek015@gmail.com">
-          gprateek015@gmail.com
-        </a>.
+        Trace capture can contain sensitive information, including credentials
+        passed through your agent. Inspect and redact evidence before sharing
+        screenshots, exports, or bug reports. Do not post your database or
+        payload store in a public issue.
+      </p>
+      <p class="leading-relaxed text-muted-foreground">
+        Debrix exposes OTLP and MCP listeners on loopback for trusted local
+        clients. An IDE or agent you connect through MCP can read and change
+        debugger data. Do not expose these ports to a network. Your own agent's
+        model providers and external tools process data under their own policies.
       </p>
     </section>
 
     <section class="mt-10 space-y-4">
-      <h2 class="font-display text-2xl font-semibold">
-        Account and release safety data
-      </h2>
+      <h2 class="font-display text-2xl font-semibold">Optional analytics and crash reports</h2>
       <p class="leading-relaxed text-muted-foreground">
-        The invite-only desktop service processes your email address to send a
-        one-time sign-in code and operate your account. It also stores random
-        installation, session, release-policy, and revocation records needed to
-        enforce private access and safe updates. Passwords and hardware
-        identifiers are not used.
+        The committed build configuration contains no PostHog ingestion token
+        or Sentry DSN. Community builds made with these defaults send neither
+        product analytics nor hosted crash reports. Logfire is not a desktop
+        dependency.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        Authentication is provided server-side with Supabase. Email delivery is
-        provided by Resend. Private desktop release files are stored in Amazon
-        S3. The desktop talks only to the Debrix API; it does not contain direct
-        Supabase or S3 credentials.
-      </p>
-    </section>
-
-    <section class="mt-10 space-y-4">
-      <h2 class="font-display text-2xl font-semibold">
-        Product analytics
-      </h2>
-      <p class="leading-relaxed text-muted-foreground">
-        Product analytics is enabled by default. Debrix sends an allowlisted
-        set of workflow milestones and exact counts for newly recorded traces
-        and spans, Failure promotions and resolutions, experiment attempts,
-        verification, regressions, authentication, updates, and diagnostics.
-        Events also include app version, coarse operating-system and release
-        labels, actor channel, reviewed outcomes, and coarse durations.
+        Custom builds can configure hosted telemetry. The analytics code uses
+        a closed set of workflow events; reviewed Failure events may include
+        an exact Failure ID. Community builds do not create an account or
+        installation identity for analytics. Crash reports use stable error,
+        component, and severity codes rather than exception text or stack traces.
+        Prompts, payloads, tool arguments, local paths, and free-form errors are
+        excluded from both telemetry contracts.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        Signed-in analytics uses your Gate account ID as the PostHog person and
-        sets your email as a person property. Reviewed Failure lifecycle events
-        include the exact Failure ID. Signed-out trace activity uses the random
-        installation ID as unattributed activity and is not later merged into
-        an account. Events never include trace or span IDs, prompts, evidence,
-        payloads, tool inputs or outputs, URLs, paths, free-form errors, clicks,
-        screens, DOM or network data, or session replay. Geo-location enrichment
-        is disabled in every event and provider IP storage is disabled.
-      </p>
-      <p class="leading-relaxed text-muted-foreground">
-        Analytics is processed by PostHog Cloud in its US region
-        (Virginia). Debrix uses the free product-analytics tier and does not
-        enable autocapture, session replay, surveys, heatmaps, advertising, or
-        sale of analytics data. Raw product events are kept for no more than 12
-        months before deletion or aggregation.
+        Use Settings → Privacy to control analytics and crash reporting
+        independently. Turning analytics off stops future delivery and clears
+        pending analytics. Turning crash reporting off stops new reports and
+        invalidates queued crash work. If you use a custom build, ask its
+        distributor about configured providers, retention, and deletion of
+        previously delivered data.
       </p>
     </section>
 
     <section class="mt-10 space-y-4">
-      <h2 class="font-display text-2xl font-semibold">Crash reporting</h2>
+      <h2 class="font-display text-2xl font-semibold">Earlier private releases</h2>
       <p class="leading-relaxed text-muted-foreground">
-        Sanitized crash reporting is enabled by default and has a separate
-        opt-out from product analytics. Debrix can send Sentry a
-        random event ID, fixed error marker, closed error, component, and
-        severity codes, app version, production environment, coarse macOS
-        label, release channel, and event time. A fixed non-routable IP
-        sentinel prevents Sentry from deriving your location and is scrubbed
-        to null by the hosted project.
+        Earlier private-cohort builds enabled analytics and sanitized crash
+        reporting by default. Those builds could send account IDs and email
+        addresses to PostHog Cloud in its US region and Sentry Cloud in its US
+        region. Reviewed analytics events could also include exact Failure IDs.
+        Installing a community build does not delete data already delivered by
+        an earlier release.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        When you are signed in, reports include only the Gate account ID and
-        email as user identity.
-        They do not include Failure or installation IDs, exception text, stack
-        frames or variables, breadcrumbs, requests, URLs, paths, diagnostics,
-        prompts, evidence, payloads, tool data, attachments, console or network
-        capture, DOM data, or session replay. The desktop uses no automatic
-        Sentry or browser telemetry SDK.
-      </p>
-      <p class="leading-relaxed text-muted-foreground">
-        Reports are processed by Sentry Cloud in its US region.
-        Server-side scrubbing, enhanced privacy, IP-address prevention, and
-        default sensitive-data scrubbers are enforced. Events are retained for
-        no more than 90 days; the free plan may use a shorter retention period.
-        Changing the product-analytics setting does not change crash reporting.
+        In an earlier build, use Settings → Privacy to turn analytics and crash
+        reporting off independently. The earlier notice specified retention
+        limits of 12 months for raw analytics and 90 days for crash reports,
+        subject to a provider plan's shorter limits. For access, correction, or
+        deletion of data from those releases, email
+        <a class="underline underline-offset-4" href="mailto:gprateek015@gmail.com">gprateek015@gmail.com</a>
+        with the account email you used and your app version. Do not send
+        authentication tokens or private debugging evidence.
       </p>
     </section>
 
     <section class="mt-10 space-y-4">
-      <h2 class="font-display text-2xl font-semibold">
-        Your choices and deletion
-      </h2>
+      <h2 class="font-display text-2xl font-semibold">This website and support</h2>
       <p class="leading-relaxed text-muted-foreground">
-        You can opt out of either provider and use the full product. You can
-        change both choices independently in Desktop Settings → Privacy at any
-        time. Opting out of analytics stops future delivery and deletes pending
-        analytics rows. Opting out of crash reporting stops future reports and
-        invalidates queued crash work. Historical provider data follows the
-        retention periods above and applicable deletion-request handling.
+        This site has no signup form or account login. Your hosting provider
+        and network services may process the information needed to deliver
+        web pages. Following a GitHub, SDK, social, or other external link is
+        subject to that service's privacy policy.
       </p>
       <p class="leading-relaxed text-muted-foreground">
-        You can ask for access, correction, or deletion of account data by
-        emailing the privacy address above. Signed-in PostHog and Sentry data
-        can be located by account ID or email for an applicable deletion
-        request. Unattributed installation activity may not be linkable to an
-        email after local installation identity is unavailable.
+        If you email support, the message and any information you choose to
+        include are processed to respond to your request. Send privacy and
+        support questions to
+        <a class="underline underline-offset-4" href="mailto:gprateek015@gmail.com">gprateek015@gmail.com</a>.
+        Do not send credentials or private trace captures.
       </p>
-    </section>
-
-    <section class="mt-10 space-y-4">
-      <h2 class="font-display text-2xl font-semibold">
-        Security and changes
-      </h2>
-      <p class="leading-relaxed text-muted-foreground">
-        Debrix uses encrypted transport, private release artifacts, rotating
-        sessions, narrowly scoped service credentials, and redacted audit
-        records. Authentication, update, analytics, or provider failures do not
-        delete or rewrite local forensic evidence.
-      </p>
-      <p class="leading-relaxed text-muted-foreground">
-        This notice is effective 4 August 2026. Material changes to collected
-        categories or purposes will be disclosed before they are enabled and,
-        where required, will ask for a new choice.
-      </p>
+      <p class="leading-relaxed text-muted-foreground">Updated 28 November 2026.</p>
     </section>
   </article>
 </BaseLayout>

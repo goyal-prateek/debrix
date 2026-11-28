@@ -1,0 +1,80 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro'
+import { siteConfig } from '@/config/site'
+import { breadcrumbJsonLd, webPageJsonLd } from '@/lib/seo'
+
+const title = 'Get Started with the Debrix AI Agent Debugger'
+const description = 'Build the MIT-licensed Debrix desktop app, instrument your Python agent, and connect your IDE. Local debugging without an account or hosted backend.'
+const pathname = '/get-started'
+const desktopCommand = `git clone ${siteConfig.links.github}.git
+cd debrix
+pnpm install --frozen-lockfile
+pnpm dev:desktop`
+---
+
+<BaseLayout
+  title={title}
+  description={description}
+  jsonLd={[
+    webPageJsonLd({ name: title, description, pathname }),
+    breadcrumbJsonLd([{ name: 'Debrix', pathname: '/' }, { name: 'Get started', pathname }]),
+  ]}
+>
+  <article class="mx-auto max-w-3xl px-6 py-20 sm:py-28">
+    <p class="font-mono text-xs tracking-wide text-verify uppercase">Open source · MIT licensed</p>
+    <h1 class="mt-3 font-display text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+      Bring a failing run. Keep the investigation local.
+    </h1>
+    <p class="mt-6 text-lg leading-relaxed text-muted-foreground text-pretty">
+      Build Debrix on your Mac, connect your Python agent, and investigate from
+      the desktop or your IDE. No account, invitation, or hosted backend is required.
+    </p>
+
+    <section class="mt-12 space-y-4" aria-labelledby="desktop-setup">
+      <h2 id="desktop-setup" class="font-display text-2xl font-semibold">1. Run the desktop</h2>
+      <p class="leading-relaxed text-muted-foreground">
+        Start with macOS, Node.js 22.23.4 or newer, pnpm 10.12.4, Rust stable,
+        and Xcode Command Line Tools. Apple Silicon is the tested CI target.
+      </p>
+      <pre class="overflow-x-auto rounded-md border border-border bg-muted/60 p-4 text-sm"><code>{desktopCommand}</code></pre>
+      <p class="leading-relaxed text-muted-foreground">
+        The first Rust build can take several minutes. The app opens directly
+        into local setup. No environment variables or model API keys are needed
+        for the desktop itself.
+      </p>
+      <a href={siteConfig.links.setup} class="inline-flex min-h-11 items-center font-medium text-verify underline underline-offset-4">Read the full setup guide</a>
+    </section>
+
+    <section class="mt-10 space-y-4" aria-labelledby="sdk-setup">
+      <h2 id="sdk-setup" class="font-display text-2xl font-semibold">2. Instrument your agent</h2>
+      <pre class="overflow-x-auto rounded-md border border-border bg-muted/60 p-4 text-sm"><code>pip install debrix</code></pre>
+      <p class="leading-relaxed text-muted-foreground">
+        Use the SDK to capture agent, tool, and model boundaries. With Debrix
+        running, traces arrive locally on <code>127.0.0.1:17418</code>. Open
+        Traces and promote a failed run to begin an investigation.
+      </p>
+      <a href={siteConfig.links.githubSdk} class="inline-flex min-h-11 items-center font-medium text-verify underline underline-offset-4">Python SDK documentation</a>
+    </section>
+
+    <section class="mt-10 space-y-4" aria-labelledby="ide-setup">
+      <h2 id="ide-setup" class="font-display text-2xl font-semibold">3. Connect your IDE</h2>
+      <p class="leading-relaxed text-muted-foreground">
+        Open Connections in Debrix to configure your IDE. The local MCP server
+        is available at <code class="break-all">http://127.0.0.1:17419/mcp</code>.
+        Cursor, Claude Code, and Codex can inspect evidence and guide the same
+        investigation workflow through MCP.
+      </p>
+      <a href={siteConfig.links.githubPlugin} class="inline-flex min-h-11 items-center font-medium text-verify underline underline-offset-4">Install IDE skills and MCP</a>
+    </section>
+
+    <section class="mt-10 space-y-4" aria-labelledby="contribute">
+      <h2 id="contribute" class="font-display text-2xl font-semibold">Inspect it. Adapt it. Improve it.</h2>
+      <p class="leading-relaxed text-muted-foreground">
+        The desktop, SDK, and IDE skills are MIT licensed. Explore the code,
+        report a reproducible bug, or contribute a fix. Keep real traces, prompts,
+        and credentials out of public issues.
+      </p>
+      <a href={siteConfig.links.github} class="inline-flex min-h-11 items-center rounded-md bg-verify px-5 font-medium text-verify-foreground transition-opacity hover:opacity-90">View source on GitHub</a>
+    </section>
+  </article>
+</BaseLayout>

@@ -40,6 +40,7 @@ venv/
 .env
 .env.*
 !.env.example
+!.env.template
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -59,3 +60,10 @@ build/
 *.db-journal
 debrix-otlp-listen.db
 .vercel/
+
+# Private signing material and local captures
+*.pem
+*.key
+*.password
+*.db-wal
+*.db-shm

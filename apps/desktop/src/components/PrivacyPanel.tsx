@@ -53,14 +53,13 @@ export function PrivacyChoices({
               Product analytics
             </h3>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              Debrix measures trace ingestion and the Failure lifecycle so we
-              can improve the product. Events use your Gate account ID; email
-              is set on the analytics person, and reviewed Failure events can
-              include the exact Failure ID.
+              Optional custom builds can measure trace ingestion and the Failure
+              lifecycle. Community builds do not create an analytics identity.
+              Reviewed Failure events can include the exact Failure ID.
             </p>
             <ul className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
               <li>Exact counts for traces, Failures, and experiment attempts</li>
-              <li>Account identity and email; signed-out activity stays unattributed</li>
+              <li>No account or email is attached by community builds</li>
               <li>No click, screen, DOM, URL, or text capture</li>
               <li>No prompts, payloads, trace/span IDs, paths, or free-form errors</li>
             </ul>
@@ -117,8 +116,8 @@ export function PrivacyChoices({
               Share stable error, component, and severity codes with the app
               version and coarse platform. Reports never include exception
               text, stack variables, breadcrumbs, requests, URLs, paths,
-              diagnostics, prompts, evidence, payloads, or tool data. The user
-              is limited to Gate account ID and email.
+              diagnostics, prompts, evidence, payloads, or tool data. Community
+              builds do not attach an account identity.
             </p>
             <ul className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
               <li>Separate opt-out from product analytics</li>

@@ -5,28 +5,22 @@ on:
     paths:
       - "apps/desktop/**"
       - "packages/design-system/**"
-      - "config/desktop-release.json"
       - "scripts/*desktop*"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/desktop-ci.yml"
-      - ".github/workflows/desktop-cohort.yml"
-      - ".github/workflows/desktop-release.yml"
   push:
     branches:
       - main
     paths:
       - "apps/desktop/**"
       - "packages/design-system/**"
-      - "config/desktop-release.json"
       - "scripts/*desktop*"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/desktop-ci.yml"
-      - ".github/workflows/desktop-cohort.yml"
-      - ".github/workflows/desktop-release.yml"
 
 permissions:
   contents: read
@@ -37,7 +31,7 @@ concurrency:
 
 jobs:
   quality:
-    name: Frontend, Rust, and release contracts
+    name: Frontend and Rust
     runs-on: macos-15
     timeout-minutes: 30
 
@@ -56,7 +50,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 22.12.0
+          node-version: 22.23.4
           cache: pnpm
 
       - name: Set up Rust
@@ -96,11 +90,5 @@ jobs:
       - name: Test signing-mode resolution
         run: scripts/test-desktop-signing-mode.sh
 
-      - name: Validate current desktop release metadata
-        run: node scripts/validate-desktop-release.mjs "desktop-v$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
-
-      - name: Validate protected cohort operations
-        run: node scripts/validate-desktop-cohort-workflow.mjs
-
-      - name: Test private release package manifest
-        run: node scripts/test-desktop-release-manifest.mjs
+      - name: Build native macOS app
+        run: pnpm --filter debrix-desktop tauri build --bundles app

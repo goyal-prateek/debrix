@@ -1,5 +1,5 @@
 ---
-import HeroWaitlistCta from '@/components/landing/HeroWaitlistCta.astro'
+import GetStartedButton from '@/components/landing/GetStartedButton.astro'
 import InvestigationMap from '@/components/landing/InvestigationMap.astro'
 import { messaging } from '@/config/messaging'
 ---
@@ -8,7 +8,7 @@ import { messaging } from '@/config/messaging'
   <div class="mx-auto grid min-h-svh max-w-[96rem] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
     <div class="min-w-0 flex flex-col justify-center px-6 py-16 sm:px-10 sm:py-20 lg:px-10 lg:py-20 xl:px-14 xl:pr-16">
       <p class="font-mono text-[10px] tracking-[0.12em] text-verify uppercase sm:text-xs sm:tracking-[0.16em]">
-        {messaging.brand} · agent debugger
+        {messaging.brand} · open-source agent debugger
       </p>
       <h1
         class="mt-6 max-w-2xl font-display text-4xl font-semibold tracking-[-0.035em] text-balance text-foreground sm:text-5xl lg:text-6xl"
@@ -22,7 +22,7 @@ import { messaging } from '@/config/messaging'
       </p>
 
       <div class="mt-10 max-w-md">
-        <HeroWaitlistCta label={messaging.ctaLabel} />
+        <GetStartedButton label={messaging.ctaLabel} />
         <p class="mt-4 text-xs leading-relaxed text-muted-foreground">
           {messaging.offerShort}
         </p>

@@ -13,6 +13,7 @@ export default defineConfig({
   // Required for canonical URLs + @astrojs/sitemap
   site: 'https://debrix.io',
   trailingSlash: 'never',
+  redirects: { '/early-access': '/get-started' },
   // Keep development-only toolbar links out of Lighthouse audits. The toolbar
   // is never shipped, but its shadow DOM is still inspected by Lighthouse.
   devToolbar: {
@@ -27,12 +28,7 @@ export default defineConfig({
   },
   integrations: [
     vue(),
-    sitemap({
-      filter: (page) =>
-        !['https://debrix.io/invite', 'https://debrix.io/recover'].includes(
-          page,
-        ),
-    }),
+    sitemap(),
   ],
   vite: {
     plugins: [tailwindcss()],

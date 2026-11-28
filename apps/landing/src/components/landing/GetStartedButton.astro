@@ -1,0 +1,16 @@
+---
+import { messaging } from '@/config/messaging'
+
+interface Props {
+  label?: string
+  class?: string
+}
+const { label = messaging.ctaLabel, class: className } = Astro.props
+---
+
+<a
+  href="/get-started"
+  class={className ?? 'inline-flex min-h-11 items-center justify-center rounded-md bg-verify px-5 text-base font-medium text-verify-foreground transition-opacity duration-200 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-verify focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:text-sm'}
+>
+  {label}
+</a>

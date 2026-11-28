@@ -121,7 +121,7 @@ function jsonValueString(label: string) {
   });
 }
 
-const mockRuleFormSchema = z
+export const mockRuleFormSchema = z
   .object({
     id: z.string().optional(),
     kind: z.enum(["tool", "mcp"]),

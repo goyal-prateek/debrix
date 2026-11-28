@@ -47,17 +47,12 @@ interface DesktopDiagnostics {
   appVersion: string;
   osVersion: string;
   signingMode: "ADHOC" | "DEVELOPER_ID";
-  updaterKeyFingerprint: string;
   supportCode: string;
   storageStatus: string;
   storageCode?: string | null;
   backupAvailable: boolean;
   backupAgeSeconds?: number | null;
   backupBytes?: number | null;
-  gateStatus: string;
-  authStatus: string;
-  updatePolicy?: string | null;
-  policyAgeSeconds?: number | null;
 }
 
 async function copyText(value: string): Promise<boolean> {
@@ -246,7 +241,7 @@ export function DesktopOnboarding({
         className="mx-auto w-full max-w-4xl rounded-xl border border-border bg-panel p-7 shadow-high"
       >
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-          Private Gate onboarding · v{CURRENT_ONBOARDING_VERSION}
+          Debrix setup · v{CURRENT_ONBOARDING_VERSION}
         </p>
         <h1
           className="mt-2 rounded text-2xl font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -273,22 +268,21 @@ export function DesktopOnboarding({
                   </h2>
                   <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
                     Debrix stores prompts, payloads, experiments, audit history,
-                    and Fixed proof locally. Gate checks compatibility and
-                    access, but it cannot silently modify or upload forensic
-                    evidence.
+                    and Fixed proof locally. No account or hosted service is
+                    required to use the debugger.
                   </p>
                 </div>
               </div>
               <ul className="grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
                 <li className="rounded border border-border p-3">
-                  Supabase and S3 are never contacted directly by the webview.
+                  Connect your local Python agent and IDE to start debugging.
                 </li>
                 <li className="rounded border border-border p-3">
                   Diagnostics exclude evidence, paths, tokens, email, and IDs.
                 </li>
                 <li className="rounded border border-border p-3">
-                  Product analytics and sanitized crashes are on by default;
-                  either can be disabled independently in Privacy settings.
+                  Hosted analytics and sanitized crash reporting are optional;
+                  control each independently in Privacy settings.
                 </li>
                 <li className="rounded border border-border p-3">
                   Recovery preserves failed source data before any restore.
@@ -426,8 +420,6 @@ export function DesktopOnboarding({
                 <dl className="grid gap-3 text-sm sm:grid-cols-2">
                   {[
                     ["Storage", diagnostics.storageStatus],
-                    ["Gate", diagnostics.gateStatus],
-                    ["Authentication", diagnostics.authStatus],
                     [
                       "OTLP",
                       ports.otlp.listening ? "LISTENING" : "NEEDS_ATTENTION",

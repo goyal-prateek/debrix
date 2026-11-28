@@ -5,7 +5,7 @@ import InvestigationPreview from '@/components/landing/InvestigationPreview.astr
 import CategoryContrast from '@/components/landing/CategoryContrast.astro'
 import DebugLoop from '@/components/landing/DebugLoop.astro'
 import Principles from '@/components/landing/Principles.astro'
-import EarlyAccess from '@/components/landing/EarlyAccess.astro'
+import OpenSource from '@/components/landing/OpenSource.astro'
 import BuilderLinks from '@/components/landing/BuilderLinks.astro'
 import Faq from '@/components/landing/Faq.astro'
 import Cta from '@/components/landing/Cta.astro'
@@ -48,9 +48,9 @@ const faqItems = [
       'No. Your existing agent and codebase continue to run normally. Debrix owns the experiment plan and provenance, while you or your coding agent run the project through the SDK, MCP, or an approved local workflow.',
   },
   {
-    question: 'Can I download Debrix today?',
+    question: 'How do I get started?',
     answer:
-      'There is no public desktop download yet. The macOS app is distributed in small early-access batches; the Python SDK and IDE skills are open source. Selected engineers get their first three months of Pro free.',
+      'Build the MIT-licensed macOS app from source, install the Python SDK, and connect your IDE through the local MCP server. No account, invitation, or hosted backend is required. The setup guide lists prerequisites and commands.',
   },
 ]
 ---
@@ -66,7 +66,7 @@ const faqItems = [
   <CategoryContrast />
   <DebugLoop />
   <Principles />
-  <EarlyAccess />
+  <OpenSource />
   <BuilderLinks />
   <Faq items={faqItems} />
   <Cta />

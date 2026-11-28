@@ -16,7 +16,7 @@ describe("default-on privacy controls", () => {
     );
 
     expect(html).toContain("prompts");
-    expect(html).toContain("Gate account ID");
+    expect(html).toContain("Community builds do not create an analytics identity");
     expect(html).toContain("exact Failure ID");
     expect(html).toContain("No click, screen, DOM, URL, or text capture");
     expect(html).toContain("Analytics off");

@@ -31,7 +31,6 @@ check fails.
 Prerequisites:
 
 - Debrix Desktop running (normally OTLP `:17418`, MCP `:17419`);
-- the sibling `debrix-sdk` checkout in this workspace;
 - Python 3.11+ and `uv`;
 - an OpenRouter key and an explicitly pinned model.
 
@@ -40,7 +39,7 @@ support demo sends native `tools` and `tool_choice: "auto"` fields and does not
 fall back to prompt-simulated tool selection.
 
 ```bash
-cd debrix-app/examples/real-agent-demo
+cd examples/real-agent-demo
 uv sync --group dev
 cp .env.example .env
 ```

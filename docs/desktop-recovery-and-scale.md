@@ -16,9 +16,7 @@ atomically promotes it. The prior healthy generation is retained as
 `debrix-latest.previous.db`.
 
 Payload objects remain content-addressed. Every database-referenced payload is
-decompressed and hashed before orphan cleanup is allowed. Settings, consent,
-authentication state, and policy caches retain their existing atomic
-temporary-write and rename behavior.
+decompressed and hashed before orphan cleanup is allowed. Settings retain their atomic temporary-write and rename behavior.
 
 ## Recovery-only startup
 
@@ -28,8 +26,7 @@ temporary runtime storage and disables:
 
 - normal product navigation and Failure views;
 - OTLP ingestion;
-- the MCP server and all MCP mutation;
-- authentication restore and remote Gate refresh.
+- the MCP server and all MCP mutation.
 
 The failed source is not merged, deleted, swept, or overwritten. The recovery
 shell keeps bounded diagnostics, diagnostic export, data-folder reveal,
@@ -67,9 +64,9 @@ candidate creation, interrupted temporary files, backup initialization/copy,
 and restore validation. User-facing diagnostics never include raw exception
 text.
 
-## Supported Gate scale
+## Tested local scale
 
-The Gate acceptance envelope is:
+The local acceptance envelope is:
 
 - 5,000 spans in one immutable evidence snapshot;
 - 128 pinned, content-addressed payloads loaded only through bounded chunks;
